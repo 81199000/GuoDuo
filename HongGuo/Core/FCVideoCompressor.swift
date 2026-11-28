@@ -1,9 +1,9 @@
 import AVFoundation
 import CoreGraphics
 
-/// 反馈附件视频压缩：长边 1280、≤30 帧、H.264、按时长定码率（目标 ≈9MB，0.8–2.5Mbps 之间），转成 SDR。
+/// 反馈中心共用文件（GuoDuo / DouDuo 两边一致）。反馈附件视频压缩：长边 1280、≤30 帧、H.264、按时长定码率（目标 ≈9MB，0.3–2.5Mbps 之间），转成 SDR。
 /// 不拷贝原视频的元数据（拍摄地点、设备信息都不会带上）。
-enum HGVideoCompressor {
+enum FCVideoCompressor {
     static let threshold = 10 * 1024 * 1024
     struct Failure: LocalizedError { let errorDescription: String? }
 
@@ -22,7 +22,8 @@ enum HGVideoCompressor {
         let even = { (v: CGFloat) in CGFloat(max(2, Int((v * scale).rounded()) / 2 * 2)) }
         let size = CGSize(width: even(shown.width), height: even(shown.height))
         let frameRate = Int32(min(fps > 0 ? fps.rounded() : 30, 30))
-        let videoBitrate = Int(min(2_500_000, max(800_000, 9.0 * 1024 * 1024 * 8 / seconds - 64_000)))
+        // 长视频降码率保住体积（上传上限 40MB）：最低 300kbps，20 分钟以上会超，提交时会拦
+        let videoBitrate = Int(min(2_500_000, max(300_000, 9.0 * 1024 * 1024 * 8 / seconds - 64_000)))
 
         let comp = AVMutableVideoComposition()
         comp.renderSize = size

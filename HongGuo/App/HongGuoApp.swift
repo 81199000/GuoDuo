@@ -231,6 +231,8 @@ struct HGRootView: View {
                 HGFeedModel.shared.start()
             }
             .task { _ = try? await HGAPI.accountStatus() }
+            // 我的反馈：打开 App 拉一次处理进度（有进行中的反馈才请求），有新进度「我的 → 设置」上亮提示
+            .task { try? await Task.sleep(for: .seconds(8)); await FCFeedbackStore.shared.refresh() }
             .task {
                 // 登录保活：一天碰一次官网账号接口，续期的 cookie 写回钥匙串（会话过期才登出）
                 try? await Task.sleep(for: .seconds(5))
