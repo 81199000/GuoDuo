@@ -37,7 +37,7 @@ struct HGDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         // 发现页把导航栏藏了（官方剧场排版），详情要显示回来，不然没有返回键
         .toolbarVisibility(.visible, for: .navigationBar)
-        .task { if detail == nil { await load() } }
+        .task { HGTrace.log("ui 打开详情 \(series.series_title)"); if detail == nil { await load() } }
         .task { await loadExtras() }
 
         .hgPresentsPlayer($playing)

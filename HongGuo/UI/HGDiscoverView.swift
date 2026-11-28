@@ -911,6 +911,7 @@ struct HGSearchView: View {
     private func submit(_ text: String) {
         submitted = text.trimmingCharacters(in: .whitespaces)
         suggestions = []; focused = false
+        HGTrace.log("ui 搜索 \(submitted)")
         // 粘的是红果分享链接 / 口令：直接打开那部剧（原来单独的「链接」按钮并进搜索框）
         if submitted.contains("http") || submitted.contains("hongguo") || submitted.contains("红果") {
             let t = submitted

@@ -758,6 +758,7 @@ struct HGMineSettings: View {
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.netflix.rawValue
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
     @State private var cacheBytes: Int64?
+    @State private var feedback = HGFeedbackStore.shared
 
     var body: some View {
         List {
@@ -819,6 +820,22 @@ struct HGMineSettings: View {
                 }
                 .accessibilityIdentifier("hg.mine.tvInstall")
             } header: { Text("设备") }
+            .listRowBackground(HGTheme.surface)
+
+            Section {
+                NavigationLink { HGFeedbackScreen() } label: {
+                    HGSettingRow(icon: "exclamationmark.bubble.fill", tint: .orange, title: "问题反馈", subtitle: "遇到 Bug 或有建议，告诉我们") { EmptyView() }
+                }
+                .accessibilityIdentifier("hg.settings.feedback")
+                NavigationLink { HGMyFeedbackScreen() } label: {
+                    HGSettingRow(icon: "tray.full.fill", tint: .blue, title: "我的反馈") {
+                        if feedback.records.count > 0 {
+                            Text("\(feedback.records.count)").font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("hg.settings.myFeedback")
+            } header: { Text("反馈") }
             .listRowBackground(HGTheme.surface)
 
             HGAboutSection()

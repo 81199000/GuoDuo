@@ -251,6 +251,7 @@ struct HGRootView: View {
                     .onDisappear { HGUpdateChecker.dismiss(u) }
             }
             .fullScreenCover(item: $router.player) { HGPlayerScreen(request: $0) }
+            .onChange(of: tab) { _, t in HGTrace.log("ui 切到 \(t.rawValue)") }
             .onChange(of: router.tabRequest) { _, t in
                 if let t { tab = t; router.tabRequest = nil }
             }
