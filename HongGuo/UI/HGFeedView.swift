@@ -337,6 +337,8 @@ struct HGFeedView: View {
     @State private var warm: HGPlaybackSession?
     @State private var warmID: String?
     @AppStorage("hg.fillWidth") private var fillWidth = true
+    /// 清晰度改了：预备好的下一部按旧档位开的，作废重备
+    @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     @State private var full: HGPlayerRequest?
     /// 「全集」→ 推进这部剧的详情页（推荐页自己的导航栈里，返回就回推荐）
     @State private var detailSeries: HGSeries?
@@ -445,6 +447,7 @@ struct HGFeedView: View {
         // 推荐页不要主菜单（竖屏半折叠下半屏是触控板，系统标签栏会盖在上面）
         .toolbarVisibility(.hidden, for: .tabBar)
         .onChange(of: current) { _, id in focus(id) }
+        .onChange(of: qualityRaw) { _, _ in warm?.stop(); warm = nil; warmID = nil }
         // 列表从空到有（切到还没备好的那种画幅、等它下完）：落到第一部
         .onChange(of: model.items.first?.id) { _, first in if current == nil { current = first } }
         // 开播 3 秒算看过：下次启动不再推荐同一集

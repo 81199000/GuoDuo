@@ -53,8 +53,44 @@ actor HGMediaCache {
         return FileManager.default.fileExists(atPath: d.appendingPathComponent("\(vid).mp4").path)
     }
 
+    /// 每集旁边的清晰度记录：<vid>.q（这集下的是哪一档、一共有哪些档）
+    nonisolated static func tierURL(_ mp4: URL) -> URL { mp4.deletingPathExtension().appendingPathExtension("q") }
+    nonisolated static func tierInfo(_ vid: String) -> HGTierInfo? {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("episodes", isDirectory: true)
+        guard let data = try? Data(contentsOf: tierURL(d.appendingPathComponent("\(vid).mp4"))) else { return nil }
+        return try? JSONDecoder().decode(HGTierInfo.self, from: data)
+    }
+
+    /// 缓存的这集不是现在要的清晰度：选了固定档位、而缓存的档位跟它该放的不一样（没记录的老缓存也算）。
+    /// 自动档不因网速变化重下，缓存的就用
+    private func isStale(_ vid: String) -> Bool {
+        let pref = HGQuality.current
+        guard pref != .auto else { return false }
+        guard let info = Self.tierInfo(vid) else { return true }
+        return info.wanted(pref).map { $0 != info.chosen } ?? false
+    }
+
+    private func remove(_ vid: String) {
+        let t = dir.appendingPathComponent("\(vid).mp4")
+        for u in [t, t.appendingPathExtension("part"), Self.tierURL(t)] { try? FileManager.default.removeItem(at: u) }
+        order.removeAll { $0 == vid }
+    }
+
+    /// 换清晰度：停掉这集在下的、删掉缓存，下次播放按新档位重取。正在投屏的那集不动（电视还在拉）
+    func invalidate(_ vid: String) -> Bool {
+        guard vid != castPin else { return false }
+        inflight.removeValue(forKey: vid)?.cancel()
+        remove(vid)
+        return true
+    }
+
     private func job(_ vid: String, source: HGSource?, progress: (@Sendable (Phase) -> Void)?) -> HGProgressive {
-        if let p = inflight[vid] { p.addProgress(progress); return p }
+        if let p = inflight[vid] {
+            // 清晰度设置改过：按旧设置在下的不要了（自动档照用）
+            if p.pref == HGQuality.current || HGQuality.current == .auto { p.addProgress(progress); return p }
+            HGTrace.log("cache \(vid) 清晰度改了（\(p.pref.title) → \(HGQuality.current.title)），重下")
+            inflight[vid] = nil; p.cancel()
+        }
         let p = HGProgressive(vid: vid, target: dir.appendingPathComponent("\(vid).mp4"), session: session) { [weak self] ok in
             Task { await self?.done(vid, ok: ok) }
         }
@@ -65,14 +101,18 @@ actor HGMediaCache {
     }
 
     private func done(_ vid: String, ok: Bool) {
-        inflight[vid] = nil
+        // 只清已结束的那个任务：换清晰度时旧任务被取消、新任务已经顶上，别把新的清掉
+        if inflight[vid]?.settled == true { inflight[vid] = nil }
         if ok { touch(vid) }
     }
 
     /// 播放用：文件头一到就能开播，不等整集
     func stream(for vid: String, source: HGSource? = nil, progress: (@Sendable (Phase) -> Void)? = nil) async throws -> Playable {
         let target = dir.appendingPathComponent("\(vid).mp4")
-        if FileManager.default.fileExists(atPath: target.path) { touch(vid); return .file(target) }
+        if FileManager.default.fileExists(atPath: target.path) {
+            if isStale(vid) { HGTrace.log("cache \(vid) 缓存清晰度不符，按 \(HGQuality.current.title) 重下"); remove(vid) }
+            else { touch(vid); return .file(target) }
+        }
         let p = job(vid, source: source, progress: progress)
         switch try await p.ready() {
         case .stream: return .stream(p)
@@ -83,7 +123,9 @@ actor HGMediaCache {
     /// 等整集落地（预下、推荐存货、离线、海报）
     func file(for vid: String, source: HGSource? = nil, progress: (@Sendable (Phase) -> Void)? = nil) async throws -> URL {
         let target = dir.appendingPathComponent("\(vid).mp4")
-        if FileManager.default.fileExists(atPath: target.path) { touch(vid); return target }
+        if FileManager.default.fileExists(atPath: target.path) {
+            if isStale(vid) { remove(vid) } else { touch(vid); return target }
+        }
         let p = job(vid, source: source, progress: progress)
         let url = try await p.finishedFile()
         touch(vid)
@@ -112,7 +154,9 @@ actor HGMediaCache {
             let old = order[i]
             if pinned.contains(old) || old == castPin { i += 1; continue }
             order.remove(at: i)
-            try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(old).mp4"))
+            let f = dir.appendingPathComponent("\(old).mp4")
+            try? FileManager.default.removeItem(at: f)
+            try? FileManager.default.removeItem(at: Self.tierURL(f))
         }
     }
 

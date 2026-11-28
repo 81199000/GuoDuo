@@ -37,9 +37,21 @@ final class HGProgressive: @unchecked Sendable {
     /// 拖动目标离已下载位置超过这么多，就单独 Range 取，不等顺序下载
     static let farGap = 1_536 * 1024
 
-    init(vid: String, target: URL, session: URLSession, onDone: @escaping @Sendable (Bool) -> Void) {
-        self.vid = vid; self.target = target; self.session = session; self.onDone = onDone
+    /// 按哪个清晰度设置取的源（设置改了，在下的旧任务不再复用）
+    let pref: HGQuality
+    private var tierInfo: HGTierInfo?
+
+    init(vid: String, target: URL, session: URLSession, pref: HGQuality = HGQuality.current, onDone: @escaping @Sendable (Bool) -> Void) {
+        self.vid = vid; self.target = target; self.session = session; self.pref = pref; self.onDone = onDone
         part = target.appendingPathExtension("part")
+    }
+
+    /// 下完 / 失败了（不会再有进展）
+    var settled: Bool { lock.withLock { finished != nil || failure != nil } }
+
+    private func writeTierInfo() {
+        guard let t = tierInfo, let d = try? JSONEncoder().encode(t) else { return }
+        try? d.write(to: HGMediaCache.tierURL(target), options: .atomic)
     }
 
     var totalLength: Int { lock.withLock { outLen } }
@@ -132,13 +144,18 @@ final class HGProgressive: @unchecked Sendable {
             let source: HGSource
             if let given { source = given } else { source = try await HGAPI.source(vid) }
             var lastErr: Error = HGError.message("没有可用片源")
-            for v in source.variants.prefix(4) {
+            // 按清晰度设置排：选中的档在前，下不动再试相邻的档
+            let (ordered, want) = HGQuality.ordered(source.variants, pref: pref)
+            HGTrace.log("stream \(vid) 清晰度 \(pref.title) 网速 \(HGNetMeter.shared.bps.map { "\(Int($0 / 1000))kbps" } ?? "未测") → \(want.map { "\($0)P" } ?? "-")，可选 \(Set(source.variants.map(\.tier)).sorted(by: >).map { "\($0)P" })")
+            for v in ordered.prefix(4) {
                 try Task.checkCancellation()
+                tierInfo = HGTierInfo(chosen: v.tier, variants: source.variants)
                 do {
                     if try await stream(v) { return }
                     // 不能边下边播（moov 在后面等）：整集下载解密
                     HGTrace.log("stream \(vid) 不能边下边播，退回整集下载")
                     let url = try await HGProgressive.whole(v, target: target, session: session, progress: { [weak self] in self?.report($0) })
+                    writeTierInfo()
                     finish(url); return
                 } catch is CancellationError { throw CancellationError() }
                 catch { lastErr = error; resetForRetry() }
@@ -196,7 +213,8 @@ final class HGProgressive: @unchecked Sendable {
             src += first.count
         }
         let rh = try FileHandle(forReadingFrom: part)
-        HGTrace.log("stream \(vid) 文件头就绪 \(bytes.count / 1024)KB/\(total / 1024)KB 加密=\(p != nil) 头\(header.count)B")
+        HGTrace.log("stream \(vid) 文件头就绪 \(bytes.count / 1024)KB/\(total / 1024)KB 加密=\(p != nil) 头\(header.count)B \(v.tier)P")
+        writeTierInfo()   // 先于 resume()：播放器拿到 ready 时就能读到这集是哪一档
         lock.withLock {
             plan = p; variant = v; headerLen = header.count; outLen = out
             available = src - delta; readHandle = rh; streamable = true
@@ -220,6 +238,7 @@ final class HGProgressive: @unchecked Sendable {
                     if let p { try HGCencDecryptor.decrypt(&b, at: src, plan: p) }
                     try w.write(contentsOf: Data(b))
                     src += b.count
+                    HGNetMeter.shared.add(b.count)
                     lock.withLock { available = src - delta }
                     resume()
                     report(.downloading(Double(src) / Double(total)))
