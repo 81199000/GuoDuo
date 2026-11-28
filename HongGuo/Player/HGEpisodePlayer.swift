@@ -155,6 +155,9 @@ final class HGPlaybackSession {
     var position: Double = 0
     var duration: Double = 0
     var videoAspect: Double = 9.0 / 16.0
+    /// 当前这集实际放的清晰度（短边像素，0 = 不知道）和这集有哪些档
+    private(set) var playingTier = 0
+    private(set) var availableTiers: [Int] = []
     var danmaku: [DYDanmaku] = []
     var danmakuNotice: String?
     var clock = DYDanmakuClock()
@@ -401,6 +404,36 @@ final class HGPlaybackSession {
     }
 
     func retry() { load(index, at: position) }
+
+    /// 换清晰度：记住设置，当前这集从原进度按新档位重新加载；预备好的下一集 / 上一集也作废重备
+    func setQuality(_ q: HGQuality) {
+        let old = HGQuality.current
+        HGQuality.current = q
+        guard q != old else { return }
+        let vid = episode.vid, at = position, wasPlaying = isPlaying || !userPaused
+        HGTrace.log("quality \(old.title) → \(q.title) ep\(index + 1) at=\(Int(at)) 当前 \(playingTier)P")
+        // 新档位跟现在放的一样（比如这集没有低档、本来就是往上取的那档）：不用重下
+        if let info = HGMediaCache.tierInfo(vid), info.wanted(q) == info.chosen, playingTier == info.chosen {
+            HGTrace.log("quality 本集只有 \(info.tiers.map { "\($0)P" })，\(q.title) 仍放 \(info.chosen)P，不用重下"); return
+        }
+        Task { [weak self] in
+            guard let self else { HGTrace.log("quality 会话已释放"); return }
+            HGTrace.log("quality 作废缓存 \(vid)")
+            guard await HGMediaCache.shared.invalidate(vid) else { HGTrace.log("quality 投屏中，这集不换"); return }   // 正在投屏的那集不换
+            HGTrace.log("quality 已作废，重新加载 ep\(self.index + 1) at=\(Int(at))")
+            for s in [self.standby, self.prevSlot].compactMap({ $0 }) { _ = await HGMediaCache.shared.invalidate(s.vid); self.recycle(s.player) }
+            self.standby = nil; self.prevSlot = nil
+            self.posters[vid] = nil
+            self.load(self.index, at: at)
+            if !wasPlaying { self.userPaused = true }
+        }
+    }
+
+    private func refreshTier(_ vid: String) {
+        let info = HGMediaCache.tierInfo(vid)
+        playingTier = info?.chosen ?? 0
+        availableTiers = info?.tiers ?? []
+    }
 
     func suspend() {
         suspended = true
@@ -719,6 +752,7 @@ final class HGPlaybackSession {
     /// 让 item 成为当前集开始放（新装的或预备好转正的都走这里）
     private func activate(item: AVPlayerItem, output out: AVPlayerItemVideoOutput, asset: AVURLAsset, offset: Double) {
         videoOutput = out
+        refreshTier(episode.vid)
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -741,6 +775,10 @@ final class HGPlaybackSession {
                let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) {
                 let r = size.applying(transform)
                 if abs(r.height) > 1 { self?.videoAspect = Double(abs(r.width) / abs(r.height)) }
+                // 没有清晰度记录的老缓存：按画面短边认档位（这集有哪些档不知道，留空）
+                if self?.playingTier == 0, self?.player.currentItem?.asset === asset {
+                    self?.playingTier = Int(min(abs(r.width), abs(r.height)).rounded())
+                }
             }
         }
         if offset > 1 { player.seek(to: CMTime(seconds: offset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }

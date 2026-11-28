@@ -65,6 +65,20 @@ struct HGPlayerScreen: View {
     @State private var showMore = false
     /// 投到电视：绑过多台时弹选择；一台没绑过走系统投屏列表
     @State private var castPick = false
+    /// 清晰度设置（全局记住，HGQuality.current 同一个键）
+    @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
+    private var quality: HGQuality {
+        get { HGQuality(rawValue: qualityRaw) ?? .auto }
+        nonmutating set { qualityRaw = newValue.rawValue }
+    }
+    /// 「更多」里清晰度那行右边：这集实际在放的档位
+    private var qualityNote: String {
+        let t = session.playingTier
+        guard t > 0 else { return "" }
+        let now = t >= 1000 ? "1080P" : "\(t)P"
+        if quality == .auto { return "自动 · 当前 \(now)" }
+        return t == quality.rawValue ? "当前 \(now)" : "当前 \(now)（本集无 \(quality.title)）"
+    }
     /// 普通投屏：选电视 / 当前投屏状态
     @State private var castPickerShown = false
     @State private var cast = HGCastSession.shared
@@ -812,6 +826,25 @@ struct HGPlayerScreen: View {
                     optionRow("倍速") {
                         ForEach(Self.rates, id: \.self) { r in
                             sheetPill(String(format: "%g×", r), on: r == session.rate, id: "hg.more.rate.\(r)") { session.setRate(r) }
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        sheetGroup("清晰度")
+                        Spacer()
+                        Text(qualityNote).font(.caption).foregroundStyle(HGTheme.textSecondary)
+                            .accessibilityIdentifier("hg.more.quality.now")
+                            .accessibilityValue(session.availableTiers.map(String.init).joined(separator: ","))
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(HGQuality.allCases) { q in
+                            sheetPill(q.title, on: quality == q, id: "hg.more.quality.\(q.title)") {
+                                session.setQuality(q)   // 先换（它要比较新旧设置），界面的 @AppStorage 跟着同一个键刷新
+                                if q != .auto, let w = HGQuality.pick(tiers: session.availableTiers, pref: q), w != q.rawValue {
+                                    flash("本集没有 \(q.title)，用 \(w)P")
+                                }
+                            }
                         }
                     }
                 }

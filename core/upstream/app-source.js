@@ -703,7 +703,7 @@ function parseAppPlayModel(info, vid, options, inline, requireEncryptionMetadata
                     seen.add(identity);
                     variants.push({ url, contentKey, codec: selected.codec === 'bytevc1' ? 'hevc' : selected.codec, source: 'app', vid,
                         userAgent: inline ? PLAYBACK_UA : VIDEO_UA, quality: allowLowerQuality ? (selected.width && selected.height ? `${Math.min(selected.width, selected.height)}p` : '') : requestedQuality === 'auto' ? selected.quality : requestedQuality,
-                        width: selected.width, height: selected.height });  // GuoDuo：推荐缓存按横竖分桶，auto 也带上宽高
+                        width: selected.width, height: selected.height, bitrate: Number(selected.item.bitrate || selected.item.video_meta?.bitrate) || 0 });  // GuoDuo：推荐缓存按横竖分桶、清晰度按码率选，auto 也带上宽高和码率
                     if (selected.codec === 'bytevc2') Object.assign(variants[variants.length - 1], {
                         width: selected.width, height: selected.height, duration: Number(info.video_duration),
                     });

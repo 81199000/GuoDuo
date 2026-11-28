@@ -77,6 +77,10 @@ struct HGVariant: Codable, Hashable {
     let quality: String
     let userAgent: String
     let referer: String
+    /// 画面宽高、码率（bit/s）：清晰度切换按它挑；其他片源可能没有
+    let width: Int?
+    let height: Int?
+    let bitrate: Int?
 }
 
 struct HGSource: Codable {

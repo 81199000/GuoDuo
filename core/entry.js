@@ -226,7 +226,8 @@ globalThis.HG = {
           for (let round = 0; round < 2 && !s; round++) {
             if (round) await new Promise(r => setTimeout(r, 600));
             if (controller.signal.aborted) break;
-            try { s = await fetchAppPlayUrl(String(vid), { quality: quality || 'auto', signal: controller.signal }); }
+            // 要全部清晰度（1080P 到 360P）：原生按用户选的档位 / 网速挑，取一次源就够
+            try { s = await fetchAppPlayUrl(String(vid), { quality: '720p', allowLowerQuality: true, signal: controller.signal }); }
             catch (e) {
               lastErr = e;
               if (!APP_EMPTY_CODES.includes(e?.code)) break;
@@ -243,7 +244,8 @@ globalThis.HG = {
         if (!s) { Native.log(`source fail vid=${vid} code=${lastErr?.code || ''} biz=${lastErr?.businessCode || ''} http=${lastErr?.status || ''} ${String(lastErr?.message || '').slice(0, 120)}`); throw lastErr || new Error('取源失败'); }
         const all = s.variants || [s];
         const variants = all.filter(v => PLAYABLE.includes(String(v.codec).toLowerCase()))
-          .map(v => ({ url: v.url, contentKey: v.contentKey || null, codec: v.codec, quality: v.quality || s.quality || '', userAgent: v.userAgent || s.userAgent || '', referer: v.referer || '' }));
+          .map(v => ({ url: v.url, contentKey: v.contentKey || null, codec: v.codec, quality: v.quality || s.quality || '', userAgent: v.userAgent || s.userAgent || '', referer: v.referer || '',
+            width: Number(v.width) || 0, height: Number(v.height) || 0, bitrate: Number(v.bitrate) || 0 }));
         if (!variants.length) throw Object.assign(new Error('本集只有 ByteVC2 编码，iOS 暂不支持'), { code: 'UNSUPPORTED_CODEC' });
         // 宽高：同一集各码流画幅一致，取第一条带尺寸的；推荐缓存靠它在下载前分横竖
         const sized = all.find(v => Number(v.width) > 0 && Number(v.height) > 0);
