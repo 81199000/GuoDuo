@@ -203,7 +203,7 @@ globalThis.HG = {
         return normEpisodes({ ...app, ...(web ? { series_title: web.series_title, cover: web.cover || app.cover, description: web.description || app.description } : {}),
           episodes: app.episodes });
       }
-    } catch (e) { Native.log(`source eplist app err sid=${sid} ${e.code || ''} ${String(e.message).slice(0, 80)}`); if (!web) throw e; }
+    } catch (e) { Native.log(`source eplist app err sid=${sid} ${e.code || ''} ${String(e.message).slice(0, 80)}`); if (!web) throw new Error('该剧集暂不可用，可能已下架'); }
     if (!web) throw new Error('剧集列表不可用');
     return normEpisodes(web);
   }); },
