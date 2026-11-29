@@ -8,7 +8,13 @@ const crypto = require('node:crypto');
 const { gzipSync } = require('node:zlib');
 const { abortError, throwIfAborted, boundedSignal, networkFailure } = require('./request-signal');
 
-const REGISTER_URL = 'https://log5-applog-lf.fqnovel.com/service/2/device_register/?tt_data=a&cronet_version=8d40f833_2026-03-03&ttnet_version=4.2.243.31-douyin&use_store_region_cookie=1';
+// 注册域名按机房分号（-lf/-lq 等）。个别网络只对其中一两个做干扰，逐个域名尝试能提高注册成功率。
+const REGISTER_HOSTS = [
+    'https://log5-applog-lf.fqnovel.com',
+    'https://log5-applog.fqnovel.com',
+    'https://log0-applog-lf.fqnovel.com',
+];
+const REGISTER_PATH = '/service/2/device_register/?tt_data=a&cronet_version=8d40f833_2026-03-03&ttnet_version=4.2.243.31-douyin&use_store_region_cookie=1';
 const KDF_SALT = Buffer.from('4dd4c2e6b83162090e52b3c7a6733ba41cb2462b829ab58a196b39db57177524f49baf7f08e8d68d26a72e37c1a95a2f1f05a51892aef2949732b62a38aadd58', 'hex');
 let registration;
 let retryAfter = 0;
@@ -59,19 +65,32 @@ async function registerPlaybackDevice(requestJson, { signal } = {}) {
             const cipher = crypto.createCipheriv('aes-128-cbc', derived.subarray(0, 16), derived.subarray(16, 32));
             const plaintext = Buffer.concat([crypto.createHash('sha512').update(compressed).digest(), compressed]);
             const data = Buffer.concat([Buffer.from('746305100000', 'hex'), random, cipher.update(plaintext), cipher.final()]);
-            const response = await requestJson(REGISTER_URL, {
-                method: 'POST',
-                headers: {
-                    'User-Agent': 'com.phoenix.read/72232 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3)',
-                    Accept: 'application/json', 'Content-Type': 'application/octet-stream;tt-data=a',
-                    'log-encode-type': 'gzip', 'x-ss-dp': '8662', 'x-ss-req-ticket': String(now),
-                    'x-vc-bdturing-sdk-version': '4.0.3.cn', lc: '101', 'sdk-version': '2',
-                    'passport-sdk-version': '5051452', 'x-neptune': '-8|50:51:59:30:40:47:49:39',
-                    'x-ss-stub': crypto.createHash('md5').update(data).digest('hex').toUpperCase(),
-                },
-                data,
-            }, Date.now() + 8000, request.signal);
+            const stub = crypto.createHash('md5').update(data).digest('hex').toUpperCase();
+            let response;
+            let lastError;
+            for (const base of REGISTER_HOSTS) {
+                throwIfAborted(request.signal);
+                try {
+                    response = await requestJson(base + REGISTER_PATH, {
+                        method: 'POST',
+                        headers: {
+                            'User-Agent': 'com.phoenix.read/72232 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3)',
+                            Accept: 'application/json', 'Content-Type': 'application/octet-stream;tt-data=a',
+                            'log-encode-type': 'gzip', 'x-ss-dp': '8662', 'x-ss-req-ticket': String(now),
+                            'x-vc-bdturing-sdk-version': '4.0.3.cn', lc: '101', 'sdk-version': '2',
+                            'passport-sdk-version': '5051452', 'x-neptune': '-8|50:51:59:30:40:47:49:39',
+                            'x-ss-stub': stub,
+                        },
+                        data,
+                    }, Date.now() + 8000, request.signal);
+                    break;
+                } catch (error) {
+                    lastError = error;
+                    if (request.signal.aborted) break;
+                }
+            }
             throwIfAborted(request.signal);
+            if (!response) throw lastError || Object.assign(new Error('Invalid registration'), { code: 'INVALID_RESPONSE' });
             const device_id = responseId(response, 'device_id');
             const iid = responseId(response, 'install_id');
             if (Number(response?.code ?? response?.Code ?? 0) !== 0) throw Object.assign(new Error('Registration rejected'), { code: 'BUSINESS_REJECTED' });
