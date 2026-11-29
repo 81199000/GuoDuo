@@ -8,7 +8,6 @@ const crypto = require('node:crypto');
 const { gzipSync } = require('node:zlib');
 const { abortError, throwIfAborted, boundedSignal, networkFailure } = require('./request-signal');
 
-// 注册域名按机房分号（-lf/-lq 等）。个别网络只对其中一两个做干扰，逐个域名尝试能提高注册成功率。
 const REGISTER_HOSTS = [
     'https://log5-applog-lf.fqnovel.com',
     'https://log5-applog.fqnovel.com',

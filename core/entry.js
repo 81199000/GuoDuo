@@ -250,7 +250,6 @@ globalThis.HG = {
         };
         let { all, variants } = playableOf(s);
         if (!variants.length && !controller.signal.aborted) {
-          // App 源这集全是 iOS 不支持的 ByteVC2：别直接报错，换官网兜底（完整一集 360P H.264）再试一次（工单 B59）
           try {
             const fb = await fetchPublicFallback(String(vid), controller.signal);
             const r = playableOf(fb);

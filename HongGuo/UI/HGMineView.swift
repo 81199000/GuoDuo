@@ -290,7 +290,6 @@ struct HGMineView: View {
         return best.values.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
     }
 
-    /// 收藏副标题：有观看记录时显示「看到第 N 集 · 共 M 集」（工单 B59）
     private func favoriteSub(_ s: HGSeries) -> String? {
         let total = s.episode_count.map { "共\($0)集" }
         let seen: Int? = mergedHistory.first { $0.series.id == s.id }.map { max(1, $0.vid_index) }
