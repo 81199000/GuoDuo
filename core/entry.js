@@ -242,10 +242,21 @@ globalThis.HG = {
           catch (e) { Native.log(`source web-fallback fail vid=${vid} ${e.code || ''} ${e.message}`); if (!lastErr) lastErr = e; }
         }
         if (!s) { Native.log(`source fail vid=${vid} code=${lastErr?.code || ''} biz=${lastErr?.businessCode || ''} http=${lastErr?.status || ''} ${String(lastErr?.message || '').slice(0, 120)}`); throw lastErr || new Error('取源失败'); }
-        const all = s.variants || [s];
-        const variants = all.filter(v => PLAYABLE.includes(String(v.codec).toLowerCase()))
-          .map(v => ({ url: v.url, contentKey: v.contentKey || null, codec: v.codec, quality: v.quality || s.quality || '', userAgent: v.userAgent || s.userAgent || '', referer: v.referer || '',
-            width: Number(v.width) || 0, height: Number(v.height) || 0, bitrate: Number(v.bitrate) || 0 }));
+        const playableOf = (src) => {
+          const list = src.variants || [src];
+          return { all: list, variants: list.filter(v => PLAYABLE.includes(String(v.codec).toLowerCase()))
+            .map(v => ({ url: v.url, contentKey: v.contentKey || null, codec: v.codec, quality: v.quality || src.quality || '', userAgent: v.userAgent || src.userAgent || '', referer: v.referer || '',
+              width: Number(v.width) || 0, height: Number(v.height) || 0, bitrate: Number(v.bitrate) || 0 })) };
+        };
+        let { all, variants } = playableOf(s);
+        if (!variants.length && !controller.signal.aborted) {
+          // App 源这集全是 iOS 不支持的 ByteVC2：别直接报错，换官网兜底（完整一集 360P H.264）再试一次（工单 B59）
+          try {
+            const fb = await fetchPublicFallback(String(vid), controller.signal);
+            const r = playableOf(fb);
+            if (r.variants.length) { Native.log(`source bytevc2-fallback vid=${vid}`); s = fb; ({ all, variants } = r); }
+          } catch (e) { Native.log(`source bytevc2-fallback fail vid=${vid} ${e.code || ''} ${String(e.message).slice(0, 80)}`); }
+        }
         if (!variants.length) throw Object.assign(new Error('本集只有 ByteVC2 编码，iOS 暂不支持'), { code: 'UNSUPPORTED_CODEC' });
         // 宽高：同一集各码流画幅一致，取第一条带尺寸的；推荐缓存靠它在下载前分横竖
         const sized = all.find(v => Number(v.width) > 0 && Number(v.height) > 0);

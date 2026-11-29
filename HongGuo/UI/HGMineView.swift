@@ -196,9 +196,9 @@ struct HGMineView: View {
                 }
             }.map { Cell(series: $0.series, sub: "\(max(1, $0.vid_index))集/\($0.total.map(String.init) ?? "?")集", history: $0) }
         case .favorites:
-            return mergedFavorites.map { Cell(series: $0, sub: $0.episode_count.map { "共\($0)集" }, history: nil) }
+            return mergedFavorites.map { Cell(series: $0, sub: favoriteSub($0), history: nil) }
         case .likes:
-            return likedSeries.map { Cell(series: $0, sub: $0.episode_count.map { "共\($0)集" }, history: nil) }
+            return likedSeries.map { Cell(series: $0, sub: favoriteSub($0), history: nil) }
         case .reserve:
             return reserved.map { Cell(series: $0, sub: $0.heat ?? ($0.upcoming == true ? "待上线" : "已上线"), history: nil) }
         }
@@ -288,6 +288,15 @@ struct HGMineView: View {
             best[r.series_id] = r
         }
         return best.values.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
+    }
+
+    /// 收藏副标题：有观看记录时显示「看到第 N 集 · 共 M 集」（工单 B59）
+    private func favoriteSub(_ s: HGSeries) -> String? {
+        let total = s.episode_count.map { "共\($0)集" }
+        let seen: Int? = mergedHistory.first { $0.series.id == s.id }.map { max(1, $0.vid_index) }
+            ?? library.progress(for: s.id).map { $0.episodeIndex + 1 }
+        guard let seen else { return total }
+        return ["看到第\(seen)集", total].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// 红果 App 收藏在前（按收藏时间），再接本机收藏里云端没有的
@@ -651,7 +660,7 @@ struct HGSeriesListScreen: View {
                     }
                 case .favorites:
                     ForEach(library.favorites) { s in
-                        NavigationLink(value: s) { HGSeriesCard(series: s, subtitle: s.episode_count.map { "共 \($0) 集" }) }
+                        NavigationLink(value: s) { HGSeriesCard(series: s, subtitle: { let parts = [library.progress(for: s.id).map { "看到第 \($0.episodeIndex + 1) 集" }, s.episode_count.map { "共 \($0) 集" }].compactMap { $0 }; return parts.isEmpty ? nil : parts.joined(separator: " · ") }()) }
                             .buttonStyle(.plain)
                             .contextMenu { Button("取消收藏", systemImage: "heart.slash", role: .destructive) { library.toggleFavorite(s) } }
                     }
