@@ -28,7 +28,7 @@ export default function request(options) {
     let registration = false;
     try {
       const url = new URL(options.url);
-      registration = url.protocol === 'https:' && url.hostname === 'log5-applog-lf.fqnovel.com' && url.pathname === '/service/2/device_register/';
+      registration = url.protocol === 'https:' && url.pathname === '/service/2/device_register/' && /applog/.test(url.hostname);
     } catch { /* URL validation remains the native transport's responsibility. */ }
     const cancel = () => {
       if (registration) console.info(`HG:register:${id}:${signal?.reason?.name === 'TimeoutError' ? 'deadline' : 'cancel'}:${Date.now() - startedAt}`);

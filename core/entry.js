@@ -241,7 +241,7 @@ globalThis.HG = {
           try { s = await fetchPublicFallback(String(vid), controller.signal); Native.log(`source web-fallback vid=${vid}`); }
           catch (e) { Native.log(`source web-fallback fail vid=${vid} ${e.code || ''} ${e.message}`); if (!lastErr) lastErr = e; }
         }
-        if (!s) { Native.log(`source fail vid=${vid} code=${lastErr?.code || ''} biz=${lastErr?.businessCode || ''} http=${lastErr?.status || ''} ${String(lastErr?.message || '').slice(0, 120)}`); throw lastErr || new Error('取源失败'); }
+        if (!s) { Native.log(`source fail vid=${vid} code=${lastErr?.code || ''} reg=${lastErr?.registrationFailure || ''} net=${lastErr?.networkFailure || ''} biz=${lastErr?.businessCode || ''} http=${lastErr?.status || ''} ${String(lastErr?.message || '').slice(0, 120)}`); throw lastErr || new Error('取源失败'); }
         const playableOf = (src) => {
           const list = src.variants || [src];
           return { all: list, variants: list.filter(v => PLAYABLE.includes(String(v.codec).toLowerCase()))
