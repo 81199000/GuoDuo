@@ -198,7 +198,7 @@ struct HGMineView: View {
         case .favorites:
             return mergedFavorites.map { Cell(series: $0, sub: favoriteSub($0), history: nil) }
         case .likes:
-            return likedSeries.map { Cell(series: $0, sub: $0.episode_count.map { "共\($0)集" }, history: nil) }
+            return likedSeries.map { Cell(series: $0, sub: favoriteSub($0), history: nil) }
         case .reserve:
             return reserved.map { Cell(series: $0, sub: $0.heat ?? ($0.upcoming == true ? "待上线" : "已上线"), history: nil) }
         }
