@@ -225,7 +225,7 @@ async function keepAlive({ cookie } = {}) {
 //   弹幕：group_id=vid、group_type=30(SeriesVideo)、data_type=20、commit_source=1500、business_param.offset 毫秒
 const COMMENT_ADD = '/novel/commentapi/comment/add/v1/';
 const { signRaw } = require('./upstream/app-source.js');
-const WRITE_UA = 'com.phoenix.read/73932 (Linux; U; Android 14; zh_CN; 23127PN0CC; Build/UKQ1.230804.001; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)';
+const WRITE_UA = 'com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
 
 /** 带登录 cookie + 设备签名的 POST JSON，原样回 { status, json } */
 async function signedPostRaw(cookie, apiPath, payload, signal, aid = '8662', extraHeaders = {}) {
@@ -384,6 +384,7 @@ async function tvLoginConfirm({ cookie, token, csrf_token, csrf_ts, signal }) {
   if (!cookie) throw fail('手机还没登录红果账号（我的 → 登录）', 'NOT_LOGGED_IN');
   const body = { aid: '8662', token, decision: '0', csrf_token: csrf_token || '', csrf_ts: csrf_ts || '' };
   await passportCall(cookie, '/passport/mobile/confirm_qrcode/', body, body, signal);
+  console.log('tvlogin confirm ok');
   return { ok: true };
 }
 

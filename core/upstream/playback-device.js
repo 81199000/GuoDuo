@@ -20,6 +20,15 @@ let retryAfter = 0;
 let registrationRetryAfter = 0;
 let lastRegistrationFailure;
 let lastNetworkFailure;
+// 宿主可挂一个跨启动的存储，让同一台设备复用同一套身份；不挂就是只在本次运行内有效。
+let identityStore = null;
+
+function setIdentityStore(store) { identityStore = store || null; }
+
+function validIdentity(value) {
+    return !!value && [value.device_id, value.iid].every(item => typeof item === 'string' && /^\d{1,30}$/.test(item) && /[1-9]/.test(item))
+        && typeof value.cdid === 'string' && /^[a-f0-9-]{36}$/i.test(value.cdid);
+}
 
 function responseId(response, name) {
     const preferred = response?.[`${name}_str`];
@@ -95,7 +104,9 @@ async function registerPlaybackDevice(requestJson, { signal } = {}) {
             if (Number(response?.code ?? response?.Code ?? 0) !== 0) throw Object.assign(new Error('Registration rejected'), { code: 'BUSINESS_REJECTED' });
             if (!device_id || !iid) throw Object.assign(new Error('Invalid registration'), { code: 'INVALID_RESPONSE' });
         registrationRetryAfter = 0;
-        return Object.freeze({ device_id, iid, cdid });
+        const identity = Object.freeze({ device_id, iid, cdid });
+        try { identityStore?.save(identity); } catch (_) {}
+        return identity;
     } catch (error) {
         if (request.signal.aborted) error = abortError(request.signal);
         if (error?.code === 'ERR_CANCELED') throw abortError();
@@ -122,6 +133,13 @@ function getPlaybackDevice(requestJson, { signal } = {}) {
         registration = undefined;
         retryAfter = 0;
     }
+    if (!registration && identityStore) {
+        let saved = null;
+        try { saved = identityStore.load(); } catch (_) {}
+        if (validIdentity(saved)) {
+            registration = Promise.resolve(Object.freeze({ device_id: saved.device_id, iid: saved.iid, cdid: saved.cdid }));
+        }
+    }
     // Share failures briefly to avoid concurrent retries, then allow recovery without restarting.
     registration ||= Promise.resolve().then(() => registerPlaybackDevice(requestJson, { signal })).catch(error => {
         if (error.code === 'ERR_CANCELED') registration = undefined;
@@ -137,6 +155,7 @@ function resetPlaybackDevice() {
     registrationRetryAfter = 0;
     lastRegistrationFailure = undefined;
     lastNetworkFailure = undefined;
+    try { identityStore?.clear(); } catch (_) {}
 }
 
-module.exports = { getPlaybackDevice, registerPlaybackDevice, resetPlaybackDevice };
+module.exports = { getPlaybackDevice, registerPlaybackDevice, resetPlaybackDevice, setIdentityStore };
