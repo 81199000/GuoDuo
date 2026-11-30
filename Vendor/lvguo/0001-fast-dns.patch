@@ -1,3 +1,27 @@
+diff --git a/core/src/cenc/mp4.rs b/core/src/cenc/mp4.rs
+index 66a1887..cfa7793 100644
+--- a/core/src/cenc/mp4.rs
++++ b/core/src/cenc/mp4.rs
+@@ -192,6 +192,11 @@ fn patch_parameter_set_level(d: &mut [u8], hvcc: BoxRef, level: u8) {
+ }
+ 
+ fn patch_hevc_level(d: &mut [u8]) {
++    // 只改 hvcC 里的等级、码流里内嵌的 SPS 仍是原值；Apple 硬解遇到两边不一致会只出声音不出画面。
++    // Apple 本身能解 Level 6.2 的标注，iOS / macOS 上不做这项修正。
++    if cfg!(target_vendor = "apple") {
++        return;
++    }
+     let Some(top) = find_box(d, 0, d.len(), T_MOOV) else {
+         return;
+     };
+@@ -681,6 +686,7 @@ mod tests {
+     }
+ 
+     #[test]
++    #[cfg(not(target_vendor = "apple"))]
+     fn patches_bogus_hevc_level() {
+         // 最小 SPS：NAL 头 2 字节 + RBSP 13 字节（level 在 RBSP 第 13 字节）。
+         let mut sps = vec![
 diff --git a/core/src/downloader.rs b/core/src/downloader.rs
 index f405535..cf29ef4 100644
 --- a/core/src/downloader.rs

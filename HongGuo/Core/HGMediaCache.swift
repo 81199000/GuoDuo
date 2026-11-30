@@ -32,6 +32,12 @@ actor HGMediaCache {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // 上次的缓存留着（推荐存货下次打开直接用）；只清半截文件，按修改时间重建淘汰顺序
         let fm = FileManager.default
+        // 缓存格式代号：换了出片方式（如绿果核心改过 HEVC 等级标注）时整目录清一次，避免旧的坏文件只出声音
+        let gen = "lvcore-2", genKey = "hg.episodeCacheGen"
+        if UserDefaults.standard.string(forKey: genKey) != gen {
+            for f in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: f) }
+            UserDefaults.standard.set(gen, forKey: genKey)
+        }
         let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         for f in files where f.pathExtension == "part" { try? fm.removeItem(at: f) }
         order = files.filter { $0.pathExtension == "mp4" }
