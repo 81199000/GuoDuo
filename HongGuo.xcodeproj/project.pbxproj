@@ -17,6 +17,7 @@
 		115DE648C4BA61CAE4FB65FE /* HGPlayerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40BD52F43AAC9294B5A26030 /* HGPlayerScreen.swift */; };
 		127BBA386DD160EF0ECCD9DC /* HGCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0B2924EF8146BCC3B5DD83 /* HGCore.swift */; };
 		142E749D3D81D1304CC2CD02 /* HGUpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD247DF97A9973934B2B0BFF /* HGUpdateChecker.swift */; };
+		1964E69C378C58EA3B68D0FA /* LVCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 896BCAA251B484C3B456C3CC /* LVCore.swift */; };
 		19FC9B42D5463244E12BAF0A /* HGRailMeasure.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1789A12B0088CFC69C1422 /* HGRailMeasure.swift */; };
 		1DE989258E72ED5BFD0C9F78 /* hgcore.js in Resources */ = {isa = PBXBuildFile; fileRef = 536D20075F82248682811BB9 /* hgcore.js */; };
 		213C1C18EB8F4FFB719BFE8A /* HGPlayerSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA57406A67917BE80FEAD71 /* HGPlayerSheets.swift */; };
@@ -129,6 +130,7 @@
 		346514085D78AF5C874C3F45 /* HGHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGHomeView.swift; sourceTree = "<group>"; };
 		384B996C591FDC9541415513 /* HGFeedChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGFeedChromeTests.swift; sourceTree = "<group>"; };
 		3991D02E06DBE0C7195F45F5 /* HGCastPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCastPicker.swift; sourceTree = "<group>"; };
+		3EA48BE9E07B3609D22309B7 /* LVCore-Bridging.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "LVCore-Bridging.h"; sourceTree = "<group>"; };
 		40BD52F43AAC9294B5A26030 /* HGPlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGPlayerScreen.swift; sourceTree = "<group>"; };
 		4697F889A952B5CBC57D12B2 /* FCVideoCompressor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FCVideoCompressor.swift; sourceTree = "<group>"; };
 		47D031FBB3C9275059558A96 /* HGSwipeFlashRec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGSwipeFlashRec.swift; sourceTree = "<group>"; };
@@ -154,6 +156,7 @@
 		79C8DED3D743BCB5ECDD5301 /* HGDisableScrollToTop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGDisableScrollToTop.swift; sourceTree = "<group>"; };
 		7A0B2924EF8146BCC3B5DD83 /* HGCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCore.swift; sourceTree = "<group>"; };
 		7C825B6CC5D5894AC3629B67 /* HGDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGDetailView.swift; sourceTree = "<group>"; };
+		896BCAA251B484C3B456C3CC /* LVCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LVCore.swift; sourceTree = "<group>"; };
 		8A8E37298163958332DBE2E7 /* HGTabletopSwipeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGTabletopSwipeTests.swift; sourceTree = "<group>"; };
 		8F6C93B035ABEAD2EB863C24 /* HGKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGKeychain.swift; sourceTree = "<group>"; };
 		8FC264E72C0F41CF058F2ABF /* DYDeskLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDeskLight.swift; sourceTree = "<group>"; };
@@ -301,6 +304,7 @@
 				048C67C1934CE5DEC810E132 /* HGTVInstall.swift */,
 				ACD354C7ABBE15B7C3EAD651 /* HGTVRemote.swift */,
 				DD247DF97A9973934B2B0BFF /* HGUpdateChecker.swift */,
+				896BCAA251B484C3B456C3CC /* LVCore.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -349,6 +353,7 @@
 			children = (
 				E1A08138DB57EA101DA32C4E /* Assets.xcassets */,
 				28EFA5F5726071B966B0AD66 /* Info.plist */,
+				3EA48BE9E07B3609D22309B7 /* LVCore-Bridging.h */,
 				034C2A20E509BEC0C4866D82 /* App */,
 				A734163291F0EC7E0226F355 /* Core */,
 				15159392E89B9610E96F1911 /* Player */,
@@ -565,6 +570,7 @@
 				142E749D3D81D1304CC2CD02 /* HGUpdateChecker.swift in Sources */,
 				9BBD61815E1592F7C5DC00E1 /* HGUpdateViews.swift in Sources */,
 				828EF0ACED39D4092D79971F /* HongGuoApp.swift in Sources */,
+				1964E69C378C58EA3B68D0FA /* LVCore.swift in Sources */,
 				4673B8FE8D5B89A89D5D7DCC /* PlayerGestureView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -605,6 +611,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Vendor/lvguo";
 				INFOPLIST_FILE = HongGuo/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = GuoDuo;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -617,9 +624,13 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/ios";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/sim";
+				OTHER_LDFLAGS = "$(inherited) -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
 				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.hongguo;
 				PRODUCT_NAME = HongGuo;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "HongGuo/LVCore-Bridging.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -632,6 +643,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Vendor/lvguo";
 				INFOPLIST_FILE = HongGuo/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = GuoDuo;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -644,9 +656,13 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/ios";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/sim";
+				OTHER_LDFLAGS = "$(inherited) -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
 				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.hongguo;
 				PRODUCT_NAME = HongGuo;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "HongGuo/LVCore-Bridging.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;

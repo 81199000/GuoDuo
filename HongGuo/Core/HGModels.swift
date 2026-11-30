@@ -277,12 +277,17 @@ enum HGAPI {
         return try core.decode(HGPage.self, try await core.call("search", [keyword, page, c, source.rawValue]))
     }
 
+    /// 全集列表、取流先走绿果核心（LVCore），失败再退回 JS 核心
     static func detail(_ seriesID: String) async throws -> HGDetail {
-        try core.decode(HGDetail.self, try await core.call("episodes", [seriesID]))
+        do { return try await LVCore.shared.detail(seriesID) }
+        catch { HGTrace.log("lvcore detail \(seriesID) 失败，退回 JS：\(error.localizedDescription)") }
+        return try core.decode(HGDetail.self, try await core.call("episodes", [seriesID]))
     }
 
     static func source(_ vid: String) async throws -> HGSource {
-        try core.decode(HGSource.self, try await core.call("source", [vid, "auto"]))
+        do { return try await LVCore.shared.source(vid) }
+        catch { HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)") }
+        return try core.decode(HGSource.self, try await core.call("source", [vid, "auto"]))
     }
 
     /// 一个时间窗的弹幕；next = 下一窗的起点（毫秒），nil = 没有了。

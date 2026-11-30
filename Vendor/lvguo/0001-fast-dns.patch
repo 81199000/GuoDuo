@@ -1,0 +1,216 @@
+diff --git a/core/src/downloader.rs b/core/src/downloader.rs
+index f405535..cf29ef4 100644
+--- a/core/src/downloader.rs
++++ b/core/src/downloader.rs
+@@ -162,6 +162,7 @@ impl DownloadManager {
+             .ok();
+         let limiter = Arc::new(RateLimiter::new(settings.speed_limit_kbps));
+         let client = Client::builder()
++            .dns_resolver(crate::fast_dns::resolver())
+             .connect_timeout(Duration::from_secs(15))
+             .timeout(Duration::from_secs(60))
+             .pool_max_idle_per_host(32)
+diff --git a/core/src/lib.rs b/core/src/lib.rs
+index a6e243f..ed7a5d6 100644
+--- a/core/src/lib.rs
++++ b/core/src/lib.rs
+@@ -8,6 +8,7 @@
+ pub mod cenc;
+ pub mod config;
+ pub mod downloader;
++pub mod fast_dns;
+ pub mod http_server;
+ pub mod limiter;
+ pub mod media_server;
+diff --git a/core/src/upstream/device.rs b/core/src/upstream/device.rs
+index ea479fe..fe6d668 100644
+--- a/core/src/upstream/device.rs
++++ b/core/src/upstream/device.rs
+@@ -61,6 +61,7 @@ impl HttpResp {
+ 
+ pub fn build_http_client(timeout_secs: u64) -> Client {
+     Client::builder()
++        .dns_resolver(crate::fast_dns::resolver())
+         .timeout(Duration::from_secs(timeout_secs))
+         .connect_timeout(Duration::from_secs(10))
+         .redirect(reqwest::redirect::Policy::none())
+diff --git a/core/src/fast_dns.rs b/core/src/fast_dns.rs
+new file mode 100644
+index 0000000..1ffe8a4
+--- /dev/null
++++ b/core/src/fast_dns.rs
+@@ -0,0 +1,174 @@
++//! 快速 DNS：部分电视系统解析器每次查询要 10~15 秒（超过连接超时，请求全挂）。
++//! 这里直接并发向几个公共 DNS 发 UDP A 查询，取最先回来的结果并缓存；都失败再退回系统解析。
++
++use std::collections::HashMap;
++use std::net::{IpAddr, Ipv4Addr, SocketAddr};
++use std::sync::{Arc, Mutex, OnceLock};
++use std::time::{Duration, Instant};
++
++use reqwest::dns::{Addrs, Name, Resolve, Resolving};
++
++const SERVERS: &[&str] = &["223.5.5.5:53", "119.29.29.29:53", "180.76.76.76:53", "8.8.8.8:53"];
++const QUERY_TIMEOUT: Duration = Duration::from_millis(2500);
++const MIN_TTL: u64 = 60;
++const MAX_TTL: u64 = 600;
++
++type Cache = Mutex<HashMap<String, (Vec<Ipv4Addr>, Instant)>>;
++
++fn cache() -> &'static Cache {
++    static C: OnceLock<Cache> = OnceLock::new();
++    C.get_or_init(|| Mutex::new(HashMap::new()))
++}
++
++#[derive(Clone, Default)]
++pub struct FastResolver;
++
++pub fn resolver() -> Arc<FastResolver> {
++    Arc::new(FastResolver)
++}
++
++impl Resolve for FastResolver {
++    fn resolve(&self, name: Name) -> Resolving {
++        let host = name.as_str().to_string();
++        Box::pin(async move {
++            // 只在安卓（电视）上走快速 DNS；其它平台用系统解析（尊重 VPN / 代理的 DNS 设置）
++            if !cfg!(target_os = "android") {
++                let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
++                let it: Addrs = Box::new(addrs.into_iter());
++                return Ok(it);
++            }
++            let ips = lookup(&host).await?;
++            let addrs: Addrs = Box::new(ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
++            Ok(addrs)
++        })
++    }
++}
++
++async fn lookup(host: &str) -> Result<Vec<IpAddr>, Box<dyn std::error::Error + Send + Sync>> {
++    if let Ok(ip) = host.parse::<IpAddr>() {
++        return Ok(vec![ip]);
++    }
++    if host == "localhost" {
++        return Ok(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
++    }
++    if let Some((ips, exp)) = cache().lock().unwrap().get(host).cloned() {
++        if exp > Instant::now() {
++            return Ok(ips.into_iter().map(IpAddr::V4).collect());
++        }
++    }
++    if let Some((ips, ttl)) = udp_lookup(host).await {
++        let ttl = ttl.clamp(MIN_TTL, MAX_TTL);
++        cache()
++            .lock()
++            .unwrap()
++            .insert(host.to_string(), (ips.clone(), Instant::now() + Duration::from_secs(ttl)));
++        return Ok(ips.into_iter().map(IpAddr::V4).collect());
++    }
++    // 兜底：系统解析
++    let addrs: Vec<IpAddr> = tokio::net::lookup_host((host, 0)).await?.map(|a| a.ip()).collect();
++    if addrs.is_empty() {
++        return Err(format!("无法解析 {host}").into());
++    }
++    Ok(addrs)
++}
++
++async fn udp_lookup(host: &str) -> Option<(Vec<Ipv4Addr>, u64)> {
++    let query = build_query(host)?;
++    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Vec<Ipv4Addr>, u64)>(SERVERS.len());
++    for server in SERVERS {
++        let q = query.clone();
++        let tx = tx.clone();
++        let server = server.to_string();
++        tokio::spawn(async move {
++            let fut = async {
++                let sock = tokio::net::UdpSocket::bind("0.0.0.0:0").await.ok()?;
++                sock.send_to(&q, &server).await.ok()?;
++                let mut buf = [0u8; 1500];
++                loop {
++                    let n = sock.recv(&mut buf).await.ok()?;
++                    if n >= 2 && buf[0..2] == q[0..2] {
++                        return parse_answer(&buf[..n]);
++                    }
++                }
++            };
++            if let Ok(Some(r)) = tokio::time::timeout(QUERY_TIMEOUT, fut).await {
++                let _ = tx.send(r).await;
++            }
++        });
++    }
++    drop(tx);
++    tokio::time::timeout(QUERY_TIMEOUT + Duration::from_millis(200), rx.recv())
++        .await
++        .ok()
++        .flatten()
++}
++
++fn build_query(host: &str) -> Option<Vec<u8>> {
++    let id: u16 = (Instant::now().elapsed().as_nanos() as u16) ^ (std::process::id() as u16) ^ rand_u16();
++    let mut q = Vec::with_capacity(32 + host.len());
++    q.extend_from_slice(&id.to_be_bytes());
++    q.extend_from_slice(&[0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]);
++    for label in host.trim_end_matches('.').split('.') {
++        if label.is_empty() || label.len() > 63 {
++            return None;
++        }
++        q.push(label.len() as u8);
++        q.extend_from_slice(label.as_bytes());
++    }
++    q.extend_from_slice(&[0, 0, 1, 0, 1]);
++    Some(q)
++}
++
++fn rand_u16() -> u16 {
++    use std::hash::{BuildHasher, Hasher};
++    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
++    h.write_u64(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0));
++    h.finish() as u16
++}
++
++fn skip_name(b: &[u8], mut i: usize) -> Option<usize> {
++    loop {
++        let l = *b.get(i)? as usize;
++        if l == 0 {
++            return Some(i + 1);
++        }
++        if l & 0xC0 == 0xC0 {
++            return Some(i + 2);
++        }
++        i += 1 + l;
++    }
++}
++
++fn parse_answer(b: &[u8]) -> Option<(Vec<Ipv4Addr>, u64)> {
++    if b.len() < 12 || b[3] & 0x0F != 0 {
++        return None;
++    }
++    let qd = u16::from_be_bytes([b[4], b[5]]) as usize;
++    let an = u16::from_be_bytes([b[6], b[7]]) as usize;
++    let mut i = 12;
++    for _ in 0..qd {
++        i = skip_name(b, i)? + 4;
++    }
++    let mut ips = Vec::new();
++    let mut ttl = MAX_TTL;
++    for _ in 0..an {
++        i = skip_name(b, i)?;
++        let h = b.get(i..i + 10)?;
++        let typ = u16::from_be_bytes([h[0], h[1]]);
++        let t = u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as u64;
++        let len = u16::from_be_bytes([h[8], h[9]]) as usize;
++        i += 10;
++        let data = b.get(i..i + len)?;
++        if typ == 1 && len == 4 {
++            ips.push(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
++            ttl = ttl.min(t);
++        }
++        i += len;
++    }
++    if ips.is_empty() {
++        None
++    } else {
++        Some((ips, ttl))
++    }
++}
++

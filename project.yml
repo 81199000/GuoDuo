@@ -41,6 +41,12 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: GuoDuo 需要访问本地网络，才能找到你家里的电视、安装 GuoDuo TV 和用手机遥控。
         INFOPLIST_KEY_NSCameraUsageDescription: 扫电视上的二维码，连接 GuoDuo TV 遥控。
+        # 绿果 lvguo-core（Rust 静态库，Vendor/lvguo，scripts/build_lvcore.sh 重编）
+        SWIFT_OBJC_BRIDGING_HEADER: HongGuo/LVCore-Bridging.h
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Vendor/lvguo"
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(inherited) $(SRCROOT)/Vendor/lvguo/ios"
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": "$(inherited) $(SRCROOT)/Vendor/lvguo/sim"
+        OTHER_LDFLAGS: "$(inherited) -llvguo_core -lc++ -framework Security -framework SystemConfiguration"
     info:
       path: HongGuo/Info.plist
       properties:

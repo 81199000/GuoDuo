@@ -268,7 +268,10 @@ final class HGProgressive: @unchecked Sendable {
     }
 
     private func request(_ v: HGVariant, range: String?, referer ref: String?) throws -> URLRequest {
-        guard let url = URL(string: v.url), url.scheme == "https" else { throw HGError.message("片源地址无效") }
+        // 绿果核心的本地解密流是 http://127.0.0.1，其余片源只认 https
+        guard let url = URL(string: v.url), url.scheme == "https" || (url.scheme == "http" && url.host == "127.0.0.1") else {
+            throw HGError.message("片源地址无效")
+        }
         var req = URLRequest(url: url)
         req.setValue(v.userAgent.isEmpty ? "Mozilla/5.0" : v.userAgent, forHTTPHeaderField: "User-Agent")
         if let ref, !ref.isEmpty { req.setValue(ref, forHTTPHeaderField: "Referer") }
@@ -360,7 +363,10 @@ final class HGProgressive: @unchecked Sendable {
 
     static func whole(_ v: HGVariant, target: URL, session: URLSession,
                       progress: (@Sendable (HGMediaCache.Phase) -> Void)?) async throws -> URL {
-        guard let url = URL(string: v.url), url.scheme == "https" else { throw HGError.message("片源地址无效") }
+        // 绿果核心的本地解密流是 http://127.0.0.1，其余片源只认 https
+        guard let url = URL(string: v.url), url.scheme == "https" || (url.scheme == "http" && url.host == "127.0.0.1") else {
+            throw HGError.message("片源地址无效")
+        }
         var referers: [String?] = [v.referer.isEmpty ? nil : v.referer]
         referers.append(v.referer.isEmpty ? "https://novelquickapp.com/" : nil)
         var lastStatus = 0
