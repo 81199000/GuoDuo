@@ -367,6 +367,7 @@ final class HGProgressive: @unchecked Sendable {
         guard let url = URL(string: v.url), url.scheme == "https" || (url.scheme == "http" && url.host == "127.0.0.1") else {
             throw HGError.message("片源地址无效")
         }
+        if url.host == "127.0.0.1" { LVCore.shared.ensureMediaAlive() }
         var referers: [String?] = [v.referer.isEmpty ? nil : v.referer]
         referers.append(v.referer.isEmpty ? "https://novelquickapp.com/" : nil)
         var lastStatus = 0

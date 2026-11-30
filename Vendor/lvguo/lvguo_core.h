@@ -77,6 +77,9 @@ int lvguo_register_native_player(LvguoNativePlayCallback cb);
 /** 关闭核心运行时、本地媒体解密服务与后台下载调度器。 */
 void lvguo_shutdown(void);
 
+/* 让本地媒体服务在原端口重新监听（移动端回前台时调用）。*/
+void lvguo_media_revive(void);
+
 /** 释放由 `lvguo_init` / `lvguo_call` / `lvguo_start_http` 返回的字符串指针。 */
 void lvguo_free(char *ptr);
 

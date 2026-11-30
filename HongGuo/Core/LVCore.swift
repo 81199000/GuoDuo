@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// 绿果 lvguo-core（Rust 单文件核心）：红果的全集列表、取流、CENC 解密都交给它。
 /// 核心内置本地媒体服务（127.0.0.1），`play` 返回的 mediaUrl 已经是解密好的 MP4，支持 Range。
@@ -12,7 +13,35 @@ final class LVCore: @unchecked Sendable {
     private(set) var version = ""
     private(set) var mediaBase = ""
 
-    private init() {}
+    private init() {
+        // App 挂起后 iOS 可能回收核心本地媒体服务的监听 socket，回前台体检一次，失效就在原端口重新监听
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.reviveIfNeeded() }
+        }
+    }
+
+    /// 下载 / 播放前调用：本地媒体服务不通就原端口重新监听（回前台通知可能晚于第一批请求）
+    func ensureMediaAlive() { reviveIfNeeded() }
+
+    private func reviveIfNeeded() {
+        initLock.lock(); let on = ready; initLock.unlock()
+        guard on, !mediaServerAlive() else { return }
+        lvguo_media_revive()
+        HGTrace.log("lvcore 本地媒体服务失效，已原端口重新监听：\(mediaServerAlive() ? "恢复" : "仍不通")")
+    }
+
+    /// 本地媒体服务还能连上就算活着（任意 HTTP 回应都行）
+    private func mediaServerAlive() -> Bool {
+        guard let url = URL(string: mediaBase + "/__ping") else { return false }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
+        req.httpMethod = "HEAD"
+        let sem = DispatchSemaphore(value: 0)
+        var alive = false
+        URLSession.shared.dataTask(with: req) { _, resp, _ in alive = resp is HTTPURLResponse; sem.signal() }.resume()
+        if sem.wait(timeout: .now() + 2) == .timedOut { return false }
+        return alive
+    }
+
 
     private func ensureInit() throws {
         initLock.lock(); defer { initLock.unlock() }
