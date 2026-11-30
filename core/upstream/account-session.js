@@ -337,6 +337,7 @@ function createAccountService({
       try { sessionStore.save({ ...nextCredentials, profile: nextProfile }); } catch (error) { storageWarning = safeMessage(error); }
       credentials = nextCredentials; profile = nextProfile; history = []; historyLoaded = false;
       generation++; restorePromise = Promise.resolve(publicAccount());
+      console.log('[Account] phone signed-in');
       return publicAccount({ status: 'signed-in', storageWarning });
     },
 
@@ -380,6 +381,7 @@ function createAccountService({
       const nextProfile = await withTimeout(verify({ cookie }), 15000, '账号资料验证超时，请重试');
       if (!stillCurrent()) return { success: true, status: 'cancelled' };
       console.log('[Account] Profile verify: done');
+      console.log('[Account] QR signed-in');
       const nextCredentials = { cookie };
       let storageWarning = '';
       try { sessionStore.save({ ...nextCredentials, profile: nextProfile }); }

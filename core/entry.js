@@ -2,6 +2,7 @@ import { Buffer } from 'buffer/';
 import { browseList, catalogCover } from './upstream/hongguo-app-catalog.js';
 import { searchApp } from './upstream/hongguo-app-search.js';
 import { fetchAppPlayUrl, signedMetadataRequest, requestJson } from './upstream/app-source.js';
+import { getPlaybackDevice, setIdentityStore } from './upstream/playback-device.js';
 import { website, parseDetail } from './upstream/public.js';
 import { parsePage, toSeconds, cleanControl, setDeviceIdentityFile, MAX_TEXT_LEN, BASE_URL, COMMENT_PATH, USER_AGENT } from './upstream/danmaku.js';
 import * as dmSign from './upstream/danmaku-sign.js';
@@ -105,16 +106,36 @@ async function itemCommentsV2({ sid, vid, cursor = '', signal }) {
 
 // 弹幕匿名标识需跨重启复用；钥匙串一条。
 setDeviceIdentityFile('hg.danmaku.identity');
+// 数据接口的设备身份同样跨启动复用：同一台设备每次启动都换一套新身份，
+// 服务端会把同一个账号当成在多台陌生设备上使用。
+const DEVICE_IDENTITY_KEY = 'hg.device.identity.v1';
+setIdentityStore({
+  load() { try { return JSON.parse(Native.kvGet(DEVICE_IDENTITY_KEY) || 'null'); } catch (_) { return null; } },
+  save(identity) { try { Native.kvSet(DEVICE_IDENTITY_KEY, JSON.stringify(identity)); } catch (_) {} },
+  clear() { try { Native.kvDel(DEVICE_IDENTITY_KEY); } catch (_) {} },
+});
 // 钥匙串本身加密，safeStorage 只做透传。
 const safeStorage = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'keychain',
   encryptString: s => Buffer.from(s, 'utf8'), decryptString: b => Buffer.from(b).toString('utf8') };
 const account = createAccountService({ filePath: 'hg.account.session', safeStorage });
 // 已登录时的红果 cookie（上游登录态原样存钥匙串 hg.account.session，透传加密 = 明文 JSON）
+// 扫码登录拿到的是官网会话，没有绑定设备身份；账号读写要固定用同一台设备的身份。
+let accountDeviceIdentity = null;
+async function stableDeviceIdentity() {
+  if (accountDeviceIdentity) return accountDeviceIdentity;
+  try {
+    const id = await getPlaybackDevice(requestJson);
+    accountDeviceIdentity = { device_id: id.device_id, iid: id.iid, cdid: id.cdid };
+  } catch (e) { console.log(`account identity unavailable: ${e?.message || e}`); }
+  return accountDeviceIdentity;
+}
 async function accountCookie() {
   const st = await account.status().catch(() => null);
   if (!st?.signedIn) { accountFeed.useIdentity(null); return ''; }
   let saved; try { saved = JSON.parse(Native.kvGet('hg.account.session') || 'null'); } catch (_) { saved = null; }
-  accountFeed.useIdentity(saved?.deviceId ? { device_id: saved.deviceId, iid: saved.installId, cdid: saved.cdid } : null);
+  accountFeed.useIdentity(saved?.deviceId
+    ? { device_id: saved.deviceId, iid: saved.installId, cdid: saved.cdid }
+    : await stableDeviceIdentity());
   return String(saved?.cookie || '');
 }
 const phoneLogin = require('./phone-login.cjs');
