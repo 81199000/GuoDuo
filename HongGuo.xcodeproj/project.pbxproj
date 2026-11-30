@@ -627,7 +627,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/ios";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/sim";
-				OTHER_LDFLAGS = "$(inherited) -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
+				OTHER_LDFLAGS = "$(inherited) -Wl,-oso_prefix,$(SRCROOT)/ -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
 				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.hongguo;
 				PRODUCT_NAME = HongGuo;
 				SDKROOT = iphoneos;
@@ -660,7 +660,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/ios";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/sim";
-				OTHER_LDFLAGS = "$(inherited) -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
+				OTHER_LDFLAGS = "$(inherited) -Wl,-oso_prefix,$(SRCROOT)/ -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
 				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.hongguo;
 				PRODUCT_NAME = HongGuo;
 				SDKROOT = iphoneos;
