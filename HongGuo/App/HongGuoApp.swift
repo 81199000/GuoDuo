@@ -30,8 +30,8 @@ struct HongGuoApp: App {
         HGImageCache.shared.trimIfNeeded()
     }
 
-    #if DEBUG
-    @State private var cmsProbe = ProcessInfo.processInfo.environment["HG_CMS_PROBE"] != nil
+    #if DEBUG && HUANGDOU_TEST
+    @State private var showHuangdou = Bundle.main.bundleIdentifier == "me.rrmm.hongguo.shayu"
     #endif
 
     var body: some Scene {
@@ -39,10 +39,8 @@ struct HongGuoApp: App {
             HGRootView()
                 .preferredColorScheme(.dark)
                 .tint(HGTheme.accent)
-                #if DEBUG
-                .fullScreenCover(isPresented: $cmsProbe) {
-                    HGCMSProbeView(auto: ProcessInfo.processInfo.environment["HG_CMS_PROBE"] == "auto")
-                }
+                #if DEBUG && HUANGDOU_TEST
+                .fullScreenCover(isPresented: $showHuangdou) { HGHuangdouView() }
                 #endif
         }
     }
