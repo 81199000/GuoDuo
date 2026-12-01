@@ -487,6 +487,8 @@ struct HGFeedView: View {
         }
         #endif
         .fullScreenCover(item: $full, onDismiss: { if active { session?.resumeIfSuspended() } }) { HGPlayerScreen(request: $0) }
+        // 看视频的页面不跟白天模式：始终深色
+        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder private func page(_ item: HGFeedModel.Item, size: CGSize) -> some View {
