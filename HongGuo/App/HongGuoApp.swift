@@ -18,7 +18,11 @@ final class HGAppDelegate: NSObject, UIApplicationDelegate {
 @main
 struct HongGuoApp: App {
     @UIApplicationDelegateAdaptor(HGAppDelegate.self) private var appDelegate
+    @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
     init() {
+        #if DEBUG
+        if let a = ProcessInfo.processInfo.environment["HG_APPEARANCE"] { UserDefaults.standard.set(a, forKey: HGAppearance.key) }
+        #endif
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
         DYStorageFiles.cleanLeftoversAtLaunch()
@@ -33,8 +37,9 @@ struct HongGuoApp: App {
     var body: some Scene {
         WindowGroup {
             HGRootView()
-                .preferredColorScheme(.dark)
                 .tint(HGTheme.accent)
+                .onAppear { HGAppearance.applyToWindows(appearance) }
+                .onChange(of: appearance) { _, v in HGAppearance.applyToWindows(v) }
         }
     }
 }
@@ -202,8 +207,8 @@ struct HGRootView: View {
                     }
                 }
             }
-            // 标签栏选中项白色（奈飞同款）；各页内容在上面单独恢复主题红
-            .tint(.white)
+            // 标签栏选中项用主文字色（夜晚白 / 白天黑，奈飞同款）；各页内容在上面单独恢复主题红
+            .tint(HGTheme.textPrimary)
             .background(HGTabBarProbe().allowsHitTesting(false))
             // 推荐页（含竖屏半折叠）整个 TabView 层也压住系统标签栏，不只靠单个 Tab 内容上的修饰
             .toolbarVisibility(tab == .feed ? .hidden : .automatic, for: .tabBar)

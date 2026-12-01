@@ -404,9 +404,9 @@ struct HGTVLoginConfirmSheet: View {
                         .background(HGTheme.surfaceHigh, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(HGTheme.textPrimary)
                 }
                 Button { Task { await confirm() } } label: {
-                    Group { if busy { ProgressView().tint(.black) } else { Text("确认登录").fontWeight(.semibold) } }
+                    Group { if busy { ProgressView().tint(HGTheme.background) } else { Text("确认登录").fontWeight(.semibold) } }
                         .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.black)
+                        .background(HGTheme.textPrimary, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(HGTheme.background)
                 }
                 .disabled(busy)
                 .accessibilityIdentifier("hg.tvlogin.confirm")

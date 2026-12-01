@@ -765,6 +765,7 @@ struct HGMineSettings: View {
     @AppStorage("hg.bgPlay.v2") private var bgPlay = false
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.netflix.rawValue
+    @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
@@ -772,6 +773,13 @@ struct HGMineSettings: View {
     var body: some View {
         List {
             Section {
+                HGSettingRow(icon: "circle.lefthalf.filled", tint: .indigo, title: "外观") {
+                    Picker("外观", selection: $appearance) {
+                        ForEach(HGAppearance.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("hg.settings.appearance")
+                }
                 HGSettingRow(icon: "rectangle.grid.1x2.fill", tint: HGTheme.accent, title: "首页主题") {
                     Picker("首页主题", selection: $homeStyle) {
                         Text("奈飞").tag(HGHomeStyle.netflix.rawValue)

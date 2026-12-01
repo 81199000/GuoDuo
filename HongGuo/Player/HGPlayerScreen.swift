@@ -271,6 +271,8 @@ struct HGPlayerScreen: View {
         }
         .onChange(of: session.lockedBoost) { _, _ in restartLockBadgeTimer() }
         .onChange(of: clean) { _, _ in restartLockBadgeTimer() }
+        // 看视频的页面不跟白天模式：始终深色
+        .environment(\.colorScheme, .dark)
     }
 
     /// 沉浸式下锁定 2× 后，提示只留 5 秒；退出沉浸式或重新锁定会重新显示

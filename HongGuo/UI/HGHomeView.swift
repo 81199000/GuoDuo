@@ -98,7 +98,8 @@ struct HGHomeView: View {
     @State private var library = HGLibrary.shared
     @AppStorage("hg.home.zone") private var zone = ""
     @State private var themes: [String: [HGFindOption]] = [:]
-    @State private var heroTint: Color = .black
+    @State private var heroTint: Color = HGTheme.background
+    @Environment(\.colorScheme) private var scheme
     @State private var scrolled = false
     @State private var cloud: [HGCloudHistoryRow] = []
     @State private var cloudFavorites: [HGSeries] = []
@@ -160,9 +161,9 @@ struct HGHomeView: View {
           .ignoresSafeArea(.container, edges: .top)
             .background {
                 ZStack {
-                    Color.black
-                    // 大海报主色从顶上铺下来，往下渐黑（奈飞首页同款）；滚走后淡掉
-                    LinearGradient(stops: [.init(color: heroTint, location: 0), .init(color: .black, location: 0.7)],
+                    HGTheme.background
+                    // 大海报主色从顶上铺下来，往下渐变成底色（奈飞首页同款）；滚走后淡掉；白天模式只淡淡染一层
+                    LinearGradient(stops: [.init(color: heroTint.opacity(scheme == .dark ? 1 : 0.28), location: 0), .init(color: HGTheme.background, location: 0.7)],
                                    startPoint: .top, endPoint: .bottom)
                         .opacity(scrolled ? 0.35 : 1)
                 }
@@ -171,8 +172,8 @@ struct HGHomeView: View {
         }
         // 标题自己画（logo + 首页）；搜索在标签栏胶囊里，导航栏整条不要
         .toolbarVisibility(.hidden, for: .navigationBar)
-        // 工具键（搜索 / 链接）白色，同奈飞投屏 / 下载 / 通知那组；页面里的红色角标是写死的主题色，不受影响
-        .tint(.white)
+        // 工具键（搜索 / 链接）用主文字色，同奈飞投屏 / 下载 / 通知那组；页面里的红色角标是写死的主题色，不受影响
+        .tint(HGTheme.textPrimary)
         .navigationTitle("首页")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: zone) { await loadHero() }
@@ -191,7 +192,7 @@ struct HGHomeView: View {
             HStack(spacing: 10) {
                 Image("AppLogo").resizable().scaledToFit().frame(height: 30)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(zoneName ?? "GuoDuo").font(.system(size: 28, weight: .bold)).foregroundStyle(.white)
+                Text(zoneName ?? "GuoDuo").font(.system(size: 28, weight: .bold)).foregroundStyle(HGTheme.textPrimary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -221,7 +222,7 @@ struct HGHomeView: View {
         }
         .background {
             // 滚起来后顶栏垫深灰底（奈飞截图实测 RGB 35,35,35），海报从底下穿过
-            Rectangle().fill(Color(white: 0.137).opacity(0.97)).opacity(scrolled ? 1 : 0)
+            Rectangle().fill(HGTheme.headerBar.opacity(0.97)).opacity(scrolled ? 1 : 0)
                 .ignoresSafeArea(edges: [.top, .horizontal])
         }
     }
@@ -247,7 +248,7 @@ struct HGHomeView: View {
 
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.subheadline.weight(on ? .bold : .medium)).foregroundStyle(on ? HGTheme.accent : .white)
+            Text(title).font(.subheadline.weight(on ? .bold : .medium)).foregroundStyle(on ? HGTheme.accent : HGTheme.textPrimary)
                 .padding(.horizontal, 16).frame(height: 36)
                 .hgGlassPill(12)
         }
@@ -295,7 +296,7 @@ struct HGHomeView: View {
                 Text(inMenu?.name ?? "类别").font(.subheadline.weight(inMenu != nil ? .bold : .medium))
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }
-            .foregroundStyle(inMenu != nil ? HGTheme.accent : .white)
+            .foregroundStyle(inMenu != nil ? HGTheme.accent : HGTheme.textPrimary)
             .padding(.horizontal, 16).frame(height: 36)
             .hgGlassPill(12)
         }
@@ -325,7 +326,7 @@ struct HGHomeView: View {
                 }
                 .accessibilityIdentifier("hg.home.hero")
         } else {
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.06))
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HGTheme.textPrimary.opacity(0.06))
                 .frame(width: width, height: wide ? HGWideHeroCard.height(width) : width / 0.82)
                 .overlay { if model.failed.contains(key) { Button("加载失败，点我重试") { Task { await loadHero() } } } else { ProgressView() } }
         }
@@ -485,12 +486,12 @@ struct HGHomeShelf<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                Text(title).font(.title3.weight(.bold)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
                 Spacer(minLength: 8)
                 if let all {
                     NavigationLink { all() } label: {
                         HStack(spacing: 2) { Text("查看全部"); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }
-                            .font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                            .font(.subheadline).foregroundStyle(HGTheme.textSecondary)
                     }
                     .accessibilityIdentifier("hg.home.row.\(id).all")
                 }
@@ -535,7 +536,7 @@ struct HGHomeRowView: View {
                         }
                     } else {
                         ForEach(0..<6, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.06))
+                            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(HGTheme.textPrimary.opacity(0.06))
                                 .frame(width: posterW, height: posterW * 4 / 3)
                         }
                     }
@@ -645,9 +646,9 @@ struct HGOutlinedNumber: View {
         ZStack {
             ForEach(0..<8, id: \.self) { i in
                 let a = Double(i) * .pi / 4
-                t.foregroundStyle(.white.opacity(0.9)).offset(x: cos(a) * d, y: sin(a) * d)
+                t.foregroundStyle(HGTheme.textPrimary.opacity(0.9)).offset(x: cos(a) * d, y: sin(a) * d)
             }
-            t.foregroundStyle(.black)
+            t.foregroundStyle(HGTheme.background)
         }
         .fixedSize()
         .offset(y: size * 0.1)
@@ -668,11 +669,11 @@ struct HGContinueCard: View {
                         .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
                 }
             GeometryReader { g in
-                Capsule().fill(.white.opacity(0.25))
+                Capsule().fill(HGTheme.textPrimary.opacity(0.2))
                     .overlay(alignment: .leading) { Capsule().fill(HGTheme.accent).frame(width: g.size.width * fraction) }
             }
             .frame(width: width, height: 3)
-            Text(caption).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+            Text(caption).font(.caption).foregroundStyle(HGTheme.textSecondary).lineLimit(1)
         }
         .frame(width: width)
         .accessibilityElement(children: .ignore)
