@@ -11,6 +11,22 @@
       "name": "GuoDuo",
       "bundleIdentifier": "me.rrmm.hongguo",
       "type": "1",
+      "version": "1.1.3",
+      "versionDate": "2026-12-01T13:00:47+00:00",
+      "versionDescription": "GuoDuo 1.1.3 · 选集分页对齐\n\n播放\n- 选集列表按页对齐：翻页停稳后只显示当前这一页，选集铺满时不再露出半截下一集。\n\n验证\n- 作者在 iPhone Duo 和 iPhone Air 上真机验证过。",
+      "subtitle": "原生 SwiftUI 红果短剧客户端，适配折叠屏与 iPad",
+      "localizedDescription": "GuoDuo：开源免费的红果短剧客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
+      "lock": "0",
+      "downloadURL": "https://github.com/81199000/GuoDuo/releases/download/v1.1.3/GuoDuo-1.1.3-unsigned.ipa",
+      "isLanZouCloud": "0",
+      "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
+      "tintColor": "EE3B45",
+      "size": "8024292"
+    },
+    {
+      "name": "GuoDuo",
+      "bundleIdentifier": "me.rrmm.hongguo",
+      "type": "1",
       "version": "1.1.2",
       "versionDate": "2026-11-30T14:54:03+00:00",
       "versionDescription": "GuoDuo 1.1.2 · 换上绿果播放核心，选集和起播更快\n\n播放\n- 全集列表和取流换成绿果核心：几百集的剧也能很快列出全集，点开一集通常不到 1 秒就能拿到片源，清晰度最高到 1080p。核心出问题时会自动退回原来的方式，不会因此放不了。\n- 切到后台再回来也能接着放：修复了切出 App 一会儿再回来，后面的剧集一直加载失败的问题。\n- 个别剧集只有声音没有画面：已修复。之前缓存下来的有问题的剧集，第一次打开新版时会自动清掉重新下载。\n\n账号\n- 设备身份在重启 App 后继续沿用，减少重复注册设备和登录状态丢失。\n\n验证\n- 作者在 iPhone 真机上验证过：选集、起播、切后台回来继续播放，之前只有声音的剧集现在画面正常。",
@@ -70,22 +86,6 @@
       "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
       "tintColor": "EE3B45",
       "size": "5439351"
-    },
-    {
-      "name": "GuoDuo",
-      "bundleIdentifier": "me.rrmm.hongguo",
-      "type": "1",
-      "version": "1.0.0",
-      "versionDate": "2026-11-26T06:35:28+00:00",
-      "versionDescription": "GuoDuo 1.0.0\n\n全新首页\n- 奈飞主题首页（默认）：大海报，整页底色跟着封面主色变；继续观看、我的追剧、今日热播 Top 10、各榜单一行一行横着滑。\n- 顶部分区：全部 / 真人剧 / 漫剧 / AI 剧 / 系列剧 / 西饭 / 河马，按屏幕宽度自动排，放不下的收进「类别」。\n- 往下滑分区栏收起，往上滑弹回。也可以在「设置 → 首页主题」切回红果主题（两列大卡）。\n\n搜索\n- 没输入时有「热门搜索」和「为你推荐」，推荐的剧点播放键直接开播。\n- 打字联想带封面和热度；搜索结果都有封面；粘贴红果分享链接直接打开。\n\n电视联动（GuoDuo TV）\n- 「我的 → 设置 → 安装到电视」：手机自动找到家里的安卓电视，把 GuoDuo TV 装上。\n- 「连接遥控器」：扫码或局域网自动发现电视，手机当遥控器用。\n- 手机扫电视登录页上的二维码，用手机的红果账号确认，电视直接登录。\n- 手机看到一半点「更多 → 投到电视」，电视从同一秒接着播；遥控器里点「接到手机继续看」再接回手机。\n- 「我的」右上角加了扫一扫；长按 App 图标也能直接扫一扫、连接遥控器。\n\n播放\n- 黑边环境光：画面两侧透出画面颜色的光，设置里可调强弱或关掉。\n- 「更多」面板改成液态玻璃；「铺满全屏」挪进「更多」里。\n- 推荐页右侧按钮栏和首页菜单一样宽，进出推荐时有过渡动画。\n- 分集评论显示真实昵称和头像，滑到底自动加载更多。\n\n账号与设置\n- 手机号 + 验证码登录；登录后同步推荐、云端观看记录、收藏、预约，观看记录按账号分开存。\n- 设置页重新分组排版；新增「缓存管理」，封面和头像缓存到本地，不再每次重新加载。\n- 关于页：版本、检查更新、开源致谢。",
-      "subtitle": "原生 SwiftUI 红果短剧客户端，适配折叠屏与 iPad",
-      "localizedDescription": "GuoDuo：开源免费的红果短剧客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
-      "lock": "0",
-      "downloadURL": "https://github.com/81199000/GuoDuo/releases/download/v1.0.0/GuoDuo-1.0.0-unsigned.ipa",
-      "isLanZouCloud": "0",
-      "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
-      "tintColor": "EE3B45",
-      "size": "5340141"
     }
   ]
 }
