@@ -522,6 +522,19 @@ final class HGPlaybackSession {
         // 下一集 / 上一集的播放器已经挂在那一页上：直接转正，不重新装片源（滑动中画面不断、环境光不重来）
         if !feedMode, episodes[i].locked != true,
            let s = [standby, prevSlot].compactMap({ $0 }).first(where: { $0.vid == vid }) {
+            // 画中画只认它启动时那块画面层（= 当前播放器）：换播放器会让小窗停在上一集、新一集在后台没画面被系统停掉。
+            // 小窗期间不换播放器，把预备好的片源挪到当前播放器上放
+            if pip.active || pip.starting {
+                HGTrace.log("full ep\(i + 1) 画中画中，预备片源挪到当前播放器 from ep\(from + 1)")
+                status = nil
+                startAtForDanmaku = offset
+                loadDanmaku(vid)
+                adoptIntoCurrent(s)
+                // item 不能跨播放器复用：同一个 asset 新建 item（已下好的数据照用）
+                attach(s.asset, offset: offset)
+                prefetchAhead(from: i)
+                return
+            }
             HGTrace.log("full ep\(i + 1) 转正（\(s.player === standby?.player ? "下一集" : "上一集")预备好的）from ep\(from + 1)")
             status = nil
             startAtForDanmaku = offset
@@ -616,6 +629,16 @@ final class HGPlaybackSession {
         streamLoader = s.loader
         addTimeObserver()
         watchAwake()
+    }
+
+    /// 画中画期间切集：预备好的片源交给当前播放器放（画面层 / 小窗不变）。
+    /// 上一集 / 下一集的备用播放器一并回收，切完由 prefetchAhead 重新备下一集
+    private func adoptIntoCurrent(_ s: Slot) {
+        player.pause()
+        for o in [standby, prevSlot].compactMap({ $0 }) { recycle(o) }
+        standby = nil; prevSlot = nil
+        setDisplayReady(false, for: player)
+        streamLoader = s.loader
     }
 
     /// 只看当前这台播放器：在放 / 缓冲中 = 常亮；暂停、放完、被停 = 交还系统息屏
