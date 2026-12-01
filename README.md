@@ -162,6 +162,7 @@ xcodebuild -project HongGuo.xcodeproj -scheme HongGuo -destination 'generic/plat
 
 ## 目录结构
 
+- `Vendor/lvguo/`：绿果 Rust 核心（全集列表、取流、本地解密流），`HongGuo/Core/LVCore.swift` 是它的 Swift 封装
 - `core/upstream/`：取源核心（签名 / 设备注册 / 目录 / 搜索 / 取源），原样搬运自上游，只改了 transport 路径，版本见 `core/UPSTREAM_COMMIT`
 - `core/account-feed.cjs`、`core/catalog-more.cjs`、`core/phone-login.cjs`：账号推荐流、云端记录、手机号登录、分集评论、搜索联想、扫码登录电视
 - `core/shims/`：Node 内置模块在 JavaScriptCore 里的替身
@@ -197,9 +198,10 @@ GuoDuo 是非官方客户端，与红果短剧 / 字节跳动、西饭、河马�
 
 ## 致谢、上游与许可
 
-GuoDuo 参考和使用了以下两个上游项目，感谢原作者：
+GuoDuo 参考和使用了以下上游项目，感谢原作者：
 
 - **取源核心**：[jackotom/hongguo-drama](https://github.com/jackotom/hongguo-drama)（GPL-3.0）。`core/upstream/` 原样搬运自它，在 App 里用 JavaScriptCore 运行。它的上游贡献者包括 woshishiq1/drpys、N3urda/hongguoTV、tsukiyo-zero/hongguoTV、charlie901208/HGTV 等，详见 [NOTICE](NOTICE) 和各文件头部。
+- **播放核心**：[Amor5207/lvguo-core](https://github.com/Amor5207/lvguo-core)（绿果核心，GPL-3.0）。全集列表和取流由它的 Rust 核心完成，编译成静态库放在 `Vendor/lvguo/`；对应的上游提交见 `Vendor/lvguo/LVGUO_CORE_COMMIT`，本地改动见 `Vendor/lvguo/0001-local-fixes.patch`，编译脚本 `scripts/build_lvcore.sh`。
 - **参考实现**：[Amor5207/lvguo-tv](https://github.com/Amor5207/lvguo-tv)（绿果 TV，GPL-3.0）。账号推荐流、云端观看记录 / 收藏、手机号登录、分集评论、头像地址、写接口签名这些部分，照它的请求格式实现（没有直接拷贝文件），详见 [NOTICE](NOTICE)。
 
 另外，播放器、手势、弹幕引擎和折叠屏布局来自姊妹项目 [DouDuo](https://github.com/81199000/DouDuo)（GPL-3.0，2.0.0 前为 MIT）。

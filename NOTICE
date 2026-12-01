@@ -27,6 +27,13 @@ core/upstream/  (GPL-3.0-only)
 core/shims/
   Follow the Native bridge conventions of upstream android/web/.
 
+Vendor/lvguo/ (static library built from source):
+  Amor5207/lvguo-core (绿果核心, GPL-3.0)
+  https://github.com/Amor5207/lvguo-core
+  Upstream commit: Vendor/lvguo/LVGUO_CORE_COMMIT
+  Local modifications: Vendor/lvguo/0001-local-fixes.patch
+  Build script: scripts/build_lvcore.sh
+
 Reference implementation (no files copied verbatim):
   Amor5207/lvguo-tv (绿果TV, GPL-3.0)
   https://github.com/Amor5207/lvguo-tv
