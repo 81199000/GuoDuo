@@ -90,8 +90,9 @@ struct HGPlayerScreen: View {
     @State private var consoleShown = false
     /// 转屏后一小段时间内，滚动位置变化不当成翻页
     @State private var resizeGuard = Date.distantPast
-    /// 选集分页的滚动视口实测尺寸（页高以它为准）
-    @State private var pagerViewport: CGSize = .zero
+    /// 选集分页正在滑 / 刚停 0.3 秒内：相邻集可见；停稳后只显示当前集（DouDuo DYFeedPager 同款，防页高和视口差几点时漏出下一集）
+    @State private var pagerMoving = false
+    @State private var pagerIdleTask: Task<Void, Never>?
     @AppStorage("hg.deskLight") private var deskLight = true
     /// 桌面姿态弹幕位置：false = 影片区（上半屏），true = 触控区（下半屏）
     @AppStorage("hg.danmaku.inConsole") private var danmakuInConsole = false
@@ -299,33 +300,39 @@ struct HGPlayerScreen: View {
 
     private var episodePager: some View {
         GeometryReader { geo in
-          // 页高必须等于滚动视口：视口靠 ignoresSafeArea 会比 geo 多出安全区（半折叠上半屏多出顶部那截），
-          // 页按 geo 排就比视口矮，铺满时底下漏出下一集。以滚动视图实测的视口为准，没量到前先用 geo。
-          let pageSize = pagerViewport.width > 1 && pagerViewport.height > 1 ? pagerViewport : geo.size
           ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(session.episodes.enumerated()), id: \.element.id) { i, ep in
-                        pageView(i, ep, size: pageSize)
-                            .frame(width: pageSize.width, height: pageSize.height)
+                        pageView(i, ep, size: geo.size)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
+                            .opacity(i == session.index || pagerMoving ? 1 : 0)
                             .id(i)
                     }
                 }
                 .scrollTargetLayout()
                 .hgDisableScrollToTop()   // 点屏幕顶部不再跳回第 1 集
             }
-            .scrollTargetBehavior(.paging)
+            // 按页对齐（不是按视口高度整倍数翻）：页高和视口差零点几点时，翻多集也不会越积越偏
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition(id: $page)
             .scrollIndicators(.hidden)
             .scrollDisabled(seeking)
-            .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, v in
-                guard v != pagerViewport else { return }
-                HGTrace.log("pager 视口 \(Int(v.width))x\(Int(v.height)) geo=\(Int(geo.size.width))x\(Int(geo.size.height))")
-                pagerViewport = v
+            .onScrollPhaseChange { _, phase in
+                pagerIdleTask?.cancel()
+                if phase != .idle {
+                    if !pagerMoving { pagerMoving = true }
+                } else {
+                    pagerIdleTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        pagerMoving = false
+                    }
+                }
             }
             .ignoresSafeArea()
             .background(Color.black)
-            .clipped()
             .offset(x: edgeOffset)
             // 翻页即切集：下一集的播放器早已挂在它那一页上，切集只是转正，不拆不装
             .onChange(of: page) { _, p in
@@ -337,7 +344,7 @@ struct HGPlayerScreen: View {
                 }
                 session.go(to: p)
             }
-            .onChange(of: pageSize) { _, s in
+            .onChange(of: geo.size) { _, s in
                 resizeGuard = Date().addingTimeInterval(0.8)
                 HGTrace.log("pager 尺寸变了 \(Int(s.width))x\(Int(s.height))，停在 ep\(session.index + 1)")
                 proxy.scrollTo(session.index, anchor: .top); page = session.index
