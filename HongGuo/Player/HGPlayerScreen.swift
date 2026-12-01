@@ -90,6 +90,9 @@ struct HGPlayerScreen: View {
     @State private var consoleShown = false
     /// 转屏后一小段时间内，滚动位置变化不当成翻页
     @State private var resizeGuard = Date.distantPast
+    /// 选集分页正在滑 / 刚停 0.3 秒内：相邻集可见；停稳后只显示当前集（DouDuo DYFeedPager 同款，防页高和视口差几点时漏出下一集）
+    @State private var pagerMoving = false
+    @State private var pagerIdleTask: Task<Void, Never>?
     @AppStorage("hg.deskLight") private var deskLight = true
     /// 桌面姿态弹幕位置：false = 影片区（上半屏），true = 触控区（下半屏）
     @AppStorage("hg.danmaku.inConsole") private var danmakuInConsole = false
@@ -303,16 +306,31 @@ struct HGPlayerScreen: View {
                     ForEach(Array(session.episodes.enumerated()), id: \.element.id) { i, ep in
                         pageView(i, ep, size: geo.size)
                             .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
+                            .opacity(i == session.index || pagerMoving ? 1 : 0)
                             .id(i)
                     }
                 }
                 .scrollTargetLayout()
                 .hgDisableScrollToTop()   // 点屏幕顶部不再跳回第 1 集
             }
-            .scrollTargetBehavior(.paging)
+            // 按页对齐（不是按视口高度整倍数翻）：页高和视口差零点几点时，翻多集也不会越积越偏
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
             .scrollPosition(id: $page)
             .scrollIndicators(.hidden)
             .scrollDisabled(seeking)
+            .onScrollPhaseChange { _, phase in
+                pagerIdleTask?.cancel()
+                if phase != .idle {
+                    if !pagerMoving { pagerMoving = true }
+                } else {
+                    pagerIdleTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        pagerMoving = false
+                    }
+                }
+            }
             .ignoresSafeArea()
             .background(Color.black)
             .offset(x: edgeOffset)
