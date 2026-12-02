@@ -263,13 +263,6 @@ struct HGPlayerScreen: View {
         .confirmationDialog("投到哪台电视", isPresented: $castPick, titleVisibility: .visible) {
             ForEach(HGTVStore.shared.devices) { tv in Button(tv.name) { cast(to: tv) } }
         }
-        .sheet(isPresented: $detailShown, onDismiss: {
-            if resumeAfterDetail, !session.isPlaying { session.togglePlay() }
-            resumeAfterDetail = false
-        }) {
-            NavigationStack { HGDetailView(series: session.series, onPlay: { playFromDetail($0) }) }
-                .presentationDetents([.large])
-        }
         .sheet(isPresented: $showEpisodes) {
             HGEpisodeSheet(session: session) { showEpisodes = false }
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -313,6 +306,29 @@ struct HGPlayerScreen: View {
         .task { await showTwoFingerHintOnce() }
         // 看视频的页面不跟白天模式：始终深色
         .environment(\.colorScheme, .dark)
+        // 双指左滑进的剧详情：整页从右边推进来（推荐页 navigationDestination 同样的进出方向）
+        .overlay {
+            if detailShown {
+                NavigationStack {
+                    HGDetailView(series: session.series, onPlay: { playFromDetail($0) }, onSwipeBack: { closeDetail() })
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button { closeDetail() } label: { Image(systemName: "chevron.backward").fontWeight(.semibold) }
+                                    .accessibilityIdentifier("hg.detail.back")
+                            }
+                        }
+                }
+                .transition(.move(edge: .trailing))
+                .zIndex(10)
+            }
+        }
+        .animation(.snappy(duration: 0.32), value: detailShown)
+    }
+
+    private func closeDetail() {
+        detailShown = false
+        if resumeAfterDetail, !session.isPlaying { session.togglePlay() }
+        resumeAfterDetail = false
     }
 
     private var immersiveOn: Bool { immersive.isOn(auto: autoImmersive) }
@@ -353,13 +369,14 @@ struct HGPlayerScreen: View {
         withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
         if let feed { feed.openSeries(session.position); return }
         if session.isPlaying { session.togglePlay(); resumeAfterDetail = true }
+        clean = false   // 沉浸式会藏状态栏，详情页要显示回来
         detailShown = true
     }
 
     /// 详情里点了某一集：同一集接着放，别的集直接切过去
     private func playFromDetail(_ r: HGPlayerRequest) {
         if r.index != session.index { resumeAfterDetail = false; session.go(to: r.index) } else { resumeAfterDetail = true }
-        detailShown = false
+        closeDetail()
     }
 
     /// 第一次进视频：开播后弹一次双指左滑提示，4 秒后自动收

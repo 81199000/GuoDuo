@@ -4,6 +4,8 @@ struct HGDetailView: View {
     let series: HGSeries
     /// 从播放页打开时：点播放交回播放页自己切集，不再开一个新播放页
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
+    /// 从视频进来的详情：双指左滑回到视频
+    var onSwipeBack: (() -> Void)? = nil
     @State private var detail: HGDetail?
     @State private var error: String?
     @State private var playing: HGPlayerRequest?
@@ -43,6 +45,7 @@ struct HGDetailView: View {
         .task { await loadExtras() }
 
         .hgPresentsPlayer($playing)
+        .background { if let onSwipeBack { HGTwoFingerLeftCatcher(action: onSwipeBack) } }
     }
 
     private var regular: some View {
@@ -295,3 +298,67 @@ struct HGReviewsScreen: View {
 
 /// 剧评页路由（跟剧集详情一样走根导航栈的 value 导航）
 struct HGReviewsRoute: Hashable { let seriesID: String; let title: String }
+
+/// 整页的双指左滑：挂在窗口上（不盖住页面、不抢滚动），离开页面就摘掉
+struct HGTwoFingerLeftCatcher: UIViewRepresentable {
+    let action: () -> Void
+    func makeCoordinator() -> C { C(action) }
+    func makeUIView(context: Context) -> UIView {
+        let v = Host(); v.isUserInteractionEnabled = false; v.coordinator = context.coordinator; return v
+    }
+    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.action = action }
+    static func dismantleUIView(_ uiView: UIView, coordinator: C) { coordinator.detach() }
+
+    final class Host: UIView {
+        weak var coordinator: C?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window { coordinator?.attach(to: window) } else { coordinator?.detach() }
+        }
+    }
+
+    final class C: NSObject, UIGestureRecognizerDelegate {
+        var action: () -> Void
+        private var pan: UIPanGestureRecognizer?
+        private var fired = false
+        private var startSpan: CGFloat = 0
+        init(_ a: @escaping () -> Void) { action = a }
+
+        func attach(to w: UIWindow) {
+            guard pan == nil else { return }
+            let g = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            g.minimumNumberOfTouches = 2; g.maximumNumberOfTouches = 2
+            g.cancelsTouchesInView = false; g.delaysTouchesBegan = false; g.delaysTouchesEnded = false
+            g.delegate = self
+            w.addGestureRecognizer(g); pan = g
+        }
+        func detach() { if let pan { pan.view?.removeGestureRecognizer(pan) }; pan = nil }
+
+        private func span(_ g: UIGestureRecognizer) -> CGFloat {
+            guard g.numberOfTouches >= 2, let v = g.view else { return 0 }
+            let a = g.location(ofTouch: 0, in: v), b = g.location(ofTouch: 1, in: v)
+            return hypot(a.x - b.x, a.y - b.y)
+        }
+
+        @objc func handle(_ g: UIPanGestureRecognizer) {
+            guard let v = g.view else { return }
+            switch g.state {
+            case .began: fired = false; startSpan = span(g)
+            case .changed, .ended:
+                guard !fired else { return }
+                let t = g.translation(in: v), vel = g.velocity(in: v)
+                let far = -t.x >= min(max(50, v.bounds.width * 0.14), 80)
+                let flick = -t.x > 28 && -vel.x > 600
+                let now = span(g)
+                let scale = startSpan > 0 && now > 0 ? now / startSpan : 1
+                if (far || flick), abs(t.x) > abs(t.y) * 1.3, (0.75...1.3).contains(scale) {
+                    fired = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    action()
+                }
+            default: break
+            }
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
+    }
+}
