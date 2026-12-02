@@ -36,6 +36,8 @@ struct PlayerGestureView: UIViewRepresentable {
     var onPinchEnded: (CGFloat) -> Void = { _ in }
     /// 取消或失败只收回临时缩放，不改铺满偏好。
     var onPinchCancelled: () -> Void = {}
+    /// 双指左滑（两指一起往左划一段）：推荐页进全集 / 完整播放页开选集
+    var onTwoFingerSwipeLeft: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -79,6 +81,13 @@ struct PlayerGestureView: UIViewRepresentable {
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.handlePinch(_:)))
         pinch.delegate = c
         c.pinch = pinch
+        // 双指左滑：两指平移（距离不变）跟捏合区分——起手横向为主、向左才接管
+        let two = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.handleTwoFinger(_:)))
+        two.minimumNumberOfTouches = 2
+        two.maximumNumberOfTouches = 2
+        two.delegate = c
+        c.twoFinger = two
+        v.addGestureRecognizer(two)
         v.addGestureRecognizer(pinch)
         v.addGestureRecognizer(single)
         v.addGestureRecognizer(double)
@@ -99,6 +108,14 @@ struct PlayerGestureView: UIViewRepresentable {
         weak var edge: UIScreenEdgePanGestureRecognizer?
         weak var long: UILongPressGestureRecognizer?
         weak var pinch: UIPinchGestureRecognizer?
+        weak var twoFinger: UIPanGestureRecognizer?
+        private var twoFingerFired = false
+        private var twoFingerSpan: CGFloat = 0
+        private func span(_ g: UIGestureRecognizer, in v: UIView) -> CGFloat {
+            guard g.numberOfTouches >= 2 else { return 0 }
+            let a = g.location(ofTouch: 0, in: v), b = g.location(ofTouch: 1, in: v)
+            return hypot(a.x - b.x, a.y - b.y)
+        }
         private var pressStartY: CGFloat = 0
         private var pressLocked = false
         private var pressOpensMenu = false
@@ -188,6 +205,31 @@ struct PlayerGestureView: UIViewRepresentable {
             }
         }
 
+        @objc func handleTwoFinger(_ g: UIPanGestureRecognizer) {
+            guard let v = view else { return }
+            switch g.state {
+            case .began:
+                twoFingerFired = false
+                twoFingerSpan = span(g, in: v)
+            case .changed, .ended:
+                guard !twoFingerFired else { return }
+                let t = g.translation(in: v), vel = g.velocity(in: v)
+                let far = -t.x >= min(max(50, v.bounds.width * 0.14), 80)
+                let flick = -t.x > 28 && -vel.x > 600
+                let now = span(g, in: v)
+                let scale = twoFingerSpan > 0 && now > 0 ? now / twoFingerSpan : 1
+                // 两指间距基本没变（不是捏合），横向为主、往左
+                if (far || flick), abs(t.x) > abs(t.y) * 1.3, (0.75...1.3).contains(scale) {
+                    twoFingerFired = true
+                    // 收掉捏合的临时缩放（触发它的 cancelled）
+                    if let p = pinch, p.state == .began || p.state == .changed { p.isEnabled = false; p.isEnabled = true }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    parent.onTwoFingerSwipeLeft?()
+                }
+            default: break
+            }
+        }
+
         private func restoreAfterPinch() {
             long?.isEnabled = true
             pan?.isEnabled = true
@@ -249,6 +291,11 @@ struct PlayerGestureView: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             if g is UIPinchGestureRecognizer { return true }
+            if g === twoFinger {
+                guard parent.onTwoFingerSwipeLeft != nil, let v = view else { return false }
+                let vel = (g as! UIPanGestureRecognizer).velocity(in: v)
+                return vel.x < 0 && abs(vel.x) > abs(vel.y)
+            }
             if let pinch, pinch.state == .began || pinch.state == .changed { return false }
             if g === long {
                 if let pan, pan.state == .began || pan.state == .changed { return false }
@@ -286,6 +333,8 @@ struct PlayerGestureView: UIViewRepresentable {
         // 手势互斥：Pan 已激活（横向快进）→ 独占，不允许 ScrollView 同时响应
         // Pan 被拒绝（竖向）→ 返回 true 让 ScrollView 接管分页
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            // 双指左滑和捏合同时识别：松手 / 划够距离时再按两指间距分辨是哪一个
+            if (g === twoFinger && other is UIPinchGestureRecognizer) || (other === twoFinger && g is UIPinchGestureRecognizer) { return true }
             if g is UIPinchGestureRecognizer || other is UIPinchGestureRecognizer { return false }
             if let pg = pan, pg.state == .began || pg.state == .changed {
                 return false   // 横向导航/拖进度，独占

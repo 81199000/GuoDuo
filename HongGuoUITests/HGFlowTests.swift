@@ -96,11 +96,17 @@ final class HGFlowTests: XCTestCase {
         app.buttons["hg.rail.more"].tap()
         XCTAssertTrue(app.buttons["hg.more.clean"].waitForExistence(timeout: 3))
         app.buttons["hg.more.clean"].tap()
-        XCTAssertTrue(app.buttons["hg.player.exitClean"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["hg.rail.favorite"].exists, "清屏后右侧栏应隐藏")
+        sleep(1)
+        XCTAssertFalse(app.buttons["hg.rail.favorite"].exists, "沉浸式后右侧栏应隐藏")
         attach(app, "clean")
-        app.buttons["hg.player.exitClean"].tap()
-        XCTAssertTrue(app.buttons["hg.rail.favorite"].waitForExistence(timeout: 3))
+        // 沉浸式里单击暂停 → 菜单回来；再点栏上「沉浸式」关掉，单击继续播放
+        app.otherElements["hg.player.surface"].tap()
+        XCTAssertTrue(app.buttons["hg.rail.favorite"].waitForExistence(timeout: 3), "暂停后菜单没出来")
+        XCTAssertTrue(app.buttons["hg.rail.immersive"].exists, "收藏下面没有沉浸式")
+        app.buttons["hg.rail.immersive"].tap()
+        app.otherElements["hg.player.surface"].tap()
+        sleep(6)
+        XCTAssertTrue(app.buttons["hg.rail.favorite"].exists, "关掉沉浸式后不该再自动隐藏")
 
         // 收藏：点两次，状态应来回切换（上次运行可能已收藏）
         let rail = app.otherElements["hg.rail"]

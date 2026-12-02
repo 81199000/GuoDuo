@@ -27,6 +27,19 @@ enum HGRailMemo {
 /// 推荐页当前视频的菜单栏（右侧按钮栏 / 标题 / 返回键）：由当前这部交出来，推荐页画在滚动视图上面，滑动时不动
 /// bare：沉浸式 / 极简播放中——推荐页顶部频道跟着藏；极简暂停时显示
 struct HGFeedChrome { let id: String; let size: CGSize; let view: AnyView; var bare = false }
+/// 沉浸式开关：右侧栏「沉浸式」按钮（本次打开 App 有效）+ 设置里的「自动沉浸式」。
+/// 开着时：播放满 5 秒自动藏菜单；暂停立刻出菜单；继续播放再过 5 秒又藏起来。
+@MainActor @Observable final class HGImmersive {
+    static let shared = HGImmersive()
+    static let autoKey = "hg.immersive.auto"
+    static let delay: Double = 5
+    /// 手动点过按钮就以它为准；设置里改了自动开关时清掉
+    var override: Bool?
+    /// 推荐页上一部是不是正处在沉浸式：滑到下一部接着沉浸，不先闪 5 秒菜单
+    var lastClean = false
+    func isOn(auto: Bool) -> Bool { override ?? auto }
+}
+
 struct HGFeedChromeKey: PreferenceKey {
     static var defaultValue: HGFeedChrome? { nil }
     static func reduce(value: inout HGFeedChrome?, nextValue: () -> HGFeedChrome?) { if let n = nextValue() { value = n } }
@@ -57,6 +70,12 @@ struct HGPlayerScreen: View {
     @State private var peek = false
 
     @State private var clean = false               // 沉浸式（原「全屏」）：只留画面
+    @AppStorage(HGImmersive.autoKey) private var autoImmersive = false
+    @State private var immersive = HGImmersive.shared
+    @State private var cleanTask: Task<Void, Never>?
+    /// 首次进视频：双指左滑进全集的动画提示（只出一次，几秒后自动消失）
+    @AppStorage("hg.hint.twoFingerSeries.v1") private var twoFingerHintSeen = false
+    @State private var twoFingerHint = false
     /// 沉浸式下 2× 锁定提示只显示 5 秒
     @State private var lockBadgeExpired = false
     @State private var lockBadgeTask: Task<Void, Never>?
@@ -270,9 +289,74 @@ struct HGPlayerScreen: View {
             if phase == .background, !HGBackgroundPlayback.enabled, !session.pip.active, !session.pip.starting { session.pauseForBackground() }
         }
         .onChange(of: session.lockedBoost) { _, _ in restartLockBadgeTimer() }
-        .onChange(of: clean) { _, _ in restartLockBadgeTimer() }
+        .onChange(of: clean) { _, v in restartLockBadgeTimer(); immersive.lastClean = v }
+        // 沉浸式：播放满 5 秒藏菜单；暂停立刻出菜单
+        .onChange(of: wantsAutoClean, initial: true) { _, want in scheduleClean(want) }
+        .onChange(of: pausedByUser) { _, paused in
+            if paused && clean { withAnimation(.easeOut(duration: 0.2)) { clean = false } }
+        }
+        .onAppear {
+            // 推荐页滑到下一部：上一部在沉浸式就直接接着沉浸
+            if feed != nil, immersiveOn, immersive.lastClean { clean = true }
+        }
+        .overlay { if twoFingerHint { HGTwoFingerHint(text: feed != nil ? "双指左滑，进入全集" : "双指左滑，打开选集").transition(.opacity) } }
+        .task { await showTwoFingerHintOnce() }
         // 看视频的页面不跟白天模式：始终深色
         .environment(\.colorScheme, .dark)
+    }
+
+    private var immersiveOn: Bool { immersive.isOn(auto: autoImmersive) }
+
+    /// 该开始数 5 秒了：沉浸式开着、菜单还在、正在播、没开着面板 / 没在拖进度
+    private var wantsAutoClean: Bool {
+        immersiveOn && !clean && session.isPlaying && !pausedByUser && !seeking
+            && !showMore && !showComments && !showEpisodes && !castPickerShown && !castPick
+    }
+
+    private func scheduleClean(_ want: Bool) {
+        cleanTask?.cancel(); cleanTask = nil
+        guard want else { return }
+        cleanTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(HGImmersive.delay))
+            guard !Task.isCancelled, wantsAutoClean else { return }
+            withAnimation(.easeOut(duration: 0.3)) { clean = true }
+        }
+    }
+
+    /// 右侧栏 / 更多里的「沉浸式」：没开 → 开并立刻藏菜单；开着（菜单露着）→ 关掉
+    private func toggleImmersive() {
+        showMore = false
+        if immersiveOn && !clean {
+            immersive.override = false
+            cleanTask?.cancel(); cleanTask = nil
+            flash(autoImmersive ? "已关闭沉浸式（自动沉浸式可在设置里关）" : "已退出沉浸式")
+        } else {
+            immersive.override = true
+            withAnimation(.easeOut(duration: 0.2)) { clean = true }
+            flash("沉浸式：暂停时显示菜单，播放 5 秒后自动隐藏")
+        }
+    }
+
+    /// 双指左滑：推荐页进整部剧，完整播放页打开选集
+    private func openAllEpisodes() {
+        twoFingerHintSeen = true
+        withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
+        if let feed { feed.openSeries(session.position) } else { showEpisodes = true }
+    }
+
+    /// 第一次进视频：开播后弹一次双指左滑提示，4 秒后自动收
+    private func showTwoFingerHintOnce() async {
+        guard !twoFingerHintSeen else { return }
+        for _ in 0..<30 {
+            if session.isPlaying && session.position > 0.5 { break }
+            try? await Task.sleep(for: .milliseconds(500))
+            if Task.isCancelled { return }
+        }
+        guard !twoFingerHintSeen, !Task.isCancelled else { return }
+        twoFingerHintSeen = true
+        withAnimation(.easeOut(duration: 0.3)) { twoFingerHint = true }
+        try? await Task.sleep(for: .seconds(4))
+        withAnimation(.easeOut(duration: 0.4)) { twoFingerHint = false }
     }
 
     /// 沉浸式下锁定 2× 后，提示只留 5 秒；退出沉浸式或重新锁定会重新显示
@@ -440,7 +524,8 @@ struct HGPlayerScreen: View {
                         userScale = max(1, min(3, userScale * s)); pinchScale = 1
                         if userScale < 1.05 { withAnimation(.spring(duration: 0.25)) { userScale = 1 } }
                     },
-                    onPinchCancelled: { pinchScale = 1 })
+                    onPinchCancelled: { pinchScale = 1 },
+                    onTwoFingerSwipeLeft: { openAllEpisodes() })
                     .accessibilityElement()
                     .accessibilityIdentifier("hg.player.surface")
                     .accessibilityValue(session.isPlaying && session.position > 0.5 && page == i ? "playing-\(ep.number)" : "idle")
@@ -465,8 +550,8 @@ struct HGPlayerScreen: View {
     private var pausedByUser: Bool { session.userPaused && session.status == nil && session.failed == nil && !seeking }
 
     @ViewBuilder private func chromeLayer(_ ep: HGEpisode) -> some View {
-        // 沉浸式：播放时连退出键也藏，单击暂停才出来
-        if clean { if pausedByUser { exitCleanButton } } else if consoleShown { consoleTitle(ep) } else { chrome(ep) }
+        // 沉浸式：什么都不画；单击暂停会退出沉浸、整套菜单回来
+        if clean { EmptyView() } else if consoleShown { consoleTitle(ep) } else { chrome(ep) }
     }
 
     /// 首帧海报：铺满规则与画面层一致（DYVideoFit）
@@ -568,7 +653,7 @@ struct HGPlayerScreen: View {
         var cells: [CGFloat] = []
         if feed != nil { cells.append(50) }
         if session.series.source == .hongguo { cells += [50, 50] }
-        cells += [50, 36]
+        cells += [50, 50, 36]   // 收藏、沉浸式、（无字格）
         var natural = cells.reduce(0, +) + CGFloat(max(0, cells.count - 1)) * DDMedia.actionItemSpacing + 16
         natural += DDMedia.actionGroupSpacing + 50
         if backOnRail { natural += railCapsuleWidth + DDMedia.actionGroupSpacing }
@@ -782,6 +867,10 @@ struct HGPlayerScreen: View {
         items.append(.init(id: "hg.rail.favorite", icon: fav ? "star.fill" : "star",
                            text: HGRailMemo.text("favorite", session.stats?.follows.map { DDMedia.count($0 + (fav ? 1 : 0)) }),
                            tint: fav ? DDMedia.warning : .white, reservesText: true) { library.toggleFavorite(session.series) })
+        // 收藏下面：沉浸式（开着时图标换成「收拢」，再点一下关掉）
+        items.append(.init(id: "hg.rail.immersive",
+                           icon: immersiveOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                           text: "沉浸式") { toggleImmersive() })
         // 铺满按钮从右侧栏挪进「更多」（hg.more.fill）；双指捏合照样能切
         return DDActionRail(items: items, width: tabCapsule?.width) { showMore = true }
             .overlay(alignment: .topLeading) {
@@ -831,8 +920,8 @@ struct HGPlayerScreen: View {
                         showMore = false
                         if cast.active { stopCast() } else { castToTV() }
                     }
-                    moreItem("arrow.up.left.and.arrow.down.right.rectangle", "沉浸式", id: "hg.more.clean") {
-                        showMore = false; withAnimation(.easeOut(duration: 0.2)) { clean = true }
+                    moreItem("arrow.up.left.and.arrow.down.right.rectangle", "沉浸式", on: immersiveOn, id: "hg.more.clean") {
+                        toggleImmersive()
                     }
                     if session.pip.supported {
                         moreItem("pip.enter", "画中画", id: "hg.more.pip") { showMore = false; session.pip.start() }
@@ -1044,16 +1133,6 @@ struct HGPlayerScreen: View {
             }
             .padding(32)
         }
-    }
-
-    private var exitCleanButton: some View {
-        Button { withAnimation(.easeOut(duration: 0.2)) { clean = false } } label: {
-            Image(systemName: "arrow.down.right.and.arrow.up.left").font(.footnote.weight(.semibold))
-                .padding(10).background(.black.opacity(0.4), in: Circle()).foregroundStyle(.white.opacity(0.85))
-        }
-        .accessibilityIdentifier("hg.player.exitClean")
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .padding(.trailing, 16).padding(.bottom, 36)
     }
 
     @ViewBuilder private var toastView: some View {
@@ -1377,6 +1456,42 @@ extension View {
                 shape.fill(Color.white.opacity(0.10))
                     .overlay(shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
             }
+        }
+    }
+}
+
+/// 首次进视频的手势提示：两个指头圆点从右往左划，循环到消失
+struct HGTwoFingerHint: View {
+    let text: String
+    @State private var go = false
+    var body: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                // 拖尾箭头
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .offset(x: -70)
+                HStack(spacing: 14) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        Circle().fill(.white.opacity(0.92)).frame(width: 30, height: 30)
+                            .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 6).scaleEffect(1.35))
+                    }
+                }
+                .offset(x: go ? -46 : 46)
+                .opacity(go ? 0.15 : 1)
+            }
+            .frame(width: 200, height: 60)
+            Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 26).padding(.vertical, 22)
+        .ddMediaGlassCapsule()
+        .ddMediaLabelShadow()
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hg.hint.twoFinger")
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: false)) { go = true }
         }
     }
 }
