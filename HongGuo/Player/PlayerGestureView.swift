@@ -38,6 +38,8 @@ struct PlayerGestureView: UIViewRepresentable {
     var onPinchCancelled: () -> Void = {}
     /// 双指左滑（两指一起往左划一段）：推荐页进全集 / 完整播放页开选集
     var onTwoFingerSwipeLeft: (() -> Void)? = nil
+    /// 双指右滑：开 / 关沉浸式
+    var onTwoFingerSwipeRight: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -214,17 +216,19 @@ struct PlayerGestureView: UIViewRepresentable {
             case .changed, .ended:
                 guard !twoFingerFired else { return }
                 let t = g.translation(in: v), vel = g.velocity(in: v)
-                let far = -t.x >= min(max(50, v.bounds.width * 0.14), 80)
-                let flick = -t.x > 28 && -vel.x > 600
+                let far = abs(t.x) >= min(max(50, v.bounds.width * 0.14), 80)
+                let flick = abs(t.x) > 28 && abs(vel.x) > 600
                 let now = span(g, in: v)
                 let scale = twoFingerSpan > 0 && now > 0 ? now / twoFingerSpan : 1
-                // 两指间距基本没变（不是捏合），横向为主、往左
+                let left = t.x < 0
+                guard (left ? parent.onTwoFingerSwipeLeft : parent.onTwoFingerSwipeRight) != nil else { return }
+                // 两指间距基本没变（不是捏合），横向为主
                 if (far || flick), abs(t.x) > abs(t.y) * 1.3, (0.75...1.3).contains(scale) {
                     twoFingerFired = true
                     // 收掉捏合的临时缩放（触发它的 cancelled）
                     if let p = pinch, p.state == .began || p.state == .changed { p.isEnabled = false; p.isEnabled = true }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    parent.onTwoFingerSwipeLeft?()
+                    if left { parent.onTwoFingerSwipeLeft?() } else { parent.onTwoFingerSwipeRight?() }
                 }
             default: break
             }
@@ -292,9 +296,10 @@ struct PlayerGestureView: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             if g is UIPinchGestureRecognizer { return true }
             if g === twoFinger {
-                guard parent.onTwoFingerSwipeLeft != nil, let v = view else { return false }
+                guard let v = view else { return false }
                 let vel = (g as! UIPanGestureRecognizer).velocity(in: v)
-                return vel.x < 0 && abs(vel.x) > abs(vel.y)
+                guard abs(vel.x) > abs(vel.y) else { return false }
+                return vel.x < 0 ? parent.onTwoFingerSwipeLeft != nil : parent.onTwoFingerSwipeRight != nil
             }
             if let pinch, pinch.state == .began || pinch.state == .changed { return false }
             if g === long {

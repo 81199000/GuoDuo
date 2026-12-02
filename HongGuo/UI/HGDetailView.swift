@@ -14,6 +14,7 @@ struct HGDetailView: View {
     @State private var seasons: [HGSeason] = []
     @State private var reviews: [HGSeriesReview] = []
     @State private var reviewTotal = 0
+    @Environment(\.dismiss) private var dismiss
 
     private let grid = [GridItem(.adaptive(minimum: 56), spacing: 8)]
 
@@ -38,6 +39,8 @@ struct HGDetailView: View {
             }
         }
         .background(HGTheme.background)
+        // 从视频进来的详情（播放页 / 推荐页）：双指左滑或右滑 = 回视频接着放。半折叠和展开都管
+        .overlay { if onPlay != nil || fromFeed { HGTwoFingerSwipeCatcher { dismiss() }.allowsHitTesting(false) } }
         .navigationBarTitleDisplayMode(.inline)
         // 发现页把导航栏藏了（官方剧场排版），详情要显示回来，不然没有返回键
         .toolbarVisibility(.visible, for: .navigationBar)

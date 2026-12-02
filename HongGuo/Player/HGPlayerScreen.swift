@@ -418,8 +418,9 @@ struct HGPlayerScreen: View {
             flash("已退出沉浸式")
         } else {
             immersive.override = true
+            showMore = false
             withAnimation(.easeOut(duration: 0.2)) { clean = true }
-            flash("沉浸式：播放时藏按钮，暂停显示；双指右滑退出")
+            flash(consoleShown ? "沉浸式：播放时藏按钮，暂停显示；双指右滑退出" : "沉浸式：双指右滑退出")
         }
     }
 
@@ -597,7 +598,8 @@ struct HGPlayerScreen: View {
                 }
             }
             if i == session.index {
-                if danmakuOn && !clean && (!consoleShown || !danmakuInConsole) {
+                // 沉浸式只藏菜单，弹幕照常
+                if danmakuOn && (!consoleShown || !danmakuInConsole) {
                     HGDanmakuHost(session: session, topInset: safeTop, fullPane: consoleShown)
                 }
                 PlayerGestureView(
@@ -624,7 +626,8 @@ struct HGPlayerScreen: View {
                         if userScale < 1.05 { withAnimation(.spring(duration: 0.25)) { userScale = 1 } }
                     },
                     onPinchCancelled: { pinchScale = 1 },
-                    onTwoFingerSwipeLeft: { openAllEpisodes() })
+                    onTwoFingerSwipeLeft: { openAllEpisodes() },
+                    onTwoFingerSwipeRight: { toggleConsoleImmersive() })
                     .modifier(HGSurfaceA11y(session: session, current: page == i, number: ep.number))
                 if heartBurst { Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(HGTheme.accent).transition(.scale.combined(with: .opacity)).allowsHitTesting(false) }
                 if pausedByUser {

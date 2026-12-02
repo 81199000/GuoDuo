@@ -788,7 +788,7 @@ struct HGTrackpadSurface: UIViewRepresentable {
 }
 
 // MARK: - 双指左滑收起（评论 / 详情这种自带滚动的区域用）
-/// 识别器挂在窗口上、不吞触摸（cancelsTouchesInView = false），只认落在本视图范围里的双指左滑；单指滚动照常。
+/// 识别器挂在窗口上、不吞触摸（cancelsTouchesInView = false），只认落在本视图范围里的双指横滑（左右都算）；单指滚动照常。
 struct HGTwoFingerSwipeCatcher: UIViewRepresentable {
     var onLeft: () -> Void
     func makeUIView(context: Context) -> CatcherView {
@@ -818,7 +818,8 @@ struct HGTwoFingerSwipeCatcher: UIViewRepresentable {
             case .changed, .ended:
                 guard !fired else { return }
                 let t = g.translation(in: self), v = g.velocity(in: self)
-                if -t.x >= 56 || (-t.x > 26 && -v.x > 600), abs(t.x) > abs(t.y) * 1.3 {
+                // 左滑、右滑都算「回去」（老板习惯右滑返回，触控板上左滑进来的也想左滑回去）
+                if abs(t.x) >= 56 || (abs(t.x) > 26 && abs(v.x) > 600), abs(t.x) > abs(t.y) * 1.3 {
                     fired = true
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onLeft()
