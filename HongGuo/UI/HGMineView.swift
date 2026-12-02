@@ -767,7 +767,7 @@ struct HGMineSettings: View {
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.netflix.rawValue
     @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
-    @AppStorage(HGImmersive.autoKey) private var autoImmersive = false
+    @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
 

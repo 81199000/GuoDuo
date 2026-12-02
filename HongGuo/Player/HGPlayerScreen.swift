@@ -31,7 +31,8 @@ struct HGFeedChrome { let id: String; let size: CGSize; let view: AnyView; var b
 /// 开着时：播放满 5 秒自动藏菜单；暂停立刻出菜单；继续播放再过 5 秒又藏起来。
 @MainActor @Observable final class HGImmersive {
     static let shared = HGImmersive()
-    static let autoKey = "hg.immersive.auto"
+    /// v2：默认开（2026-12 老板定：沉浸式默认开，只留按钮开关，不再用双指右滑）
+    static let autoKey = "hg.immersive.auto.v2"
     static let delay: Double = 5
     /// 手动点过按钮就以它为准；设置里改了自动开关时清掉
     var override: Bool?
@@ -71,11 +72,10 @@ struct HGPlayerScreen: View {
     @State private var peek = false
 
     @State private var clean = false               // 沉浸式（原「全屏」）：只留画面
-    @AppStorage(HGImmersive.autoKey) private var autoImmersive = false
+    @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @State private var immersive = HGImmersive.shared
     @State private var cleanTask: Task<Void, Never>?
     /// 首次进视频：双指左滑进全集的动画提示（只出一次，几秒后自动消失）
-    @AppStorage("hg.hint.twoFingerSeries.v1") private var twoFingerHintSeen = false
     @State private var twoFingerHint = false
     /// 完整播放页：双指左滑打开的剧详情（推荐页走 feed.openSeries，同一个详情页）
     @State private var detailShown = false
@@ -365,7 +365,12 @@ struct HGPlayerScreen: View {
             // 推荐页滑到下一部：上一部在沉浸式就直接接着沉浸
             if feed != nil, immersiveOn, immersive.lastClean { clean = true }
         }
-        .overlay { if twoFingerHint { HGTwoFingerHint(text: "双指左滑，进入剧集详情").transition(.opacity) } }
+        .overlay {
+            if twoFingerHint {
+                HGTwoFingerHint(text: "双指左滑：剧集详情", lines: ["双指右滑：返回", "双击点赞　长按 2 倍速", "左右滑快进快退"])
+                    .transition(.opacity)
+            }
+        }
         .task { await showTwoFingerHintOnce() }
         // 看视频的页面不跟白天模式：始终深色
         .environment(\.colorScheme, .dark)
@@ -409,7 +414,7 @@ struct HGPlayerScreen: View {
         }
     }
 
-    /// 触控板双指右滑：开沉浸式（藏菜单只留画面 + 触控板），再滑一次关掉
+    /// 触控板「沉浸式」按钮：开沉浸式（藏菜单只留画面 + 触控板），再滑一次关掉
     private func toggleConsoleImmersive() {
         if clean {
             immersive.override = false
@@ -420,13 +425,12 @@ struct HGPlayerScreen: View {
             immersive.override = true
             showMore = false
             withAnimation(.easeOut(duration: 0.2)) { clean = true }
-            flash(consoleShown ? "沉浸式：播放时藏按钮，暂停显示；双指右滑退出" : "沉浸式：双指右滑退出")
+            flash(consoleShown ? "沉浸式：播放时藏按钮，暂停显示" : "沉浸式：播放 5 秒后藏菜单")
         }
     }
 
     /// 双指左滑：推荐页、完整播放页都进这部剧的详情
     private func openAllEpisodes() {
-        twoFingerHintSeen = true
         withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
         if let feed { feed.openSeries(session.position); return }
         // 跟推荐页 openDetail 一样：suspend（不算用户暂停，菜单 / 沉浸式不跟着动），回来 resumeIfSuspended
@@ -448,15 +452,16 @@ struct HGPlayerScreen: View {
     }
 
     /// 第一次进视频：开播后弹一次双指左滑提示，4 秒后自动收
+    /// 每次启动 App 后第一次看视频（常规模式）提示一次；半折叠由触控板自己提示
     private func showTwoFingerHintOnce() async {
-        guard !twoFingerHintSeen else { return }
+        guard !HGGestureHint.playerShown else { return }
         for _ in 0..<30 {
             if session.isPlaying && session.position > 0.5 { break }
             try? await Task.sleep(for: .milliseconds(500))
             if Task.isCancelled { return }
         }
-        guard !twoFingerHintSeen, !Task.isCancelled else { return }
-        twoFingerHintSeen = true
+        guard !HGGestureHint.playerShown, !consoleShown, !Task.isCancelled else { return }
+        HGGestureHint.playerShown = true
         withAnimation(.easeOut(duration: 0.3)) { twoFingerHint = true }
         try? await Task.sleep(for: .seconds(4))
         withAnimation(.easeOut(duration: 0.4)) { twoFingerHint = false }
@@ -627,7 +632,7 @@ struct HGPlayerScreen: View {
                     },
                     onPinchCancelled: { pinchScale = 1 },
                     onTwoFingerSwipeLeft: { openAllEpisodes() },
-                    onTwoFingerSwipeRight: { toggleConsoleImmersive() })
+                    onTwoFingerSwipeRight: { goBack() })
                     .modifier(HGSurfaceA11y(session: session, current: page == i, number: ep.number))
                 if heartBurst { Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(HGTheme.accent).transition(.scale.combined(with: .opacity)).allowsHitTesting(false) }
                 if pausedByUser {
@@ -1579,6 +1584,7 @@ extension View {
 /// 首次进视频的手势提示：两个指头圆点从右往左划，循环到消失
 struct HGTwoFingerHint: View {
     let text: String
+    var lines: [String] = []
     @State private var go = false
     var body: some View {
         VStack(spacing: 18) {
@@ -1599,6 +1605,13 @@ struct HGTwoFingerHint: View {
             }
             .frame(width: 200, height: 60)
             Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+            if !lines.isEmpty {
+                VStack(spacing: 4) {
+                    ForEach(lines, id: \.self) { Text($0) }
+                }
+                .font(.caption).foregroundStyle(.white.opacity(0.75))
+                .padding(.top, -8)
+            }
         }
         .padding(.horizontal, 26).padding(.vertical, 22)
         .ddMediaGlassCapsule()

@@ -7,7 +7,7 @@ import AVKit
 /// 竖屏半折叠（桌面姿态）下半屏 = 笔记本触控板（2026-12 重做）。
 /// 单指：左半边上下滑 = 亮度，右半边上下滑 = 音量，左右滑 = 快进退（中间出预览），
 ///       单击 = 暂停 / 继续（立刻生效），双击 = 点赞（第一下的暂停会撤回），长按 = 2×（按住下滑锁定 / 上滑解锁）。
-/// 双指：上滑下一集（推荐页下一部）、下滑上一集、右滑开 / 关沉浸式、左滑进详情（上详情、下选集），双指双击 = 铺满 / 完整画面。
+/// 双指：上滑下一集（推荐页下一部）、下滑上一集、右滑返回上一层、左滑进详情（上详情、下选集），双指双击 = 铺满 / 完整画面。
 /// 按钮常驻在触控板下部（没有「更多」键）：底部进度条 + 时间，上面两行——
 ///   第一行 点赞 / 评论 / 收藏，第二行 选集 · 清晰度 · 倍速 · 弹幕 · 画面 · 沉浸式 · 环境光 · 投屏 · 画中画 · 截图 · 锁定 · 退出，
 ///   清晰度 / 倍速 / 弹幕点开在两行上方展开选项，不弹单独的框。
@@ -58,7 +58,6 @@ struct HGConsolePane: View {
     /// 上一下单击是不是切了播放（双击点赞时要撤回）
     @State private var tapToggled = false
     @State private var hint = false
-    @AppStorage("hg.hint.trackpad.v1") private var hintSeen = false
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     @AppStorage(DYDanmakuPolicy.densityKey) private var danmakuDensity = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = 1.0
@@ -227,7 +226,7 @@ struct HGConsolePane: View {
                 switch dir {
                 case .up: onNext()
                 case .down: onPrevious()
-                case .right: sub = nil; onToggleImmersive()
+                case .right: sub = nil; onBack()
                 case .left:
                     // 有展开的选项：双指左滑先收选项
                     if sub != nil { sub = nil } else { onDetail() }
@@ -455,7 +454,7 @@ struct HGConsolePane: View {
             Text("触控板").font(.subheadline.weight(.semibold))
             Group {
                 Text("双指上 / 下滑：下一集 / 上一集")
-                Text("双指右滑：沉浸式　双指左滑：详情")
+                Text("双指左滑：详情　双指右滑：返回")
                 Text("双指双击：铺满 / 完整画面")
                 Text("单指左边上下滑：亮度　右边：音量")
                 Text("单击暂停 / 继续　双击点赞　长按 2×")
@@ -469,11 +468,15 @@ struct HGConsolePane: View {
         .accessibilityIdentifier("hg.console.hint")
     }
 
+    /// 每次启动 App 后，第一次在触控板上看视频提示一次（开播后再弹，6 秒收）
     private func showHintOnce() {
-        guard !hintSeen else { return }
-        hintSeen = true
-        withAnimation(.easeOut(duration: 0.3)) { hint = true }
+        guard !HGGestureHint.consoleShown else { return }
+        HGGestureHint.consoleShown = true
         Task { @MainActor in
+            for _ in 0..<30 where !(session.isPlaying && session.position > 0.5) {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            withAnimation(.easeOut(duration: 0.3)) { hint = true }
             try? await Task.sleep(for: .seconds(6))
             withAnimation(.easeOut(duration: 0.4)) { hint = false }
         }
@@ -636,6 +639,12 @@ struct HGConsolePane: View {
         guard t.isFinite, t >= 0 else { return "00:00" }
         let s = Int(t); return String(format: "%02d:%02d", s / 60, s % 60)
     }
+}
+
+/// 手势提示：只记在内存里——每次启动 App（含后台被杀后重开）第一次看视频各提示一次，同一次打开不再重复
+@MainActor enum HGGestureHint {
+    static var consoleShown = false
+    static var playerShown = false
 }
 
 // MARK: - 触控板手势宿主（UIKit）
