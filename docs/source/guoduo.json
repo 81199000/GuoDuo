@@ -11,6 +11,22 @@
       "name": "GuoDuo",
       "bundleIdentifier": "me.rrmm.hongguo",
       "type": "1",
+      "version": "1.1.5",
+      "versionDate": "2026-12-02T08:33:40+00:00",
+      "versionDescription": "GuoDuo 1.1.5 · 跟进红果播放接口 + 同步官方账号\n\n播放\n- 修复又播不了：红果再次收紧播放接口，跟进绿果 1.1.8 的新取片路线（video_tab 优先，旧路线兜底），各集恢复 1080p。\n- 备用取源核心同步跟进；以后红果再改接口，修复会在后台自动下发，不用等新版本。\n\n官方账号同步（登录红果账号后生效）\n- 收藏：在 GuoDuo 里收藏 / 取消，会同步到红果官方「追剧」书架。\n- 点赞：单集点赞 / 取消同步到官方账号。\n- 观看进度：边看边上报，官方 App 的「继续看 / 观看历史」能接着看。\n- 没登录时照旧只存本机；同步失败不影响本机记录。",
+      "subtitle": "原生 SwiftUI 红果短剧客户端，适配折叠屏与 iPad",
+      "localizedDescription": "GuoDuo：开源免费的红果短剧客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
+      "lock": "0",
+      "downloadURL": "https://gitee.com/remon8/guoduo/releases/download/v1.1.5/GuoDuo-1.1.5-unsigned.ipa",
+      "isLanZouCloud": "0",
+      "iconURL": "https://gitee.com/remon8/guoduo/raw/main/docs/brand/app-icon.png",
+      "tintColor": "EE3B45",
+      "size": "8141152"
+    },
+    {
+      "name": "GuoDuo",
+      "bundleIdentifier": "me.rrmm.hongguo",
+      "type": "1",
       "version": "1.1.4",
       "versionDate": "2026-12-02T07:16:46+00:00",
       "versionDescription": "GuoDuo 1.1.4 · 修复播放 + 取源核心自动更新\n\n播放\n- 修复视频播放不了：红果改了播放校验，换上新的取片源方式，各集恢复 1080p。\n- 取源核心自动更新：以后红果再改接口，修复会在后台自动下发到 App，不用等新版本、不用重装。下发内容带签名校验，校验不过就继续用 App 自带的。\n- 沉浸式：右侧栏加了沉浸式按钮，可开自动沉浸式。\n- 手势：双指左滑进剧集详情，详情里双指左滑回视频；全集收进「更多」。\n- 画中画连播：小窗里切集不换播放器，播完自动接下一集。\n- 横竖屏 / 内外屏菜单栏高度对齐，图标更紧凑。\n\n外观\n- 新增白天 / 夜晚模式，首页配色跟随外观。\n\n验证\n- 作者在 iPhone Duo 和 iPhone Air 上真机验证过。",
@@ -70,22 +86,6 @@
       "iconURL": "https://gitee.com/remon8/guoduo/raw/main/docs/brand/app-icon.png",
       "tintColor": "EE3B45",
       "size": "5873716"
-    },
-    {
-      "name": "GuoDuo",
-      "bundleIdentifier": "me.rrmm.hongguo",
-      "type": "1",
-      "version": "1.1.0",
-      "versionDate": "2026-11-29T03:59:05+00:00",
-      "versionDescription": "GuoDuo 1.1.0 · 清晰度调节 · 问题反馈 · 普通投屏\n\n新增：清晰度调节\n- 播放页「更多」里可以选清晰度：自动（按网速）/ 1080P / 720P / 480P / 360P，选一次全局记住，预下载和推荐也按它取。\n- 这一集没有你选的档位时，自动用最接近的更高一档。\n\n新增：问题反馈\n- 「我的 → 设置 → 问题反馈」可以直接把问题发给开发者：机型和系统版本自动填好，可以附截图和一段录屏（超过 10MB 自动压缩），可选附带播放日志。\n- 「我的反馈」里能看到处理进度和开发者回复，有新进度会提示；开发者没能复现时，可以补充说明或补一段录屏。\n- 只有点「提交」时才会发送，新增隐私说明（PRIVACY.md）写明会发送哪些内容。\n\n投到电视\n- 没有绑定 GuoDuo TV 时也能投屏：支持 AirPlay 和 DLNA 电视，投出去后手机可以继续看别的剧。\n\n播放\n- 播放时屏幕常亮，暂停或离开播放页后恢复自动锁屏。\n- 极简模式：播放时隐藏顶部频道，暂停时显示；沉浸式：隐藏顶部频道，退出键只在暂停时出现。\n\n适配\n- 直板 iPhone：推荐页顶部频道不再被灵动岛和状态栏挡住。",
-      "subtitle": "原生 SwiftUI 红果短剧客户端，适配折叠屏与 iPad",
-      "localizedDescription": "GuoDuo：开源免费的红果短剧客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
-      "lock": "0",
-      "downloadURL": "https://gitee.com/remon8/guoduo/releases/download/v1.1.0/GuoDuo-1.1.0-unsigned.ipa",
-      "isLanZouCloud": "0",
-      "iconURL": "https://gitee.com/remon8/guoduo/raw/main/docs/brand/app-icon.png",
-      "tintColor": "EE3B45",
-      "size": "5847328"
     }
   ]
 }
