@@ -87,6 +87,8 @@ struct DDActionRail: View {
         var fitInward = false
         /// 数字位（点赞 / 评论 / 收藏）：数字还没读到时也占住文字那一行，栏不缩短再拉长
         var reservesText = false
+        /// 图标缩放：箭头类图标占满整个方框，同字号看着比心形 / 星形大一圈
+        var glyphScale: CGFloat = 1
         let action: () -> Void
     }
     let items: [Item]
@@ -132,7 +134,7 @@ struct DDActionRail: View {
                             .frame(width: DDMedia.actionGlyphSize, height: DDMedia.actionGlyphSize)
                     } else {
                         Image(systemName: item.icon)
-                            .font(.system(size: DDMedia.actionGlyphSize, weight: .regular, design: .rounded))
+                            .font(.system(size: DDMedia.actionGlyphSize * item.glyphScale, weight: .regular, design: .rounded))
                             .foregroundStyle(item.tint)
                     }
                 }

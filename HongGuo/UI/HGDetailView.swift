@@ -4,8 +4,6 @@ struct HGDetailView: View {
     let series: HGSeries
     /// 从播放页打开时：点播放交回播放页自己切集，不再开一个新播放页
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
-    /// 从视频进来的详情：双指左滑回到视频
-    var onSwipeBack: (() -> Void)? = nil
     @State private var detail: HGDetail?
     @State private var error: String?
     @State private var playing: HGPlayerRequest?
@@ -45,7 +43,6 @@ struct HGDetailView: View {
         .task { await loadExtras() }
 
         .hgPresentsPlayer($playing)
-        .modifier(HGTwoFingerBack(action: onSwipeBack))
     }
 
     private var regular: some View {
@@ -298,72 +295,3 @@ struct HGReviewsScreen: View {
 
 /// 剧评页路由（跟剧集详情一样走根导航栈的 value 导航）
 struct HGReviewsRoute: Hashable { let seriesID: String; let title: String }
-
-/// 整页的双指左滑：iOS 18 的 UIGestureRecognizerRepresentable 直接挂进 SwiftUI 手势系统
-/// （挂在 UIWindow 上收不到触摸——SwiftUI 18+ 的触摸走自己的手势树，实测 touchesBegan 一次都没来）
-struct HGTwoFingerLeftGesture: UIGestureRecognizerRepresentable {
-    let action: () -> Void
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-    func makeUIGestureRecognizer(context: Context) -> HGTwoFingerLeftRecognizer {
-        let r = HGTwoFingerLeftRecognizer()
-        r.delegate = context.coordinator
-        return r
-    }
-    func updateUIGestureRecognizer(_ r: HGTwoFingerLeftRecognizer, context: Context) {
-        r.fire = {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            HGTrace.log("ui 详情双指左滑 → 回视频")
-            action()
-        }
-    }
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
-    }
-}
-
-/// 只观察不拦截：两根手指同时在屏上、各自往左 ≥ 24pt、平均往左 ≥ 56pt、横向为主 → 触发一次
-final class HGTwoFingerLeftRecognizer: UIGestureRecognizer {
-    var fire: () -> Void = {}
-    private var starts: [ObjectIdentifier: CGPoint] = [:]
-    private var fired = false
-    init() {
-        super.init(target: nil, action: nil)
-        cancelsTouchesInView = false
-        delaysTouchesBegan = false
-        delaysTouchesEnded = false
-    }
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        for t in touches { starts[ObjectIdentifier(t)] = t.location(in: view) }
-        if starts.count > 2 { state = .failed }
-    }
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard !fired, let all = event.allTouches?.filter({ $0.phase != .ended && $0.phase != .cancelled }), all.count == 2 else { return }
-        var dx: [CGFloat] = [], dy: [CGFloat] = []
-        for t in all {
-            guard let s = starts[ObjectIdentifier(t)] else { return }
-            let p = t.location(in: view); dx.append(p.x - s.x); dy.append(p.y - s.y)
-        }
-        let mx = (dx[0] + dx[1]) / 2, my = (dy[0] + dy[1]) / 2
-        if dx.allSatisfy({ $0 <= -24 }), mx <= -56, abs(mx) > abs(my) * 1.2 {
-            fired = true
-            fire()
-            state = .failed   // 只观察：不吞触摸，不打断别的手势
-        }
-    }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches, event) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches, event) }
-    private func finish(_ touches: Set<UITouch>, _ event: UIEvent) {
-        for t in touches { starts[ObjectIdentifier(t)] = nil }
-        let live = event.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? []
-        if live.isEmpty { state = .failed }
-    }
-    override func reset() { starts.removeAll(); fired = false }
-}
-
-/// 有回调才挂双指左滑（详情页从视频进来时）
-struct HGTwoFingerBack: ViewModifier {
-    let action: (() -> Void)?
-    func body(content: Content) -> some View {
-        if let action { content.gesture(HGTwoFingerLeftGesture(action: action)) } else { content }
-    }
-}

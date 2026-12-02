@@ -472,7 +472,7 @@ struct HGFeedView: View {
         .onChange(of: scenePhase) { _, p in
             if p == .background, !HGBackgroundPlayback.enabled, let s = session, !s.pip.active, !s.pip.starting { s.pauseForBackground() }
         }
-        .navigationDestination(item: $detailSeries) { HGDetailView(series: $0, onSwipeBack: { detailSeries = nil }) }
+        .navigationDestination(item: $detailSeries) { HGDetailView(series: $0) }
         #if DEBUG
         .task {
             guard let n = Double(ProcessInfo.processInfo.environment["HG_DEMO_AUTOSWIPE"] ?? "") else { return }

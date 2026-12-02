@@ -79,6 +79,7 @@ struct HGPlayerScreen: View {
     /// 完整播放页：双指左滑打开的剧详情（推荐页走 feed.openSeries，同一个详情页）
     @State private var detailShown = false
     @State private var resumeAfterDetail = false
+    @State private var coveredByDetail = false
     /// 沉浸式下 2× 锁定提示只显示 5 秒
     @State private var lockBadgeExpired = false
     @State private var lockBadgeTask: Task<Void, Never>?
@@ -150,7 +151,23 @@ struct HGPlayerScreen: View {
     /// - 内屏平放 / 横屏（宽 ≥ 700）：点评论 → 视频缩窄，评论从右侧滑出
     /// - 半折叠书本：左视频、右评论常驻；桌面：上视频、下评论常驻 + 倒影环境光（dyDeskLight）
     /// - 外屏 / 普通竖屏：贴边底部液态玻璃面板
+    /// 完整播放页自己套一层导航栈：双指左滑把剧详情推进来，详情页靠系统边缘右滑 / 返回键回视频——
+    /// 跟推荐页（HGFeedView 的 navigationDestination）同一套机制。推荐页里的播放页已在推荐的导航栈里，不再套
     var body: some View {
+        if feed == nil {
+            NavigationStack {
+                playerBody
+                    .toolbarVisibility(.hidden, for: .navigationBar)
+                    .navigationDestination(isPresented: $detailShown) {
+                        HGDetailView(series: session.series, onPlay: { playFromDetail($0) })
+                    }
+            }
+        } else {
+            playerBody
+        }
+    }
+
+    private var playerBody: some View {
         GeometryReader { outer in
             let showsComments = showComments && session.series.source == .hongguo
             let layout = DYCommentPaneMetrics(outer, isPresented: showsComments, allowsResident: true)
@@ -283,8 +300,13 @@ struct HGPlayerScreen: View {
             }
             #endif
         }
-        .onAppear { HGOrientation.playerAppeared() }
+        .onAppear {
+            if coveredByDetail { coveredByDetail = false; return }   // 从详情页回来，不重复计数
+            HGOrientation.playerAppeared()
+        }
         .onDisappear {
+            // 推剧详情进来时根视图也会 disappear：那不是离开播放页，播放器 / 转屏状态都留着
+            if detailShown { coveredByDetail = true; return }
             if feed == nil { session.hide() }
             HGOrientation.playerDisappeared()
         }
@@ -306,29 +328,12 @@ struct HGPlayerScreen: View {
         .task { await showTwoFingerHintOnce() }
         // 看视频的页面不跟白天模式：始终深色
         .environment(\.colorScheme, .dark)
-        // 双指左滑进的剧详情：整页从右边推进来（推荐页 navigationDestination 同样的进出方向）
-        .overlay {
-            if detailShown {
-                NavigationStack {
-                    HGDetailView(series: session.series, onPlay: { playFromDetail($0) }, onSwipeBack: { closeDetail() })
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { closeDetail() } label: { Image(systemName: "chevron.backward").fontWeight(.semibold) }
-                                    .accessibilityIdentifier("hg.detail.back")
-                            }
-                        }
-                }
-                .transition(.move(edge: .trailing))
-                .zIndex(10)
-            }
+        // 详情页回来（边缘右滑 / 返回键 / 详情里点了集数）：跟推荐页一样接着放
+        .onChange(of: detailShown) { _, shown in
+            guard !shown else { return }
+            if resumeAfterDetail { session.resumeIfSuspended() }
+            resumeAfterDetail = false
         }
-        .animation(.snappy(duration: 0.32), value: detailShown)
-    }
-
-    private func closeDetail() {
-        detailShown = false
-        if resumeAfterDetail, !session.isPlaying { session.togglePlay() }
-        resumeAfterDetail = false
     }
 
     private var immersiveOn: Bool { immersive.isOn(auto: autoImmersive) }
@@ -368,15 +373,22 @@ struct HGPlayerScreen: View {
         twoFingerHintSeen = true
         withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
         if let feed { feed.openSeries(session.position); return }
-        if session.isPlaying { session.togglePlay(); resumeAfterDetail = true }
-        clean = false   // 沉浸式会藏状态栏，详情页要显示回来
+        // 跟推荐页 openDetail 一样：suspend（不算用户暂停，菜单 / 沉浸式不跟着动），回来 resumeIfSuspended
+        if session.isPlaying { session.suspend(); resumeAfterDetail = true }
         detailShown = true
     }
 
     /// 详情里点了某一集：同一集接着放，别的集直接切过去
     private func playFromDetail(_ r: HGPlayerRequest) {
-        if r.index != session.index { resumeAfterDetail = false; session.go(to: r.index) } else { resumeAfterDetail = true }
-        closeDetail()
+        if r.index != session.index {
+            if resumeAfterDetail { session.resumeIfSuspended() }   // 先解除挂起，新的一集照常自动开播
+            resumeAfterDetail = false
+            session.go(to: r.index)
+        } else if !session.isPlaying {
+            resumeAfterDetail = true
+            session.suspend()
+        }
+        detailShown = false
     }
 
     /// 第一次进视频：开播后弹一次双指左滑提示，4 秒后自动收
@@ -651,6 +663,8 @@ struct HGPlayerScreen: View {
                         // 只记"没被推之前"的位置：减掉当前推量，避免推完再推的抖动
                         let raw = y - railPush
                         if abs(raw - railTopY) > 1 { railTopY = raw }
+                        let win = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow
+                        if !pagerMoving { HGTrace.once("railpos win=\(Int(win?.bounds.width ?? 0))x\(Int(win?.bounds.height ?? 0)) top=\(Int(y)) bottom=\(Int(g.frame(in: .global).maxY)) h=\(Int(g.size.height)) safeB=\(Int(safeBottom)) winSafeB=\(Int(win?.safeAreaInsets.bottom ?? -1)) layerB=\(Int(layerInsets.bottom)) fit=\(Int(fit.bottom))/\(String(format: "%.2f", fit.scale)) h=\(hSize == .regular ? "R" : "C")") }
                     }
                 })
                 .offset(x: hSize == .compact ? -9 : 0, y: push)
@@ -690,14 +704,23 @@ struct HGPlayerScreen: View {
         let below = max(safeBottom, 18) + 36
         let above = max(safeTop, 12) + statusClearance
         let room = window.height - below - above
-        // 栏底空白 36
-        // 展开（regular）再低 28pt：横屏信号圈竖在右上，栏顶要离它远一点
-        let gap: CGFloat = hSize == .regular ? 8 : 36
+        // 栏底空白 36（外屏）。内屏：栏底离屏幕下沿的距离直接照抄外屏实际算出来的那个数，
+        // 合上 / 展开菜单栏落在同一高度（以前内屏走自己的安全区 + 8，比外屏高一截）
+        var gap: CGFloat = 36
+        if hSize == .regular {
+            // 可以是负数（内屏底部安全区比外屏大时往下压），最多压到进度条上方 12pt
+            gap = max(-24, HGRailAnchor.outerBottom - below)
+        }
         guard window.height > 0 else { return (gap, 1) }
-        if room >= natural + gap { return (gap, 1) }
-        let bottom = max(8, room - natural)
-        let scale = min(1, max(0.6, (room - bottom) / natural))
-        return (bottom, scale)
+        let result: (bottom: CGFloat, scale: CGFloat)
+        if room >= natural + gap {
+            result = (gap, 1)
+        } else {
+            let bottom = max(hSize == .regular ? -24 : 8, min(gap, room - natural))
+            result = (bottom, min(1, max(0.6, (room - bottom) / natural)))
+        }
+        if hSize == .compact, window.width < 600 { HGRailAnchor.outerBottom = below + result.bottom }
+        return result
     }
 
     /// 系统右侧栏宽（横屏时状态栏竖在右边）：全屏播放层读到的安全区为 0，只能读窗口（DouDuo systemColumnInset 同款）
@@ -888,7 +911,7 @@ struct HGPlayerScreen: View {
         // 收藏下面：沉浸式（开着时图标换成「收拢」，再点一下关掉）
         items.append(.init(id: "hg.rail.immersive",
                            icon: immersiveOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                           text: "沉浸式") { toggleImmersive() })
+                           text: "沉浸式", glyphScale: 0.72) { toggleImmersive() })
         // 铺满按钮从右侧栏挪进「更多」（hg.more.fill）；双指捏合照样能切
         return DDActionRail(items: items, width: railCapsuleWidth) { showMore = true }
             .overlay(alignment: .topLeading) {
@@ -1570,4 +1593,10 @@ struct HGSurfaceA11y: ViewModifier {
             .accessibilityValue(session.isPlaying && session.position > 0.5 && current ? "playing-\(number)" : "idle")
             .accessibilityHint("pos=\(Int(session.position))")
     }
+}
+
+/// 外屏菜单栏底边离屏幕下沿的实际距离（pt）。内屏照这个数摆，合上 / 展开位置一致。
+/// 没进过外屏时用 Duo 外屏实测值：底部安全区 34 + 进度条 36 + 栏底 8
+enum HGRailAnchor {
+    nonisolated(unsafe) static var outerBottom: CGFloat = 78
 }
