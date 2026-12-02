@@ -816,7 +816,7 @@ struct HGMineSettings: View {
                 }
                 .onChange(of: autoImmersive) { _, _ in HGImmersive.shared.override = nil }
             } header: { Text("播放") } footer: {
-                Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进全集。")
+                Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。")
             }
             .listRowBackground(HGTheme.surface)
 

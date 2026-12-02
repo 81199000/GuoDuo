@@ -76,6 +76,9 @@ struct HGPlayerScreen: View {
     /// 首次进视频：双指左滑进全集的动画提示（只出一次，几秒后自动消失）
     @AppStorage("hg.hint.twoFingerSeries.v1") private var twoFingerHintSeen = false
     @State private var twoFingerHint = false
+    /// 完整播放页：双指左滑打开的剧详情（推荐页走 feed.openSeries，同一个详情页）
+    @State private var detailShown = false
+    @State private var resumeAfterDetail = false
     /// 沉浸式下 2× 锁定提示只显示 5 秒
     @State private var lockBadgeExpired = false
     @State private var lockBadgeTask: Task<Void, Never>?
@@ -260,6 +263,13 @@ struct HGPlayerScreen: View {
         .confirmationDialog("投到哪台电视", isPresented: $castPick, titleVisibility: .visible) {
             ForEach(HGTVStore.shared.devices) { tv in Button(tv.name) { cast(to: tv) } }
         }
+        .sheet(isPresented: $detailShown, onDismiss: {
+            if resumeAfterDetail, !session.isPlaying { session.togglePlay() }
+            resumeAfterDetail = false
+        }) {
+            NavigationStack { HGDetailView(series: session.series, onPlay: { playFromDetail($0) }) }
+                .presentationDetents([.large])
+        }
         .sheet(isPresented: $showEpisodes) {
             HGEpisodeSheet(session: session) { showEpisodes = false }
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -299,7 +309,7 @@ struct HGPlayerScreen: View {
             // 推荐页滑到下一部：上一部在沉浸式就直接接着沉浸
             if feed != nil, immersiveOn, immersive.lastClean { clean = true }
         }
-        .overlay { if twoFingerHint { HGTwoFingerHint(text: feed != nil ? "双指左滑，进入全集" : "双指左滑，打开选集").transition(.opacity) } }
+        .overlay { if twoFingerHint { HGTwoFingerHint(text: "双指左滑，进入剧集详情").transition(.opacity) } }
         .task { await showTwoFingerHintOnce() }
         // 看视频的页面不跟白天模式：始终深色
         .environment(\.colorScheme, .dark)
@@ -310,7 +320,7 @@ struct HGPlayerScreen: View {
     /// 该开始数 5 秒了：沉浸式开着、菜单还在、正在播、没开着面板 / 没在拖进度
     private var wantsAutoClean: Bool {
         immersiveOn && !clean && session.isPlaying && !pausedByUser && !seeking
-            && !showMore && !showComments && !showEpisodes && !castPickerShown && !castPick
+            && !showMore && !showComments && !showEpisodes && !detailShown && !castPickerShown && !castPick
     }
 
     private func scheduleClean(_ want: Bool) {
@@ -337,11 +347,19 @@ struct HGPlayerScreen: View {
         }
     }
 
-    /// 双指左滑：推荐页进整部剧，完整播放页打开选集
+    /// 双指左滑：推荐页、完整播放页都进这部剧的详情
     private func openAllEpisodes() {
         twoFingerHintSeen = true
         withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
-        if let feed { feed.openSeries(session.position) } else { showEpisodes = true }
+        if let feed { feed.openSeries(session.position); return }
+        if session.isPlaying { session.togglePlay(); resumeAfterDetail = true }
+        detailShown = true
+    }
+
+    /// 详情里点了某一集：同一集接着放，别的集直接切过去
+    private func playFromDetail(_ r: HGPlayerRequest) {
+        if r.index != session.index { resumeAfterDetail = false; session.go(to: r.index) } else { resumeAfterDetail = true }
+        detailShown = false
     }
 
     /// 第一次进视频：开播后弹一次双指左滑提示，4 秒后自动收
@@ -651,7 +669,6 @@ struct HGPlayerScreen: View {
     private func railFit(backOnRail: Bool) -> (bottom: CGFloat, scale: CGFloat) {
         let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.bounds.size ?? .zero
         var cells: [CGFloat] = []
-        if feed != nil { cells.append(50) }
         if session.series.source == .hongguo { cells += [50, 50] }
         cells += [50, 50, 36]   // 收藏、沉浸式、（无字格）
         var natural = cells.reduce(0, +) + CGFloat(max(0, cells.count - 1)) * DDMedia.actionItemSpacing + 16
@@ -680,7 +697,8 @@ struct HGPlayerScreen: View {
     }
 
     /// 胶囊宽度（DDActionRail：外屏 50 / 展开 54）
-    private var railCapsuleWidth: CGFloat { tabCapsule?.width ?? (hSize == .compact ? DDMedia.railWidthCompact : DDMedia.railWidthRegular) }
+    /// 内屏（regular）不再按内屏标签栏放大：统一用外屏的胶囊宽
+    private var railCapsuleWidth: CGFloat { hSize == .regular ? HGTabBarMetrics.compactWidth : (tabCapsule?.width ?? DDMedia.railWidthCompact) }
     /// 首页系统标签栏胶囊（同一窗口尺寸下量到的）：右侧栏照它的宽度和中线
     private var tabCapsule: CGRect? {
         guard let w = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.bounds.size else { return nil }
@@ -850,9 +868,6 @@ struct HGPlayerScreen: View {
         let liked = library.isLiked(session.episode.vid)
         let stat = session.episodeStat
         var items: [DDActionRail.Item] = []
-        if let feed {
-            items.append(.init(id: "hg.feed.watchAll", icon: "rectangle.stack", text: "全集") { feed.openSeries(session.position) })
-        }
         if session.series.source == .hongguo {
             items.append(.init(id: "hg.rail.likes", icon: liked ? "heart.fill" : "heart",
                                text: HGRailMemo.text("likes", stat?.likes.map { DDMedia.count($0 + (liked ? 1 : 0)) }),
@@ -872,7 +887,7 @@ struct HGPlayerScreen: View {
                            icon: immersiveOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                            text: "沉浸式") { toggleImmersive() })
         // 铺满按钮从右侧栏挪进「更多」（hg.more.fill）；双指捏合照样能切
-        return DDActionRail(items: items, width: tabCapsule?.width) { showMore = true }
+        return DDActionRail(items: items, width: railCapsuleWidth) { showMore = true }
             .overlay(alignment: .topLeading) {
                 if commentTip {
                     // 宽 0 + 右对齐：气泡从栏左边缘往左长，不会出屏

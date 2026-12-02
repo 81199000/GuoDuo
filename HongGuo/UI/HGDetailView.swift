@@ -2,6 +2,8 @@ import SwiftUI
 
 struct HGDetailView: View {
     let series: HGSeries
+    /// 从播放页打开时：点播放交回播放页自己切集，不再开一个新播放页
+    var onPlay: ((HGPlayerRequest) -> Void)? = nil
     @State private var detail: HGDetail?
     @State private var error: String?
     @State private var playing: HGPlayerRequest?
@@ -217,7 +219,8 @@ struct HGDetailView: View {
     private func start(at index: Int, resume: Bool) {
         guard let d = detail else { return }
         let pos = resume ? (library.progress(for: series.id)?.position ?? 0) : 0
-        playing = HGPlayerRequest(series: resolvedSeries, episodes: d.episodes, index: index, startAt: pos)
+        let r = HGPlayerRequest(series: resolvedSeries, episodes: d.episodes, index: index, startAt: pos)
+        if let onPlay { onPlay(r) } else { playing = r }
     }
 
     private func load() async {

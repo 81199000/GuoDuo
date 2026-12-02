@@ -7,6 +7,14 @@ import UIKit
     private static var byWindow: [String: CGRect] = [:]
     private static func key(_ size: CGSize) -> String { "\(Int(size.width.rounded()))x\(Int(size.height.rounded()))" }
     static func capsule(for window: CGSize) -> CGRect? { byWindow[key(window)] }
+    /// 外屏（窗口宽 < 600）量到的胶囊宽；内屏的播放菜单栏也用它，两块屏一样大。没量到时 Duo 用实测的 48
+    static var compactWidth: CGFloat {
+        let w = byWindow.compactMap { k, r -> CGFloat? in
+            guard let ww = Double(k.split(separator: "x").first ?? ""), ww < 600 else { return nil }
+            return r.width
+        }.min()
+        return w ?? (DYDuoMetrics.isDuoHardware ? 48 : DDMedia.railWidthCompact)
+    }
     static func measure(in window: UIWindow?) {
         guard let window else { return }
         var best: CGRect?
