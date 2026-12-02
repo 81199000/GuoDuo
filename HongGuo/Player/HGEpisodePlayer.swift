@@ -47,10 +47,7 @@ struct HGPlayerRequest: Identifiable {
     }
 }
 
-/// 静音保活：播放页在前台时常开一路全零音频，音频输出链路不断。
-/// 真机（蓝牙耳机）实测 2026-11-24：AVPlayer 每换一集都要重新拉起蓝牙音频链路，画面等声音约 1.4 秒才动
-/// 挂上保活后切集起播 1.7 秒 → 0.5 秒。
-/// 全零样本不出声，只多一点点耗电；退到后台（没开听书）随音频会话一起停。
+/// 仅在前台为蓝牙输出保留静音音轨，避免换集时重连。切离蓝牙或进入后台时停掉引擎。
 @MainActor enum HGAudioKeepAlive {
     private static var engine: AVAudioEngine?
     private static var observers: [NSObjectProtocol] = []
@@ -62,16 +59,38 @@ struct HGPlayerRequest: Identifiable {
                 MainActor.assumeIsolated { stop() }
             },
             nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { if wanted { start() } }
+                MainActor.assumeIsolated { reconcileRoute() }
+            },
+            nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { _ in
+                Task { @MainActor in reconcileRoute() }
+            },
+            nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { n in
+                let ended = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
+                if ended { Task { @MainActor in reconcileRoute() } }
             },
         ]
     }()
     private static var wanted = false
 
+    private static var canRun: Bool {
+        guard wanted, UIApplication.shared.applicationState != .background else { return false }
+        return AVAudioSession.sharedInstance().currentRoute.outputs.contains {
+            switch $0.portType {
+            case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: return true
+            default: return false
+            }
+        }
+    }
+
+    private static func reconcileRoute() {
+        if canRun { start() }
+        else if engine != nil { stop() }
+    }
+
     static func start() {
         _ = lifecycle
         wanted = true
-        guard UIApplication.shared.applicationState != .background else { return }
+        guard canRun else { return }
         if let engine { if !engine.isRunning { try? engine.start() }; return }
         let e = AVAudioEngine()
         let fmt = e.outputNode.inputFormat(forBus: 0)
@@ -83,17 +102,18 @@ struct HGPlayerRequest: Identifiable {
         }
         e.attach(src)
         e.connect(src, to: e.mainMixerNode, format: fmt)
+        guard canRun else { return }
         do { try e.start() } catch { return }
         engine = e
         let nc = NotificationCenter.default
-        // 换耳机 / 来电打断后引擎会停：重新拉起（拔耳机等格式变化直接重建）
+        // 输出格式变化后重建引擎，不在音频配置回调中同步拆除。
         observers = [
-            nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: e, queue: .main) { _ in
-                MainActor.assumeIsolated { stop(); start() }
-            },
-            nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
-                let ended = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
-                MainActor.assumeIsolated { if ended, let engine, !engine.isRunning { try? engine.start() } }
+            nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: e, queue: nil) { [weak e] _ in
+                Task { @MainActor in
+                    guard let e, engine === e else { return }
+                    stop()
+                    reconcileRoute()
+                }
             },
         ]
     }
