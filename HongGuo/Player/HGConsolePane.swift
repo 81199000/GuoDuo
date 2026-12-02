@@ -8,14 +8,15 @@ import AVKit
 /// 单指：左半边上下滑 = 亮度，右半边上下滑 = 音量，左右滑 = 快进退（中间出预览），
 ///       单击 = 暂停 / 继续（立刻生效），双击 = 点赞（第一下的暂停会撤回），长按 = 2×（按住下滑锁定 / 上滑解锁）。
 /// 双指：上滑下一集（推荐页下一部）、下滑上一集、右滑开 / 关沉浸式、左滑进详情（上详情、下选集），双指双击 = 铺满 / 完整画面。
-/// 平时底部一条进度条 + 时间，右下角「更多」；「更多」直接铺在触控板上：
+/// 按钮常驻在触控板下部（没有「更多」键）：底部进度条 + 时间，上面两行——
 ///   第一行 点赞 / 评论 / 收藏，第二行 选集 · 清晰度 · 倍速 · 弹幕 · 画面 · 沉浸式 · 环境光 · 投屏 · 画中画 · 截图 · 锁定 · 退出，
-///   清晰度 / 倍速 / 弹幕点开在两行上方展开选项，不弹单独的框。沉浸式时只剩触控板。
+///   清晰度 / 倍速 / 弹幕点开在两行上方展开选项，不弹单独的框。
+/// 沉浸式：播放时按钮全藏、只剩触控板；暂停时按钮回来。
 struct HGConsolePane: View {
     let session: HGPlaybackSession
     @Binding var deskLight: Bool
-    /// 「更多」铺在触控板上（同时控制视频左上角的剧名）
-    @Binding var moreShown: Bool
+    /// 视频左上角的剧名：暂停时显示
+    @Binding var titleShown: Bool
     @Binding var danmakuOn: Bool
     @Binding var danmakuInConsole: Bool
     /// 折痕带落在本面板顶部的那一截，内容从它下面开始
@@ -75,8 +76,9 @@ struct HGConsolePane: View {
         GeometryReader { g in
             ZStack {
                 background
-                if danmakuOn && danmakuInConsole && !seeking && !moreShown && !locked {
+                if danmakuOn && danmakuInConsole && !seeking && !locked {
                     HGConsoleDanmaku(items: session.danmaku, clock: session.clock, top: creaseTop + 8)
+                        .padding(.bottom, showButtons ? bottomPad + 200 : 0)   // 别压在常驻按钮上
                         .accessibilityElement()
                         .accessibilityIdentifier("hg.console.danmaku")
                         .accessibilityValue("\(session.danmaku.count)")
@@ -87,19 +89,26 @@ struct HGConsolePane: View {
                 } else if seeking {
                     seekLayer(g.size)
                 } else {
-                    if !moreShown {
+                    if !showButtons {
                         HGCornerBrackets()
                             .padding(.horizontal, 20)
                             .padding(.top, creaseTop + 18)
-                            .padding(.bottom, bottomPad + (immersive ? 10 : 56))
+                            .padding(.bottom, bottomPad + 10)
                             .allowsHitTesting(false)
                     }
-                    if hint && !moreShown { hintView.padding(.top, creaseTop).transition(.opacity) }
+                    if hint {
+                        hintView.padding(.top, creaseTop + 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .transition(.opacity)
+                    }
                     VStack(spacing: 10) {
                         Spacer(minLength: 0)
-                        if moreShown { morePanel.transition(.opacity.combined(with: .move(edge: .bottom))) }
-                        if !immersive || moreShown { bottomBar }
+                        if showButtons {
+                            morePanel
+                            bottomBar
+                        }
                     }
+                    .transition(.opacity)
                     .padding(.top, creaseTop + 8)
                     .padding(.horizontal, 12)
                     .padding(.bottom, bottomPad)
@@ -107,7 +116,7 @@ struct HGConsolePane: View {
                 if let adjust { adjustHUD(adjust).padding(.top, creaseTop).allowsHitTesting(false).transition(.opacity) }
                 HGVolumeHost().frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false)
             }
-            .animation(.easeOut(duration: 0.2), value: moreShown)
+            .animation(.easeOut(duration: 0.2), value: showButtons)
             .animation(.easeOut(duration: 0.2), value: sub)
             .animation(.easeOut(duration: 0.15), value: seeking)
             .animation(.easeOut(duration: 0.2), value: immersive)
@@ -119,10 +128,11 @@ struct HGConsolePane: View {
             brightness = HGScreenBrightness.value
             showHintOnce()
         }
-        .onChange(of: moreShown) { _, on in if !on { sub = nil } }
+        .onChange(of: showButtons) { _, on in if !on { sub = nil } }
+        .onChange(of: session.userPaused, initial: true) { _, p in titleShown = p }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hg.console")
-        .accessibilityValue(locked ? "locked" : moreShown ? "more" : seeking ? "seeking" : immersive ? "immersive" : "idle")
+        .accessibilityValue(locked ? "locked" : seeking ? "seeking" : showButtons ? "buttons" : "immersive")
     }
 
     // MARK: 背景：黑底 + 环境光投影（画面颜色从折痕倒影下来）
@@ -145,7 +155,6 @@ struct HGConsolePane: View {
                 tapToggled = false
                 if locked { showLockHint(); return }
                 if sub != nil { sub = nil; return }
-                if moreShown { moreShown = false; return }
                 guard !seeking else { return }
                 session.togglePlay(); tapToggled = true
             },
@@ -218,10 +227,10 @@ struct HGConsolePane: View {
                 switch dir {
                 case .up: onNext()
                 case .down: onPrevious()
-                case .right: moreShown = false; onToggleImmersive()
+                case .right: sub = nil; onToggleImmersive()
                 case .left:
-                    // 「更多」开着：双指左滑先收起（有展开的选项先收选项）
-                    if sub != nil { sub = nil } else if moreShown { moreShown = false } else { onDetail() }
+                    // 有展开的选项：双指左滑先收选项
+                    if sub != nil { sub = nil } else { onDetail() }
                 }
             },
             onTwoFingerDoubleTap: {
@@ -244,7 +253,10 @@ struct HGConsolePane: View {
         seeking = false
     }
 
-    // MARK: 底部：进度条 + 时间 + 「更多」
+    /// 按钮在不在：非沉浸式常驻；沉浸式只在暂停时出来
+    private var showButtons: Bool { !immersive || session.userPaused }
+
+    // MARK: 底部：进度条 + 时间
 
     private var bottomBar: some View {
         HStack(spacing: 10) {
@@ -262,26 +274,11 @@ struct HGConsolePane: View {
             }
             .accessibilityIdentifier("hg.console.bar")
             Text(fmt(session.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
-            Button {
-                dismissHint()
-                moreShown.toggle()
-            } label: {
-                Image(systemName: moreShown ? "xmark" : "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(moreShown ? .black : .white)
-                    .frame(width: 44, height: 44)
-                    .background(moreShown ? Color.white : Color(white: 0.16), in: Circle())
-                    .overlay(Circle().stroke(.white.opacity(0.08), lineWidth: 1))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(moreShown ? "收起更多" : "更多")
-            .accessibilityIdentifier("hg.console.more")
         }
-        .frame(height: 44)
+        .frame(height: 32)
     }
 
-    // MARK: 「更多」：铺在触控板上，两行按钮 + 上方选项
+    // MARK: 常驻按钮：两行 + 上方选项
 
     private var morePanel: some View {
         VStack(spacing: 10) {
@@ -289,7 +286,7 @@ struct HGConsolePane: View {
             socialRow
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    tile("list.number", "选集", id: "hg.console.episodes") { moreShown = false; onEpisodes() }
+                    tile("list.number", "选集", id: "hg.console.episodes") { onEpisodes() }
                     tile("sparkles.tv", quality == .auto ? "清晰度" : quality.title, on: sub == .quality, id: "hg.console.quality") { toggleSub(.quality) }
                     tile("gauge.with.dots.needle.33percent", session.rate == 1 ? "倍速" : String(format: "%g×", session.rate),
                          on: sub == .rate, id: "hg.console.rate") { toggleSub(.rate) }
@@ -298,13 +295,13 @@ struct HGConsolePane: View {
                     tile(fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
                          fillWidth ? "完整画面" : "铺满", id: "hg.console.fill") { onToggleFill() }
                     tile("arrow.up.left.and.arrow.down.right.rectangle", "沉浸式", on: immersive, id: "hg.console.immersive") {
-                        moreShown = false; onToggleImmersive()
+                        onToggleImmersive()
                     }
                     tile(deskLight ? "light.max" : "light.min", "环境光", on: deskLight, id: "hg.console.ambient") {
                         withAnimation(.easeOut(duration: 0.3)) { deskLight.toggle() }
                         flash(deskLight ? "环境光投影：开" : "环境光投影：关")
                     }
-                    tile("tv", castActive ? "停止投屏" : "投到电视", on: castActive, id: "hg.console.tv") { moreShown = false; onCast() }
+                    tile("tv", castActive ? "停止投屏" : "投到电视", on: castActive, id: "hg.console.tv") { onCast() }
                     VStack(spacing: 4) {
                         HGAirPlayButton().frame(width: 30, height: 26)
                         Text("隔空播放").font(.system(size: 11, weight: .medium)).lineLimit(1)
@@ -315,14 +312,14 @@ struct HGConsolePane: View {
                     .accessibilityLabel("投屏")
                     .accessibilityIdentifier("hg.console.airplay")
                     if session.pip.supported {
-                        tile("pip.enter", "画中画", id: "hg.console.pip") { moreShown = false; session.pip.start() }
+                        tile("pip.enter", "画中画", id: "hg.console.pip") { session.pip.start() }
                     }
                     tile("camera", "截图", id: "hg.console.shot") { takeShot() }
                     tile("lock.open", "锁定", id: "hg.console.lock") {
-                        moreShown = false; locked = true
+                        locked = true
                         flash("已锁定，轻点触控板显示解锁")
                     }
-                    tile("xmark", "退出", id: "hg.player.close") { moreShown = false; onBack() }
+                    tile("xmark", "退出", id: "hg.player.close") { onBack() }
                 }
             }
             .scrollClipDisabled()

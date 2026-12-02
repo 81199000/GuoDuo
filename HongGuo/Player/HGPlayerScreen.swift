@@ -87,6 +87,8 @@ struct HGPlayerScreen: View {
     @State private var showComments = false
     @State private var showEpisodes = false
     @State private var showMore = false
+    @State private var moreSub: MoreSub?
+    @State private var moreDetent: PresentationDetent = .height(360)
     /// 投到电视：绑过多台时弹选择；一台没绑过走系统投屏列表
     @State private var castPick = false
     /// 清晰度设置（全局记住，HGQuality.current 同一个键）
@@ -193,7 +195,7 @@ struct HGPlayerScreen: View {
                         .accessibilityIdentifier("hg.comments.console")
                 } else if layout.resident && !layout.sideBySide {
                     // 竖屏半折叠（桌面）：下半屏 = 笔记本触控板
-                    HGConsolePane(session: session, deskLight: $deskLight, moreShown: $consoleControls,
+                    HGConsolePane(session: session, deskLight: $deskLight, titleShown: $consoleControls,
                                   danmakuOn: $danmakuOn, danmakuInConsole: $danmakuInConsole,
                                   creaseTop: layout.creaseInset, videoHeight: layout.videoSize.height,
                                   bottomInset: DYDuoMetrics.windowBottomInset,
@@ -203,7 +205,7 @@ struct HGPlayerScreen: View {
                                   onComments: {
                                       let locked = session.episode.number > HGCommentPolicy.publicEpisodes
                                       if locked { flash("第 \(HGCommentPolicy.publicEpisodes) 集以后的评论，目前不支持观看") }
-                                      else { consoleControls = false; showComments = true }
+                                      else { showComments = true }
                                   },
                                   onLikeBurst: { likeBurst() },
                                   onToggleImmersive: { toggleConsoleImmersive() },
@@ -296,7 +298,13 @@ struct HGPlayerScreen: View {
         .sheet(isPresented: $showMore) {
             // 更多面板做液态玻璃——底透出视频，按钮 / 选项是玻璃小块
             moreSheet
-                .presentationDetents([.height(moreSheetHeight), .large])
+                // 展开清晰度 / 倍速 / 弹幕选项时面板自动长高，收起回到两行按钮的高度
+                .presentationDetents([.height(moreSheetHeight), .height(moreSheetHeight + 220), .large], selection: $moreDetent)
+                .onChange(of: moreSub) { _, sub in
+                    let want: PresentationDetent = sub == nil ? .height(moreSheetHeight) : .height(moreSheetHeight + 220)
+                    if moreDetent != .large { withAnimation(.snappy) { moreDetent = want } }
+                }
+                .onDisappear { moreSub = nil; moreDetent = .height(moreSheetHeight) }
                 .presentationDragIndicator(.visible)
                 .hgGlassPanelBackground()
         }
@@ -410,9 +418,8 @@ struct HGPlayerScreen: View {
             flash("已退出沉浸式")
         } else {
             immersive.override = true
-            consoleControls = false
             withAnimation(.easeOut(duration: 0.2)) { clean = true }
-            flash("沉浸式：双指右滑退出")
+            flash("沉浸式：播放时藏按钮，暂停显示；双指右滑退出")
         }
     }
 
@@ -987,81 +994,97 @@ struct HGPlayerScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(session.title).font(.headline).lineLimit(1).foregroundStyle(HGTheme.textPrimary)
+                // 跟桌面触控板同一套：第一行 点赞 / 评论 / 收藏；第二行功能键；清晰度 / 倍速 / 弹幕是按钮，点开在下面展开选项
+                HStack(spacing: 8) { socialItems }.frame(height: 50)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: cols), alignment: .leading, spacing: 14) {
-                    if consoleShown { socialItems }
                     moreItem("list.number", feed == nil ? "选集" : "看全集", id: "hg.more.episodes") {
                         showMore = false
                         if let feed { feed.openSeries(session.position) } else { showEpisodes = true }
                     }
-                    moreItem(danmakuOn ? "captions.bubble.fill" : "captions.bubble", danmakuOn ? "关弹幕" : "开弹幕", on: danmakuOn, id: "hg.more.danmaku") { danmakuOn.toggle() }
+                    moreItem("sparkles.tv", quality == .auto ? "清晰度" : quality.title, on: moreSub == .quality, id: "hg.more.quality") { toggleMoreSub(.quality) }
+                    moreItem("gauge.with.dots.needle.33percent", session.rate == 1 ? "倍速" : String(format: "%g×", session.rate),
+                             on: moreSub == .rate, id: "hg.more.rate") { toggleMoreSub(.rate) }
+                    moreItem(danmakuOn ? "captions.bubble.fill" : "captions.bubble", danmakuOn ? "弹幕" : "弹幕关",
+                             on: moreSub == .danmaku, id: "hg.more.danmaku") { toggleMoreSub(.danmaku) }
+                    moreItem(fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
+                             fillWidth ? "完整画面" : "铺满全屏", id: "hg.more.fill") {
+                        showMore = false
+                        fillWidth.toggle(); userScale = 1
+                        flash(fillWidth ? "铺满：开" : "完整画面")
+                    }
+                    moreItem("arrow.up.left.and.arrow.down.right.rectangle", "沉浸式", on: immersiveOn, id: "hg.more.clean") {
+                        toggleImmersive()
+                    }
                     moreItem("rectangle", minimal ? "退出极简" : "极简模式", on: minimal, id: "hg.more.minimal") {
                         showMore = false
                         withAnimation(.easeOut(duration: 0.2)) { minimal.toggle() }
                         flash(minimal ? "极简模式：按住返回键看标题，暂停时显示详情" : "已退出极简")
                     }
-                    moreItem(fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
-                             fillWidth ? "完整画面" : "铺满全屏", on: fillWidth, id: "hg.more.fill") {
-                        showMore = false
-                        fillWidth.toggle(); userScale = 1
-                        flash(fillWidth ? "铺满：开" : "完整画面")
-                    }
                     moreItem("tv", cast.active ? "停止投屏" : "投到电视", on: cast.active, id: "hg.more.tv") {
                         showMore = false
                         if cast.active { stopCast() } else { castToTV() }
-                    }
-                    moreItem("arrow.up.left.and.arrow.down.right.rectangle", "沉浸式", on: immersiveOn, id: "hg.more.clean") {
-                        toggleImmersive()
                     }
                     if session.pip.supported {
                         moreItem("pip.enter", "画中画", id: "hg.more.pip") { showMore = false; session.pip.start() }
                     }
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    sheetGroup("播放")
-                    optionRow("倍速") {
-                        ForEach(Self.rates, id: \.self) { r in
-                            sheetPill(String(format: "%g×", r), on: r == session.rate, id: "hg.more.rate.\(r)") { session.setRate(r) }
-                        }
-                    }
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        sheetGroup("清晰度")
-                        Spacer()
-                        Text(qualityNote).font(.caption).foregroundStyle(HGTheme.textSecondary)
-                            .accessibilityIdentifier("hg.more.quality.now")
-                            .accessibilityValue(session.availableTiers.map(String.init).joined(separator: ","))
-                    }
-                    HStack(spacing: 6) {
-                        ForEach(HGQuality.allCases) { q in
-                            sheetPill(q.title, on: quality == q, id: "hg.more.quality.\(q.title)") {
-                                session.setQuality(q)   // 先换（它要比较新旧设置），界面的 @AppStorage 跟着同一个键刷新
-                                if q != .auto, let w = HGQuality.pick(tiers: session.availableTiers, pref: q), w != q.rawValue {
-                                    flash("本集没有 \(q.title)，用 \(w)P")
+                if let moreSub {
+                    VStack(alignment: .leading, spacing: 10) {
+                        switch moreSub {
+                        case .quality:
+                            HStack {
+                                sheetGroup("清晰度")
+                                Spacer()
+                                Text(qualityNote).font(.caption).foregroundStyle(HGTheme.textSecondary)
+                                    .accessibilityIdentifier("hg.more.quality.now")
+                                    .accessibilityValue(session.availableTiers.map(String.init).joined(separator: ","))
+                            }
+                            HStack(spacing: 6) {
+                                ForEach(HGQuality.allCases) { q in
+                                    sheetPill(q.title, on: quality == q, id: "hg.more.quality.\(q.title)") {
+                                        session.setQuality(q)   // 先换（它要比较新旧设置），界面的 @AppStorage 跟着同一个键刷新
+                                        if q != .auto, let w = HGQuality.pick(tiers: session.availableTiers, pref: q), w != q.rawValue {
+                                            flash("本集没有 \(q.title)，用 \(w)P")
+                                        }
+                                    }
                                 }
                             }
+                        case .rate:
+                            sheetGroup("倍速")
+                            HStack(spacing: 6) {
+                                ForEach(Self.rates, id: \.self) { r in
+                                    sheetPill(String(format: "%g×", r), on: r == session.rate, id: "hg.more.rate.\(r)") { session.setRate(r) }
+                                }
+                            }
+                        case .danmaku:
+                            Toggle(isOn: $danmakuOn) { sheetGroup("弹幕") }
+                                .tint(.green)
+                                .accessibilityIdentifier("hg.more.danmaku.toggle")
+                            Group {
+                                optionRow("密度") {
+                                    ForEach(DYDanmakuPolicy.Density.allCases) { d in
+                                        sheetPill(d.title, on: danmakuDensity == d.rawValue, id: "hg.danmaku.density.\(d.rawValue)") { danmakuDensity = d.rawValue }
+                                    }
+                                }
+                                optionRow("透明度") {
+                                    ForEach(DYDanmakuStyle.opacities, id: \.value) { o in
+                                        sheetPill(o.title, on: abs(danmakuOpacity - o.value) < 0.01, id: "hg.danmaku.opacity.\(Int(o.value * 100))") { danmakuOpacity = o.value }
+                                    }
+                                }
+                                optionRow("字号") {
+                                    ForEach(DYDanmakuStyle.fontSizes, id: \.size) { f in
+                                        sheetPill(f.title, on: abs(danmakuFont - f.size) < 0.1, id: "hg.danmaku.font.\(Int(f.size))") { danmakuFont = f.size }
+                                    }
+                                }
+                            }
+                            .disabled(!danmakuOn).opacity(danmakuOn ? 1 : 0.45)
                         }
                     }
+                    .padding(12)
+                    .hgGlassTile(on: false, radius: HGTheme.radius, solidWhenOn: false)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("hg.more.sub")
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    sheetGroup("弹幕")
-                    optionRow("密度") {
-                        ForEach(DYDanmakuPolicy.Density.allCases) { d in
-                            sheetPill(d.title, on: danmakuDensity == d.rawValue, id: "hg.danmaku.density.\(d.rawValue)") { danmakuDensity = d.rawValue }
-                        }
-                    }
-                    optionRow("透明度") {
-                        ForEach(DYDanmakuStyle.opacities, id: \.value) { o in
-                            sheetPill(o.title, on: abs(danmakuOpacity - o.value) < 0.01, id: "hg.danmaku.opacity.\(Int(o.value * 100))") { danmakuOpacity = o.value }
-                        }
-                    }
-                    optionRow("字号") {
-                        ForEach(DYDanmakuStyle.fontSizes, id: \.size) { f in
-                            sheetPill(f.title, on: abs(danmakuFont - f.size) < 0.1, id: "hg.danmaku.font.\(Int(f.size))") { danmakuFont = f.size }
-                        }
-                    }
-                }
-                .disabled(!danmakuOn).opacity(danmakuOn ? 1 : 0.45)
             }
             .frame(width: w, alignment: .leading)
             .padding(.top, 28)      // 让开系统拖动条
@@ -1100,32 +1123,49 @@ struct HGPlayerScreen: View {
         .accessibilityValue(on ? "on" : "off")
     }
 
-    /// 「更多」默认高度：内容自然高度（标题 + 两排功能 + 倍速 + 弹幕三行 ≈ 470，桌面姿态多一排社交 ≈ 560），不超过屏高 72%
+    /// 「更多」默认高度：标题 + 社交行 + 两排功能 ≈ 360；展开选项时可上拉到全屏
     private var moreSheetHeight: CGFloat {
         let h = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.bounds.height ?? 700
-        return min(consoleShown ? 540 : 460, h * 0.8)
+        return min(360, h * 0.8)
     }
 
-    /// 桌面姿态没有右侧栏：点赞 / 评论 / 收藏 / 画面收进「更多」
+    /// 「更多」第一行：点赞 / 评论 / 收藏（横排宽按钮，三个等分）
     @ViewBuilder private var socialItems: some View {
         let fav = library.isFavorite(session.series.id)
         let liked = library.isLiked(session.episode.vid)
         let stat = session.episodeStat
         if session.series.source == .hongguo {
-            moreItem(liked ? "heart.fill" : "heart", stat?.likes.map { DDMedia.count($0 + (liked ? 1 : 0)) } ?? "点赞",
-                     on: liked, id: "hg.more.like") { toggleLike() }
+            wideItem(liked ? "heart.fill" : "heart", stat?.likes.map { DDMedia.count($0 + (liked ? 1 : 0)) } ?? "点赞",
+                     tint: liked ? HGTheme.accent : nil, id: "hg.more.like") { toggleLike() }
             let locked = session.episode.number > HGCommentPolicy.publicEpisodes
-            moreItem("ellipsis.bubble", locked ? "评论" : (stat?.comments.map { DDMedia.count($0) + "评论" } ?? "评论"),
+            wideItem("ellipsis.bubble", locked ? "评论" : (stat?.comments.map { DDMedia.count($0) } ?? "评论"),
                      id: "hg.more.comments") {
                 if locked { flash("第 \(HGCommentPolicy.publicEpisodes) 集以后的评论，目前不支持观看") }
                 else { showMore = false; showComments = true }
             }
         }
-        moreItem(fav ? "star.fill" : "star", fav ? "已收藏" : "收藏", on: fav, id: "hg.more.favorite") { library.toggleFavorite(session.series) }
-        moreItem("aspectratio", fillWidth ? "完整画面" : "铺满", id: "hg.more.fill") {
-            fillWidth.toggle(); userScale = 1; flash(fillWidth ? "铺满：开" : "完整画面")
+        wideItem(fav ? "star.fill" : "star", fav ? "已收藏" : "收藏", tint: fav ? .yellow : nil, id: "hg.more.favorite") {
+            library.toggleFavorite(session.series)
         }
     }
+
+    private func wideItem(_ icon: String, _ title: String, tint: Color? = nil, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium)).foregroundStyle(tint ?? HGTheme.textPrimary)
+                Text(title).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(HGTheme.textPrimary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .hgGlassTile(on: false, radius: HGTheme.radius, solidWhenOn: false)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
+    private enum MoreSub { case quality, rate, danmaku }
+    private func toggleMoreSub(_ s: MoreSub) { withAnimation(.easeOut(duration: 0.2)) { moreSub = moreSub == s ? nil : s } }
 
     private func moreItem(_ icon: String, _ title: String, on: Bool = false, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
