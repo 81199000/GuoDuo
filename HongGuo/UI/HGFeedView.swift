@@ -451,8 +451,13 @@ struct HGFeedView: View {
         // 列表从空到有（切到还没备好的那种画幅、等它下完）：落到第一部
         .onChange(of: model.items.first?.id) { _, first in if current == nil { current = first } }
         // 开播 3 秒算看过：下次启动不再推荐同一集
-        .onChange(of: (session?.position ?? 0) >= 3) { _, watched in
-            if watched, let id = sessionID, let it = model.items.first(where: { $0.id == id }) { model.markWatched(it) }
+        // （读进度放在小视图里：推荐页 body 不跟着每 0.25 秒重算）
+        .background {
+            if let session {
+                HGWatchedProbe(session: session) {
+                    if let id = sessionID, let it = model.items.first(where: { $0.id == id }) { model.markWatched(it) }
+                }
+            }
         }
         // 只有推荐真的在前台才放：切到别的 tab 暂停，切回来接着放
         .onChange(of: front, initial: true) { _, f in
@@ -596,4 +601,15 @@ enum HGT {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// 开播满 3 秒回调一次；只有它读播放进度
+struct HGWatchedProbe: View {
+    let session: HGPlaybackSession
+    let onWatched: () -> Void
+    var body: some View {
+        Color.clear
+            .onChange(of: session.position >= 3) { _, w in if w { onWatched() } }
+            .allowsHitTesting(false)
+    }
 }

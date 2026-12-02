@@ -531,10 +531,7 @@ struct HGPlayerScreen: View {
             }
             if i == session.index {
                 if danmakuOn && !clean && (!consoleShown || !danmakuInConsole) {
-                    DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: safeTop, fullPane: consoleShown)
-                        .accessibilityElement()
-                        .accessibilityIdentifier("hg.player.danmaku")
-                        .accessibilityValue("\(session.danmaku.count)")
+                    HGDanmakuHost(session: session, topInset: safeTop, fullPane: consoleShown)
                 }
                 PlayerGestureView(
                     onSingleTap: { session.togglePlay() },
@@ -561,10 +558,7 @@ struct HGPlayerScreen: View {
                     },
                     onPinchCancelled: { pinchScale = 1 },
                     onTwoFingerSwipeLeft: { openAllEpisodes() })
-                    .accessibilityElement()
-                    .accessibilityIdentifier("hg.player.surface")
-                    .accessibilityValue(session.isPlaying && session.position > 0.5 && page == i ? "playing-\(ep.number)" : "idle")
-                    .accessibilityHint("pos=\(Int(session.position))")
+                    .modifier(HGSurfaceA11y(session: session, current: page == i, number: ep.number))
                 if heartBurst { Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(HGTheme.accent).transition(.scale.combined(with: .opacity)).allowsHitTesting(false) }
                 if pausedByUser {
                     Image(systemName: "play.fill").font(.system(size: 54)).foregroundStyle(.white.opacity(0.75)).allowsHitTesting(false)
@@ -755,8 +749,6 @@ struct HGPlayerScreen: View {
     private var ringBackButton: some View {
         // 外径跟下面胶囊同宽
         let d: CGFloat = railCapsuleWidth, lw: CGFloat = 3
-        let pos = seeking ? seekPreview : session.position
-        let frac = session.duration > 0 ? min(1, max(0, pos / session.duration)) : 0
         return ZStack {
             Image(systemName: "chevron.backward")
                 .font(.system(size: 18, weight: .medium))
@@ -764,12 +756,7 @@ struct HGPlayerScreen: View {
                 .frame(width: d - lw * 2, height: d - lw * 2)
                 .ddMediaGlassCircle()
             Circle().stroke(.white.opacity(0.22), lineWidth: lw).padding(lw / 2)
-            Circle()
-                .trim(from: 0, to: max(frac, 0.004))
-                .stroke(.white, style: StrokeStyle(lineWidth: seeking ? lw + 1.5 : lw, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(lw / 2)
-                .animation(.linear(duration: 0.25), value: frac)
+            HGProgressRing(session: session, seeking: seeking, seekPreview: seekPreview, lineWidth: lw)
         }
         .frame(width: d, height: d)
         .contentShape(Circle())
@@ -780,7 +767,6 @@ struct HGPlayerScreen: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("返回")
         .accessibilityIdentifier("hg.player.close")
-        .accessibilityValue("\(Int(frac * 100))%")
         .accessibilityAction { goBack() }
     }
 
@@ -1087,28 +1073,9 @@ struct HGPlayerScreen: View {
     }
 
 
+    /// 进度条单独成视图：播放进度每 0.25 秒一变，只刷这根条，不连带整套菜单栏（玻璃栏重算 = 卡）
     private var progressBar: some View {
-        GeometryReader { g in
-            let pos = seeking ? seekPreview : session.position
-            let frac = session.duration > 0 ? min(1, max(0, pos / session.duration)) : 0
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.25)).frame(height: seeking ? 6 : 3)
-                Capsule().fill(.white).frame(width: g.size.width * frac, height: seeking ? 6 : 3)
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in
-                    if !seeking { seeking = true }
-                    seekPreview = max(0, min(session.duration, v.location.x / max(g.size.width, 1) * session.duration))
-                    session.requestPreview(seekPreview)
-                }
-                .onEnded { _ in session.seek(to: seekPreview); seeking = false; session.endPreview() })
-        }
-        .frame(height: 24)
-        .padding(.horizontal, 16)
-        .accessibilityIdentifier("hg.player.progress")
-        .accessibilityValue("\(Int(session.position))")
+        HGProgressBar(session: session, seeking: $seeking, seekPreview: $seekPreview)
     }
 
     private var seekOverlay: some View {
@@ -1525,5 +1492,82 @@ struct HGTwoFingerHint: View {
         .onAppear {
             withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: false)) { go = true }
         }
+    }
+}
+
+
+// MARK: - 跟着播放进度刷的小视图（菜单栏本体不读进度，不跟着每 0.25 秒重算）
+
+struct HGProgressBar: View {
+    let session: HGPlaybackSession
+    @Binding var seeking: Bool
+    @Binding var seekPreview: Double
+    var body: some View {
+        GeometryReader { g in
+            let pos = seeking ? seekPreview : session.position
+            let frac = session.duration > 0 ? min(1, max(0, pos / session.duration)) : 0
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.25)).frame(height: seeking ? 6 : 3)
+                Capsule().fill(.white).frame(width: g.size.width * frac, height: seeking ? 6 : 3)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    if !seeking { seeking = true }
+                    seekPreview = max(0, min(session.duration, v.location.x / max(g.size.width, 1) * session.duration))
+                    session.requestPreview(seekPreview)
+                }
+                .onEnded { _ in session.seek(to: seekPreview); seeking = false; session.endPreview() })
+        }
+        .frame(height: 24)
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier("hg.player.progress")
+        .accessibilityValue("\(Int(session.position))")
+    }
+}
+
+struct HGProgressRing: View {
+    let session: HGPlaybackSession
+    let seeking: Bool
+    let seekPreview: Double
+    let lineWidth: CGFloat
+    var body: some View {
+        let pos = seeking ? seekPreview : session.position
+        let frac = session.duration > 0 ? min(1, max(0, pos / session.duration)) : 0
+        Circle()
+            .trim(from: 0, to: max(frac, 0.004))
+            .stroke(.white, style: StrokeStyle(lineWidth: seeking ? lineWidth + 1.5 : lineWidth, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+            .padding(lineWidth / 2)
+            .animation(.linear(duration: 0.25), value: frac)
+            .accessibilityValue("\(Int(frac * 100))%")
+    }
+}
+
+/// 弹幕时钟每 0.25 秒同步一次：只让弹幕层自己读，播放页整页不跟着刷
+struct HGDanmakuHost: View {
+    let session: HGPlaybackSession
+    let topInset: CGFloat
+    let fullPane: Bool
+    var body: some View {
+        DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: topInset, fullPane: fullPane)
+            .accessibilityElement()
+            .accessibilityIdentifier("hg.player.danmaku")
+            .accessibilityValue("\(session.danmaku.count)")
+    }
+}
+
+/// 手势层的无障碍值（UI 测试读「playing-N」「pos=」）：单独 modifier，进度变了只刷它
+struct HGSurfaceA11y: ViewModifier {
+    let session: HGPlaybackSession
+    let current: Bool
+    let number: Int
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement()
+            .accessibilityIdentifier("hg.player.surface")
+            .accessibilityValue(session.isPlaying && session.position > 0.5 && current ? "playing-\(number)" : "idle")
+            .accessibilityHint("pos=\(Int(session.position))")
     }
 }

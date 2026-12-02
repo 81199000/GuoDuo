@@ -45,7 +45,7 @@ struct HGDetailView: View {
         .task { await loadExtras() }
 
         .hgPresentsPlayer($playing)
-        .background { if let onSwipeBack { HGTwoFingerLeftCatcher(action: onSwipeBack) } }
+        .modifier(HGTwoFingerBack(action: onSwipeBack))
     }
 
     private var regular: some View {
@@ -299,66 +299,71 @@ struct HGReviewsScreen: View {
 /// 剧评页路由（跟剧集详情一样走根导航栈的 value 导航）
 struct HGReviewsRoute: Hashable { let seriesID: String; let title: String }
 
-/// 整页的双指左滑：挂在窗口上（不盖住页面、不抢滚动），离开页面就摘掉
-struct HGTwoFingerLeftCatcher: UIViewRepresentable {
+/// 整页的双指左滑：iOS 18 的 UIGestureRecognizerRepresentable 直接挂进 SwiftUI 手势系统
+/// （挂在 UIWindow 上收不到触摸——SwiftUI 18+ 的触摸走自己的手势树，实测 touchesBegan 一次都没来）
+struct HGTwoFingerLeftGesture: UIGestureRecognizerRepresentable {
     let action: () -> Void
-    func makeCoordinator() -> C { C(action) }
-    func makeUIView(context: Context) -> UIView {
-        let v = Host(); v.isUserInteractionEnabled = false; v.coordinator = context.coordinator; return v
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> HGTwoFingerLeftRecognizer {
+        let r = HGTwoFingerLeftRecognizer()
+        r.delegate = context.coordinator
+        return r
     }
-    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.action = action }
-    static func dismantleUIView(_ uiView: UIView, coordinator: C) { coordinator.detach() }
-
-    final class Host: UIView {
-        weak var coordinator: C?
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            if let window { coordinator?.attach(to: window) } else { coordinator?.detach() }
+    func updateUIGestureRecognizer(_ r: HGTwoFingerLeftRecognizer, context: Context) {
+        r.fire = {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            HGTrace.log("ui 详情双指左滑 → 回视频")
+            action()
         }
     }
-
-    final class C: NSObject, UIGestureRecognizerDelegate {
-        var action: () -> Void
-        private var pan: UIPanGestureRecognizer?
-        private var fired = false
-        private var startSpan: CGFloat = 0
-        init(_ a: @escaping () -> Void) { action = a }
-
-        func attach(to w: UIWindow) {
-            guard pan == nil else { return }
-            let g = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
-            g.minimumNumberOfTouches = 2; g.maximumNumberOfTouches = 2
-            g.cancelsTouchesInView = false; g.delaysTouchesBegan = false; g.delaysTouchesEnded = false
-            g.delegate = self
-            w.addGestureRecognizer(g); pan = g
-        }
-        func detach() { if let pan { pan.view?.removeGestureRecognizer(pan) }; pan = nil }
-
-        private func span(_ g: UIGestureRecognizer) -> CGFloat {
-            guard g.numberOfTouches >= 2, let v = g.view else { return 0 }
-            let a = g.location(ofTouch: 0, in: v), b = g.location(ofTouch: 1, in: v)
-            return hypot(a.x - b.x, a.y - b.y)
-        }
-
-        @objc func handle(_ g: UIPanGestureRecognizer) {
-            guard let v = g.view else { return }
-            switch g.state {
-            case .began: fired = false; startSpan = span(g)
-            case .changed, .ended:
-                guard !fired else { return }
-                let t = g.translation(in: v), vel = g.velocity(in: v)
-                let far = -t.x >= min(max(50, v.bounds.width * 0.14), 80)
-                let flick = -t.x > 28 && -vel.x > 600
-                let now = span(g)
-                let scale = startSpan > 0 && now > 0 ? now / startSpan : 1
-                if (far || flick), abs(t.x) > abs(t.y) * 1.3, (0.75...1.3).contains(scale) {
-                    fired = true
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    action()
-                }
-            default: break
-            }
-        }
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
+/// 只观察不拦截：两根手指同时在屏上、各自往左 ≥ 24pt、平均往左 ≥ 56pt、横向为主 → 触发一次
+final class HGTwoFingerLeftRecognizer: UIGestureRecognizer {
+    var fire: () -> Void = {}
+    private var starts: [ObjectIdentifier: CGPoint] = [:]
+    private var fired = false
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        for t in touches { starts[ObjectIdentifier(t)] = t.location(in: view) }
+        if starts.count > 2 { state = .failed }
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard !fired, let all = event.allTouches?.filter({ $0.phase != .ended && $0.phase != .cancelled }), all.count == 2 else { return }
+        var dx: [CGFloat] = [], dy: [CGFloat] = []
+        for t in all {
+            guard let s = starts[ObjectIdentifier(t)] else { return }
+            let p = t.location(in: view); dx.append(p.x - s.x); dy.append(p.y - s.y)
+        }
+        let mx = (dx[0] + dx[1]) / 2, my = (dy[0] + dy[1]) / 2
+        if dx.allSatisfy({ $0 <= -24 }), mx <= -56, abs(mx) > abs(my) * 1.2 {
+            fired = true
+            fire()
+            state = .failed   // 只观察：不吞触摸，不打断别的手势
+        }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches, event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches, event) }
+    private func finish(_ touches: Set<UITouch>, _ event: UIEvent) {
+        for t in touches { starts[ObjectIdentifier(t)] = nil }
+        let live = event.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? []
+        if live.isEmpty { state = .failed }
+    }
+    override func reset() { starts.removeAll(); fired = false }
+}
+
+/// 有回调才挂双指左滑（详情页从视频进来时）
+struct HGTwoFingerBack: ViewModifier {
+    let action: (() -> Void)?
+    func body(content: Content) -> some View {
+        if let action { content.gesture(HGTwoFingerLeftGesture(action: action)) } else { content }
     }
 }
