@@ -1,0 +1,25 @@
+diff --git a/core/src/upstream/content.rs b/core/src/upstream/content.rs
+index e36b1ab..835c816 100644
+--- a/core/src/upstream/content.rs
++++ b/core/src/upstream/content.rs
+@@ -1747,7 +1747,19 @@ impl Content {
+                 }
+             }
+         }
+-        let dev = register_mini_reel_device(&self.http).await?;
++        // 2026-12-02 起红果对「刚注册的匿名播放设备」取片源一律回 200 空包（三条路线都一样），
++        // 而拉剧集列表用的那台内容设备（已激活、带 egdi）照常拿得到 1080p。先用内容设备，
++        // 被拒（force_refresh）再退回旧的单独注册。
++        let dev = match (force_refresh, self.devices.get().await) {
++            (false, Ok(c)) if !c.id.is_empty() && !c.iid.is_empty() => MiniReelDevice {
++                device_id: c.id,
++                install_id: c.iid,
++                cdid: c.cdid,
++                openudid: c.openudid,
++                egdi: c.egdi,
++            },
++            _ => register_mini_reel_device(&self.http).await?,
++        };
+         *g = Some((dev.clone(), Instant::now() + Duration::from_secs(7200)));
+         Ok(dev)
+     }
