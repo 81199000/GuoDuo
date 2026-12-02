@@ -313,6 +313,24 @@ struct HGRootView: View {
                 }
             }
             if let m = ProcessInfo.processInfo.environment["HG_DEMO_MINIMAL"] { UserDefaults.standard.set(m == "1", forKey: "hg.minimal") }
+            // 真机验收：写回官方账号（收藏 / 点赞 / 进度）各走一遍，加上再撤掉，结果写进 hg-trace.log
+            if let sid = ProcessInfo.processInfo.environment["HG_DEMO_SYNC"] {
+                Task {
+                    guard (try? await HGAPI.accountStatus())?.signedIn == true else { HGTrace.log("synctest 未登录"); return }
+                    guard let d = try? await HGAPI.detail(sid), let ep = d.episodes.first else { HGTrace.log("synctest 详情失败"); return }
+                    let before = ((try? await HGAPI.cloudFavorites()) ?? []).contains { $0.series_id == sid }
+                    HGTrace.log("synctest 收藏前=\(before)")
+                    await HGAPI.syncFavorite(sid, add: !before)
+                    let mid = ((try? await HGAPI.cloudFavorites()) ?? []).contains { $0.series_id == sid }
+                    HGTrace.log("synctest 收藏切换后=\(mid)")
+                    await HGAPI.syncFavorite(sid, add: before)
+                    await HGAPI.syncLike(sid, vid: ep.vid, like: true)
+                    await HGAPI.syncLike(sid, vid: ep.vid, like: false)
+                    await HGAPI.syncProgress(sid, vid: ep.vid, index: 0, positionMs: 12_000)
+                    let h = ((try? await HGAPI.cloudHistoryAll()) ?? []).first { $0.series_id == sid }
+                    HGTrace.log("synctest 历史=\(h.map { "第\($0.vid_index)集 \(Int($0.currentTime))s" } ?? "无")")
+                }
+            }
         }
         // 真机验收用：devicectl 带 HG_DEMO_SERIES 启动直接进播放页（XCUITest 在真机上起不来时的替代）
         .task {

@@ -423,6 +423,22 @@ globalThis.HG = {
     if (!cookie) return { signedIn: false, results: [] };
     return { signedIn: true, results: await accountFeed.favorites({ cookie }) };
   }); },
+  // 收藏 / 观看进度写回官方账号（没登录直接回 signedIn:false，不报错）
+  accountSetFavorite(callId, sid, add) { wrap(callId, async () => {
+    const cookie = await accountCookie();
+    if (!cookie) return { signedIn: false };
+    return { signedIn: true, ...(await accountFeed.setFavorite({ cookie, sid, add: !!add })) };
+  }); },
+  accountSetLike(callId, sid, vid, like) { wrap(callId, async () => {
+    const cookie = await accountCookie();
+    if (!cookie) return { signedIn: false };
+    return { signedIn: true, ...(await accountFeed.setLike({ cookie, sid, vid, like: !!like })) };
+  }); },
+  accountReportProgress(callId, sid, vid, index, positionMs) { wrap(callId, async () => {
+    const cookie = await accountCookie();
+    if (!cookie) return { signedIn: false };
+    return { signedIn: true, ...(await accountFeed.reportProgress({ cookie, sid, vid, index, positionMs })) };
+  }); },
   // 发评论 / 弹幕（登录账号身份；文字只发给红果）
   postComment(callId, sid, vid, text) { wrap(callId, async () => {
     const cookie = await accountCookie();

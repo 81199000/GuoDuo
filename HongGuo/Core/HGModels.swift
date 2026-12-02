@@ -354,6 +354,24 @@ enum HGAPI {
     static func cloudHistoryAll() async throws -> [HGCloudHistoryRow] {
         try core.decode(HGCloudHistory.self, try await core.call("accountHistoryAll", [])).results ?? []
     }
+    /// 收藏写回官方账号；失败只记日志
+    static func syncFavorite(_ sid: String, add: Bool) async {
+        struct R: Codable { let signedIn: Bool; let confirmed: Bool? }
+        do {
+            let r = try core.decode(R.self, try await core.call("accountSetFavorite", [sid, add]))
+            HGTrace.log("account fav \(add ? "+" : "-") \(sid) signedIn=\(r.signedIn) confirmed=\(r.confirmed ?? false)")
+        } catch { HGTrace.log("account fav \(sid) 失败：\(error.localizedDescription)") }
+    }
+    /// 点赞写回官方账号；失败只记日志
+    static func syncLike(_ sid: String, vid: String, like: Bool) async {
+        do { _ = try await core.call("accountSetLike", [sid, vid, like]); HGTrace.log("account like \(like ? "+" : "-") \(vid) ok") }
+        catch { HGTrace.log("account like \(vid) 失败：\(error.localizedDescription)") }
+    }
+    /// 观看进度写回官方账号；失败只记日志
+    static func syncProgress(_ sid: String, vid: String, index: Int, positionMs: Int) async {
+        do { _ = try await core.call("accountReportProgress", [sid, vid, index, positionMs]) }
+        catch { HGTrace.log("account progress \(sid) 失败：\(error.localizedDescription)") }
+    }
     static func cloudFavorites() async throws -> [HGCloudFavorite] {
         try core.decode(HGCloudFavorites.self, try await core.call("accountFavorites", [])).results ?? []
     }

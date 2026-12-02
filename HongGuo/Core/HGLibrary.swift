@@ -85,13 +85,28 @@ final class HGLibrary {
         save()
     }
 
+    /// 观看进度上报官方账号（红果 App「继续看 / 观看历史」）；同一集 30 秒内只报一次，换集立刻报
+    private var lastReport: (vid: String, at: Date)?
+    func reportCloud(_ series: HGSeries, vid: String, episode: Int, position: Double, force: Bool = false) {
+        guard space != "guest", !vid.isEmpty else { return }
+        if !force, let l = lastReport, l.vid == vid, Date().timeIntervalSince(l.at) < 30 { return }
+        lastReport = (vid, Date())
+        let sid = series.id, ms = Int(max(0, position) * 1000)
+        Task.detached { await HGAPI.syncProgress(sid, vid: vid, index: episode, positionMs: ms) }
+    }
+
     func removeHistory(_ id: String) { history.removeAll { $0.series.id == id }; save() }
 
     func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
 
     func toggleFavorite(_ series: HGSeries) {
-        if isFavorite(series.id) { favorites.removeAll { $0.id == series.id } } else { favorites.insert(series, at: 0) }
+        let add = !isFavorite(series.id)
+        if add { favorites.insert(series, at: 0) } else { favorites.removeAll { $0.id == series.id } }
         save()
+        // 登录了就同步到红果官方账号「追剧」书架（没登录 / 失败只记日志，本机照常）
+        guard space != "guest" else { return }
+        let id = series.id
+        Task.detached { await HGAPI.syncFavorite(id, add: add) }
     }
 
     func isLiked(_ vid: String) -> Bool { liked.contains(vid) }
@@ -104,6 +119,10 @@ final class HGLibrary {
             if let series { likedSeries.removeAll { $0.id == series.id }; likedSeries.insert(series, at: 0); saveLikedSeries() }
         }
         UserDefaults.standard.set(Array(liked.suffix(5000)), forKey: "hg.liked.\(space)")
+        // 登录了就同步到红果官方账号（点赞数、官方 App「我的 → 点赞」）
+        guard space != "guest" else { return }
+        let like = liked.contains(vid), sid = series?.id ?? ""
+        Task.detached { await HGAPI.syncLike(sid, vid: vid, like: like) }
     }
     /// 点过赞的剧（新→旧）
     private(set) var likedSeries: [HGSeries] = []

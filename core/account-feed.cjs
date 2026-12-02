@@ -231,8 +231,8 @@ const WRITE_UA = 'com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47
 async function signedPostRaw(cookie, apiPath, payload, signal, aid = '8662', extraHeaders = {}) {
   const axios = require('axios');
   const id = loginIdentity || await getPlaybackDevice(requestJson, { signal });
-  const { __tag, ...clean } = payload;
-  const body = Buffer.from(JSON.stringify(clean));
+  const { __tag, __raw, ...clean } = payload;
+  const body = Buffer.from(__raw != null ? String(__raw) : JSON.stringify(clean));
   const values = { ac: 'wifi', aid, app_name: 'novelread', channel: 'update_64', device_brand: 'Redmi', device_id: id.device_id,
     device_platform: 'android', device_type: '25053RT47C', dpi: '520', iid: id.iid, language: 'zh', manifest_version_code: '73532',
     os: 'android', os_api: '36', os_version: '16', resolution: '1280*2772', ssmix: 'a', update_version_code: '73532',
@@ -388,4 +388,79 @@ async function tvLoginConfirm({ cookie, token, csrf_token, csrf_ts, signal }) {
   return { ok: true };
 }
 
-module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR };
+// ---------------- 写回官方账号：收藏 / 观看进度 ----------------
+// 照绿果 1.1.7（Amor5207/lvguo-core core/src/upstream/account.rs）set_favorite / upload_progress_rows 的请求体逐字搬
+async function accountWrite(cookie, apiPath, payload, what, signal) {
+  const { status, json: j } = await signedPostRaw(cookie, apiPath, payload, signal);
+  const code = Number(j?.code ?? j?.Code ?? -1), msg = String(j?.message || '');
+  Native.log?.(`account write ${what} http=${status} code=${code}`);
+  if (code === 100004 || /session_expired/i.test(msg)) throw fail('登录已失效，请重新登录', 'SESSION_EXPIRED');
+  if (status !== 200 || !j) throw fail(`${what}失败（HTTP ${status}）`, 'HTTP');
+  if (code !== 0) throw fail(`${what}失败（${code}${msg && !/^success$/i.test(msg) ? ' ' + msg : ''}）`, 'APP_BUSINESS');
+  return j.data || {};
+}
+
+/** 收藏 / 取消收藏（红果 App「追剧」书架），写完回读确认 */
+async function setFavorite({ cookie, sid, add = true, signal } = {}) {
+  if (!cookie) throw fail('登录后才能同步收藏', 'NOT_SIGNED_IN');
+  const id = idOf(sid);
+  if (!id) throw fail('剧集编号无效', 'APP_INPUT');
+  const ts = Date.now();
+  await accountWrite(cookie, '/reading/bookapi/bookshelf/video/update/v1/', {
+    book_id_list: [id], is_cancelled: false, modify_time: [ts],
+    update_bookshelf_video_list: [{ book_id: id, book_type: 2, group_name: '', modify_time: ts, video_shelf_operate_type: add ? 0 : 1 }],
+  }, add ? '加入收藏' : '取消收藏', signal);
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise(r => setTimeout(r, 1000));
+    const list = await favorites({ cookie, signal }).catch(() => null);
+    if (list && list.some(f => f.series_id === id) === !!add) return { ok: true, confirmed: true };
+  }
+  return { ok: true, confirmed: false };
+}
+
+/** 观看进度 + 观看历史（红果 App「继续看」/「观看历史」） */
+async function reportProgress({ cookie, sid, vid, index = 0, positionMs = 0, signal } = {}) {
+  if (!cookie) return { ok: false, signedIn: false };
+  const id = idOf(sid), v = idOf(vid);
+  if (!id || !v) throw fail('参数无效', 'APP_INPUT');
+  const ts = Date.now(), ep = Math.max(0, Number(index) || 0) + 1, pos = Math.max(0, Math.round(Number(positionMs) || 0));
+  await accountWrite(cookie, '/reading/bookapi/read_progress/upload/v1/', { books: [{
+    book_id: id, book_type: 2, item_id: v, read_timestamp_ms: ts, current_play_time: pos,
+    player_cumulative_total_duration: 0, vid_index: ep, channel_id: 0, cur_channel_id: 0,
+    page_index: 0, page_progress_rate: 0.0, paragraph_offset: 0, progress_type: 0, tone_id: 0,
+    check_timestamp: false, is_listen_mode: false, is_local_book: false, listen_and_read: false,
+  }] }, '同步播放进度', signal);
+  // book_id / vid 在官方请求里是数字：超出 JS 安全整数，先占位再把引号去掉
+  const hist = { update_datas: [{
+    book_id: `@@${id}@@`, book_type: 2, is_delete: false, read_timestamp_ms: ts,
+    update_timestamp_ms: ts, recent_reads: 0, tone_id: 0, current_play_position: pos,
+    player_accumulate_total_time: pos, vid_index: ep, vid: `@@${v}@@`, episode_cnt: 0, duration: 0,
+    series_play_cnt: 0, retain_video_play_time: 0, digged_count: 0, user_digg: false, is_listen_mode: false,
+    is_multi_season: 0, season_index: 0, chapter_index: 0, is_interactive_game: false,
+    origin_novel_book_id: 0, meet_guide_comment_tag: false, user_playlet_comment_flag: false, use_soft_delete: false,
+  }] };
+  await accountWrite(cookie, '/reading/bookapi/read_history/update/v1/', { __raw: JSON.stringify(hist).replace(/"@@(\d+)@@"/g, '$1') },
+    '上报观看历史', signal);
+  return { ok: true };
+}
+
+/** 单集点赞 / 取消（红果 7.4.7.32 反编译实证：ej5/s0 VideoLikeUtil → KmpArticleApiService.doArticleAction）
+ *  object_type=Item(6)、action_type=Like(3)/CancelLike(4)、action_category=Default(1)、business_param.video_id=剧 id */
+async function setLike({ cookie, sid, vid, like = true, signal } = {}) {
+  if (!cookie) throw fail('登录后才能同步点赞', 'NOT_SIGNED_IN');
+  const id = idOf(sid), v = idOf(vid);
+  if (!v) throw fail('剧集编号无效', 'APP_INPUT');
+  const { status, json: j } = await signedPostRaw(cookie, '/novel/articleapi/do_action/v1/', {
+    action_category: 1, action_reason_remark: 'like_click', action_type: like ? 3 : 4, aid: 8662,
+    business_param: id ? { video_id: id } : {}, object_id: v, object_type: 6,
+  }, signal);
+  const code = Number(j?.code ?? -1), msg = String(j?.message || '');
+  Native.log?.(`account like ${like ? '+' : '-'} http=${status} code=${code} msg=${msg.slice(0, 40)}`);
+  if (code === 100004 || /session_expired/i.test(msg)) throw fail('登录已失效，请重新登录', 'SESSION_EXPIRED');
+  if (status !== 200 || !j) throw fail(`点赞没同步（HTTP ${status}）`, 'HTTP');
+  // 重复点赞 / 重复取消 也算已同步
+  if (code !== 0 && !/repeat|重复|already/i.test(msg)) throw fail(`点赞没同步（${code}${msg ? ' ' + msg : ''}）`, 'APP_BUSINESS');
+  return { ok: true };
+}
+
+module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR, setFavorite, reportProgress, setLike };

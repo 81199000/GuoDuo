@@ -838,7 +838,9 @@ final class HGPlaybackSession {
         guard !feedMode else { return }
         guard force || Date().timeIntervalSince(lastSaved) > 5 else { return }
         lastSaved = Date()
-        library.record(series, episode: index, position: finished ? 0 : (duration > 0 && position > duration - 2 ? 0 : position))
+        let pos = finished ? 0 : (duration > 0 && position > duration - 2 ? 0 : position)
+        library.record(series, episode: index, position: pos)
+        library.reportCloud(series, vid: episode.vid, episode: index, position: pos, force: force)
     }
 
     // MARK: 锁屏 / 控制中心

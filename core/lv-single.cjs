@@ -15,6 +15,9 @@ const LICENSE_ID = 1611921764n;
 const UA = 'com.phoenix.read/73932 (Linux; U; Android 14; zh_CN; 23127PN0CC; Build/UKQ1.230804.001; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)';
 const PLAY_UA = 'com.phoenix.read/73932 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)';
 const SINGLE_ENDPOINT = 'https://api5-normal-sinfonlinea.fqnovel.com/novel/player/video_model/v1/';
+// 绿果 1.1.8（1b02b38）新增并设为首选的 video_tab 路线：GET、无 body、video_platform=1024
+const VIDEO_TAB_ENDPOINT = 'https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/video_tab/video_model/v1/';
+const VIDEO_TAB_UA = 'com.phoenix.read/73932 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
 const REGISTER_HOSTS = ['https://log5-applog-lf.fqnovel.com', 'https://log5-applog.fqnovel.com', 'https://log0-applog-lf.fqnovel.com'];
 const KDF_SALT = Buffer.from('4dd4c2e6b83162090e52b3c7a6733ba41cb2462b829ab58a196b39db57177524f49baf7f08e8d68d26a72e37c1a95a2f1f05a51892aef2949732b62a38aadd58', 'hex');
 const TT_MAGIC = Buffer.from([0x74, 0x63, 5, 0x10, 0, 0]);
@@ -166,6 +169,39 @@ async function getIdentity(signal, fresh) {
   throw Object.assign(new Error(last?.message || '播放设备注册失败'), { code: 'DEVICE_REGISTRATION_FAILED' });
 }
 
+// 播放请求公共 query（逐字照绿果 mini_reel_v5_query，荣耀 7.4.3.32 画像）
+function v5Query(dev) {
+  const values = {
+    device_platform: 'android', os: 'android', ssmix: 'a', cdid: dev.cdid, channel: 'vivo_8662_64', aid: '8662', app_name: 'novelread',
+    version_code: '74332', version_name: '7.4.3.32', manifest_version_code: '74332', update_version_code: '74332', resolution: '1920*1080', dpi: '280',
+    device_type: 'PGT-AN10', device_brand: 'HONOR', language: 'zh', os_api: '31', os_version: '12', ac: 'wifi', host_abi: 'arm64-v8a',
+    dragon_device_type: 'phone', pv_player: '74332', compliance_status: '0', need_personal_recommend: '1', player_so_load: '1', is_android_pad_screen: '0',
+    rom_version: 'V417IR+release-keys', iid: dev.install_id, device_id: dev.device_id,
+  };
+  if (dev.egdi) values.klink_egdi = dev.egdi;
+  return values;
+}
+
+// 逐字照绿果 1.1.8 play_video_tab
+async function requestVideoTab(vid, dev, signal) {
+  const values = { ...v5Query(dev), video_id: String(vid), video_id_type: '0', device_level: '1', need_all_video_definition: 'true',
+    need_mp4_align: 'false', use_os_player: 'false', video_platform: '1024', source: '0', from_video_id: '' };
+  const s = signPlaybackV5({ base: VIDEO_TAB_ENDPOINT, values, body: null, now: Date.now() });
+  const headers = { 'User-Agent': VIDEO_TAB_UA, Accept: 'application/json' };
+  for (const [k, v] of Object.entries(s.headers)) if (!/^(content-type|x-ss-stub)$/i.test(k)) headers[k] = v;
+  const r = await httpRaw(s.url, { method: 'GET', headers, signal });
+  const text = r.body.toString('utf8');
+  if (r.status !== 200) throw Object.assign(new Error(`video_tab HTTP ${r.status}`), { code: `HTTP_${r.status}` });
+  if (!text.trim()) throw Object.assign(new Error('video_tab 返回空响应'), { code: 'EMPTY_RESPONSE' });
+  const json = JSON.parse(text);
+  if (json?.code != null && String(json.code) !== '0') throw Object.assign(new Error(`video_tab code=${json.code} ${json.message || ''}`), { code: 'BAD_RESPONSE' });
+  const data = json?.data || {};
+  const multi = data.video_model_data?.[String(vid)];
+  if (multi && typeof multi === 'object' && multi.video_model != null) return multi;
+  if (data.video_model != null || data.video_list != null) return data;
+  throw Object.assign(new Error('video_tab 缺少本集播放模型'), { code: 'BAD_RESPONSE' });
+}
+
 async function requestSingle(vid, dev, signal) {
   const payload = JSON.stringify({
     biz_param: { detail_page_version: 0, device_level: 1, need_all_video_definition: true, need_mp4_align: false, use_os_player: false, use_server_dns: false, video_platform: 3 },
@@ -192,14 +228,17 @@ async function requestSingle(vid, dev, signal) {
   return json.data;
 }
 
-// 取单集原始 video_model（data 字段）。空包时换一台新设备再试一次。
-async function fetchSingleVideoModel(vid, { signal, fresh = false } = {}) {
+// 取单集原始 video_model（data 字段）。同绿果 1.1.8：video_tab 优先、single 兜底；空包换新设备再试一次。
+async function fetchOneRoute(fn, vid, signal, fresh) {
   let dev = await getIdentity(signal, fresh);
-  try { return await requestSingle(vid, dev, signal); } catch (e) {
+  try { return await fn(vid, dev, signal); } catch (e) {
     if (e.code !== 'EMPTY_RESPONSE' || fresh) throw e;
     dev = await getIdentity(signal, true);
-    return requestSingle(vid, dev, signal);
+    return fn(vid, dev, signal);
   }
+}
+async function fetchSingleVideoModel(vid, { signal, fresh = false, route = 'videotab' } = {}) {
+  return fetchOneRoute(route === 'single' ? requestSingle : requestVideoTab, vid, signal, fresh);
 }
 
 // spade_a → 内容密钥，逐字照上游 app-source.js deriveContentKey（未导出，复制一份）。
@@ -231,8 +270,20 @@ function mediaUrl(value) {
 }
 
 // single 路线取一集的全部可播档位，返回形状同上游 fetchAppPlayUrl：{ ...variants[0], variants }。
+// 同绿果 1.1.8：video_tab 优先；出错或只给了播不了的编码（如 ByteVC2）就换 single 路线
 async function fetchSinglePlay(vid, options = {}) {
-  const data = await fetchSingleVideoModel(vid, options);
+  const errs = [];
+  for (const route of ['videotab', 'single']) {
+    try { return parseVariants(vid, await fetchSingleVideoModel(vid, { ...options, route })); } catch (e) {
+      if (options.signal?.aborted) throw e;
+      errs.push(e);
+    }
+  }
+  const last = errs[errs.length - 1];
+  throw Object.assign(new Error(errs.map(e => e.message).join('；')), { code: last?.code || 'NO_COMPATIBLE_SOURCE' });
+}
+
+function parseVariants(vid, data) {
   const vm = typeof data.video_model === 'string' ? JSON.parse(data.video_model) : data.video_model;
   const variants = [];
   for (const item of Object.values(vm?.video_list || {})) {
