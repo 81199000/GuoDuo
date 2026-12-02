@@ -54,6 +54,7 @@ struct HGPlayerScreen: View {
     @State private var library = HGLibrary.shared
 
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
+    @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
     @AppStorage(DYDanmakuPolicy.densityKey) private var danmakuDensity = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = 1.0
     @AppStorage(DYDanmakuStyle.fontKey) private var danmakuFont = 17.0
@@ -294,6 +295,9 @@ struct HGPlayerScreen: View {
                         if session.isPlaying && session.position > 3 { session.togglePlay(); return }
                     }
                 }
+            }
+            if ProcessInfo.processInfo.environment["HG_DEMO_MORE"] == "1" {
+                Task { try? await Task.sleep(for: .seconds(6)); showMore = true }
             }
             if ProcessInfo.processInfo.environment["HG_DEMO_COMMENTS"] == "1" {
                 Task { try? await Task.sleep(for: .seconds(6)); showComments = true }
@@ -1026,7 +1030,8 @@ struct HGPlayerScreen: View {
         .scrollBounceBehavior(.basedOnSize)
         }
         .ignoresSafeArea(.container, edges: .horizontal)
-        .environment(\.colorScheme, .dark)
+        // 面板的玻璃底跟窗口外观走（白天是浅色玻璃），文字 / 选项块必须同一套外观，不能沿用播放页的强制深色
+        .environment(\.colorScheme, HGAppearance.resolvedScheme(appearance))
         .accessibilityIdentifier("hg.more.sheet")
     }
 
@@ -1047,7 +1052,7 @@ struct HGPlayerScreen: View {
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: 34)
                 .hgGlassTile(on: on, radius: HGTheme.radiusSmall, solidWhenOn: true)
-                .foregroundStyle(on ? Color.black : HGTheme.textPrimary)
+                .foregroundStyle(on ? HGTheme.tileOnText : HGTheme.textPrimary)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
@@ -1086,7 +1091,7 @@ struct HGPlayerScreen: View {
             VStack(spacing: 6) {
                 Image(systemName: icon).font(.title3).frame(width: 52, height: 52)
                     .hgGlassTile(on: on, radius: HGTheme.radius, solidWhenOn: false)
-                    .foregroundStyle(on ? Color.black : HGTheme.textPrimary)
+                    .foregroundStyle(on ? HGTheme.tileOnText : HGTheme.textPrimary)
                 Text(title).font(.caption).foregroundStyle(HGTheme.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
@@ -1473,10 +1478,10 @@ extension View {
         background {
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             if on {
-                shape.fill(Color.white.opacity(solidWhenOn ? 0.92 : 0.88))
+                shape.fill(HGTheme.tileOnFill)
             } else {
-                shape.fill(Color.white.opacity(0.10))
-                    .overlay(shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+                shape.fill(HGTheme.tileOffFill)
+                    .overlay(shape.strokeBorder(HGTheme.tileOffStroke, lineWidth: 0.5))
             }
         }
     }

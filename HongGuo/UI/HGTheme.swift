@@ -11,6 +11,11 @@ enum HGTheme {
     static let accent = Color(red: 0.93, green: 0.23, blue: 0.27)
     static let textPrimary = dynamic(light: UIColor(white: 0.07, alpha: 1), dark: UIColor(white: 0.96, alpha: 1))
     static let textSecondary = dynamic(light: UIColor(white: 0.38, alpha: 1), dark: UIColor(white: 0.62, alpha: 1))
+    /// 玻璃面板里的选项块：选中 = 实心反色块（夜晚白底黑字、白天黑底白字），未选 = 薄片
+    static let tileOnFill = dynamic(light: UIColor(white: 0.10, alpha: 0.88), dark: UIColor(white: 1, alpha: 0.92))
+    static let tileOnText = dynamic(light: UIColor(white: 1, alpha: 1), dark: UIColor(white: 0, alpha: 1))
+    static let tileOffFill = dynamic(light: UIColor(white: 0, alpha: 0.06), dark: UIColor(white: 1, alpha: 0.10))
+    static let tileOffStroke = dynamic(light: UIColor(white: 0, alpha: 0.08), dark: UIColor(white: 1, alpha: 0.08))
     static let textTertiary = dynamic(light: UIColor(white: 0.58, alpha: 1), dark: UIColor(white: 0.42, alpha: 1))
     static let radius: CGFloat = 10
     static let radiusSmall: CGFloat = 6
@@ -38,6 +43,17 @@ enum HGAppearance: String, CaseIterable, Identifiable {
         case .system: .unspecified
         case .light: .light
         case .dark: .dark
+        }
+    }
+
+    /// 当前实际外观（跟随系统时取系统）：给不跟窗口走的局部界面（如播放页弹出的玻璃面板）对齐用
+    @MainActor static func resolvedScheme(_ raw: String) -> ColorScheme {
+        switch HGAppearance(rawValue: raw) ?? .dark {
+        case .light: return .light
+        case .dark: return .dark
+        case .system:
+            let s = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.traitCollection.userInterfaceStyle
+            return s == .light ? .light : .dark
         }
     }
 
