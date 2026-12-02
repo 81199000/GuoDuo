@@ -87,6 +87,11 @@ enum HGCoreUpdater {
         guard signatureOK(m) else { HGTrace.log("core hot: 清单验签失败 v\(m.version)"); return false }
         guard m.fits(build: appBuild) else { HGTrace.log("core hot: v\(m.version) 不适配 build \(appBuild)"); return false }
         if let local = loadLocalManifest(), local.version >= m.version, verifiedScript(local) != nil { return false }
+        // 线上那份跟 App 自带的一模一样（刚发版时常见）：不下载、不重载
+        if let bundled = Bundle.main.url(forResource: "hgcore", withExtension: "js"), let data = try? Data(contentsOf: bundled),
+           sha256Hex(data) == m.sha256.lowercased() {
+            HGTrace.log("core hot: v\(m.version) 与自带核心相同，跳过"); return false
+        }
         guard let url = URL(string: m.url), url.scheme == "https", url.host == manifestURL.host,
               let (js, r2) = try? await URLSession.shared.data(from: url), (r2 as? HTTPURLResponse)?.statusCode == 200,
               sha256Hex(js) == m.sha256.lowercased() else {

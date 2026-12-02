@@ -142,7 +142,7 @@
 
 - **打开就闪退**：签名过期了。一键签：点「立即全部续签」；全能签：看证书是否失效（掉签），换证书重签
 - **某部剧放不了**：部分集数只有 ByteVC2 编码，iOS 不支持；或在红果需要解锁
-- **推荐 / 取源全部失败**：红果接口变了，等修复后更新 GuoDuo
+- **推荐 / 取源全部失败**：红果接口变了。取源修复会自动下发到 App（重开一次 App 即可），不用等新版本；仍不行再等 GuoDuo 更新
 - **占用空间大**：「我的 → 设置 → 缓存管理 → 清理缓存」
 - **找不到电视**：手机和电视要连同一个 Wi‑Fi，电视上的 GuoDuo TV 要开着；也可以在「连接遥控器」里手动输入电视上显示的地址
 - **在 App 里发不了评论**：红果会把第三方客户端发的评论设成「仅自己可见」，所以 GuoDuo 只做看评论
@@ -201,7 +201,7 @@ GuoDuo 是非官方客户端，与红果短剧 / 字节跳动、西饭、河马�
 GuoDuo 参考和使用了以下上游项目，感谢原作者：
 
 - **取源核心**：[jackotom/hongguo-drama](https://github.com/jackotom/hongguo-drama)（GPL-3.0）。`core/upstream/` 原样搬运自它，在 App 里用 JavaScriptCore 运行。它的上游贡献者包括 woshishiq1/drpys、N3urda/hongguoTV、tsukiyo-zero/hongguoTV、charlie901208/HGTV 等，详见 [NOTICE](NOTICE) 和各文件头部。
-- **播放核心**：[Amor5207/lvguo-core](https://github.com/Amor5207/lvguo-core)（绿果核心，GPL-3.0）。全集列表和取流由它的 Rust 核心完成，编译成静态库放在 `Vendor/lvguo/`；对应的上游提交见 `Vendor/lvguo/LVGUO_CORE_COMMIT`，本地改动见 `Vendor/lvguo/0001-local-fixes.patch`，编译脚本 `scripts/build_lvcore.sh`。
+- **播放核心**：[Amor5207/lvguo-core](https://github.com/Amor5207/lvguo-core)（绿果核心，GPL-3.0）。全集列表和取流由它的 Rust 核心完成，编译成静态库放在 `Vendor/lvguo/`；对应的上游提交见 `Vendor/lvguo/LVGUO_CORE_COMMIT`，本地改动和移植的上游修复见 `Vendor/lvguo/*.patch`，编译脚本 `scripts/build_lvcore.sh`。JS 备用核心里的 `core/lv-single.cjs` 是它 1.1.7 取源路线的 JavaScript 移植，可经签名热更新下发（`scripts/publish_core.py`）。
 - **参考实现**：[Amor5207/lvguo-tv](https://github.com/Amor5207/lvguo-tv)（绿果 TV，GPL-3.0）。账号推荐流、云端观看记录 / 收藏、手机号登录、分集评论、头像地址、写接口签名这些部分，照它的请求格式实现（没有直接拷贝文件），详见 [NOTICE](NOTICE)。
 
 另外，播放器、手势、弹幕引擎和折叠屏布局来自姊妹项目 [DouDuo](https://github.com/81199000/DouDuo)（GPL-3.0，2.0.0 前为 MIT）。
