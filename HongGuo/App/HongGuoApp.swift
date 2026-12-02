@@ -24,6 +24,7 @@ struct HongGuoApp: App {
         if let a = ProcessInfo.processInfo.environment["HG_APPEARANCE"] { UserDefaults.standard.set(a, forKey: HGAppearance.key) }
         #endif
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
+        HGCore.startHotUpdate() // 取源核心热更新：dl.oneduo.app 有验签通过的新 hgcore.js 就换上，不用发新版
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
         DYStorageFiles.cleanLeftoversAtLaunch()
         // 离线下载功能已下线：清掉老版本留下的离线视频和下载记录

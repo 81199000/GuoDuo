@@ -285,8 +285,15 @@ enum HGAPI {
     }
 
     static func source(_ vid: String) async throws -> HGSource {
-        do { return try await LVCore.shared.source(vid) }
-        catch { HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)") }
+        #if DEBUG
+        let skipLV = ProcessInfo.processInfo.environment["HG_SKIP_LVCORE"] == "1" // 自测 JS 备用核心
+        #else
+        let skipLV = false
+        #endif
+        if !skipLV {
+            do { return try await LVCore.shared.source(vid) }
+            catch { HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)") }
+        }
         return try core.decode(HGSource.self, try await core.call("source", [vid, "auto"]))
     }
 

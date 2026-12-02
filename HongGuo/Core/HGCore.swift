@@ -63,10 +63,45 @@ final class HGCore: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         def("done", { [weak self] (callId: Int, json: String) in self?.finish(callId: callId, json: json) } as @convention(block) (Int, String) -> Void)
         ctx.setObject(native, forKeyedSubscript: "Native" as NSString)
 
+        // 先用热更下来、验签通过的核心（HGCoreUpdater），没有或跑挂了再用 App 自带的
+        context = ctx
+        if HGCore.overrideScript == nil, let hot = HGCoreUpdater.localScript() {
+            ctx.evaluateScript(hot.text, withSourceURL: hot.url)
+            if let hg = ctx.objectForKeyedSubscript("HG"), !hg.isUndefined {
+                version = hot.version
+                HGTrace.log("core hot: 用热更核心 v\(hot.version)")
+                return
+            }
+            HGTrace.log("core hot: v\(hot.version) 加载失败，删掉退回自带核心")
+            HGCoreUpdater.discardLocal()
+            boot()
+            return
+        }
         guard let url = Bundle.main.url(forResource: "hgcore", withExtension: "js") ?? HGCore.overrideScript,
               let script = try? String(contentsOf: url, encoding: .utf8) else { log("找不到 hgcore.js"); return }
-        context = ctx
+        version = 0
         ctx.evaluateScript(script, withSourceURL: url)
+    }
+
+    /// 当前 JS 核心的热更版本；0 = App 自带
+    private(set) var version = 0
+
+    /// 热更下好新核心后换上：等手上的调用跑完（不打断正在取的源），再重建 JS 环境。
+    func reloadWhenIdle() {
+        queue.async {
+            guard self.pending.isEmpty, self.tasks.isEmpty else {
+                self.queue.asyncAfter(deadline: .now() + 2) { self.reloadWhenIdle() }
+                return
+            }
+            self.boot()
+        }
+    }
+
+    /// 启动后查一次热更新，有新的就换上
+    static func startHotUpdate() {
+        Task.detached(priority: .utility) {
+            if await HGCoreUpdater.checkForUpdate() { HGCore.shared.reloadWhenIdle() }
+        }
     }
 
     /// 命令行自测时指定 hgcore.js 路径（App 内走 Bundle）。

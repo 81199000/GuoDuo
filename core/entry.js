@@ -10,6 +10,7 @@ import axios from './shims/axios.cjs';
 import { fetchPublicDetails } from './upstream/public-details.js';
 import { createAccountService } from './upstream/account-session.js';
 import * as xifan from './upstream/xifan.js';
+import { fetchSinglePlay, setSingleIdentityStore } from './lv-single.cjs';
 import * as hema from './upstream/hema.js';
 import { fetchPublicFallback } from './web-fallback.cjs';
 import * as accountFeed from './account-feed.cjs';
@@ -113,6 +114,12 @@ setIdentityStore({
   load() { try { return JSON.parse(Native.kvGet(DEVICE_IDENTITY_KEY) || 'null'); } catch (_) { return null; } },
   save(identity) { try { Native.kvSet(DEVICE_IDENTITY_KEY, JSON.stringify(identity)); } catch (_) {} },
   clear() { try { Native.kvDel(DEVICE_IDENTITY_KEY); } catch (_) {} },
+});
+// single 路线（照绿果 1.1.7）的播放设备同样跨启动复用 2 小时，跟电视版一致。
+const SINGLE_IDENTITY_KEY = 'hg.single.identity.v1';
+setSingleIdentityStore({
+  load() { try { return JSON.parse(Native.kvGet(SINGLE_IDENTITY_KEY) || 'null'); } catch (_) { return null; } },
+  save(identity) { try { Native.kvSet(SINGLE_IDENTITY_KEY, JSON.stringify(identity)); } catch (_) {} },
 });
 // 钥匙串本身加密，safeStorage 只做透传。
 const safeStorage = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'keychain',
@@ -243,7 +250,10 @@ globalThis.HG = {
         // 换官网网页播放器的公开兜底接口）。上游 8.0 内部已经轮换 6 个入口 + 节流换号，这里只再补 1 轮；
         // 仍是空包就记 5 分钟「App 不可用」，期间直接走官网兜底（完整一集 360P H.264，不加密），省掉每集 3~4 秒白等。
         let s, lastErr;
-        if (Date.now() >= appPlayDownUntil) {
+        // 2026-12-02 起先走 single 路线（照绿果 core 1.1.7：新注册画像 + 真 X-Argus/X-Ladon），失败再走上游老路线。
+        try { s = await fetchSinglePlay(String(vid), { signal: controller.signal }); Native.log(`source single ok vid=${vid}`); }
+        catch (e) { lastErr = e; Native.log(`source single fail vid=${vid} ${e.code || ''} ${String(e.message).slice(0, 80)}`); }
+        if (!s && Date.now() >= appPlayDownUntil && !controller.signal.aborted) {
           for (let round = 0; round < 2 && !s; round++) {
             if (round) await new Promise(r => setTimeout(r, 600));
             if (controller.signal.aborted) break;

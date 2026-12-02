@@ -32,7 +32,17 @@ Vendor/lvguo/ (static library built from source):
   https://github.com/Amor5207/lvguo-core
   Upstream commit: Vendor/lvguo/LVGUO_CORE_COMMIT
   Local modifications: Vendor/lvguo/0001-local-fixes.patch
+    0002-upstream-59c02cc-argus-ladon-single-route.patch (upstream core 1.1.7 signing
+      fix backported to the pinned commit)
+    0003-tv-reuse-playback-identity.patch, 0004-tv-register-host-fallback.patch
+      (shared with GuoDuo TV)
   Build script: scripts/build_lvcore.sh
+
+core/lv-single.cjs:
+  JavaScript port of Amor5207/lvguo-core commit 59c02cc19c (core 1.1.7, GPL-3.0):
+  register_mini_reel_device_at, mini_reel_v5_query, play_single and the
+  sign_mobile_v5 header set (X-Argus / X-Ladon / X-Gorgon). Signing primitives
+  are reused from jackotom/hongguo-drama core/upstream/playback-signature.js.
 
 Reference implementation (no files copied verbatim):
   Amor5207/lvguo-tv (绿果TV, GPL-3.0)
