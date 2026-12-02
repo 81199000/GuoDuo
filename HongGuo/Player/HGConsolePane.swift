@@ -4,15 +4,18 @@ import Photos
 import AVFoundation
 import AVKit
 
-/// 竖屏半折叠（桌面姿态）下半屏：触控操作台。照参考图做三态：
-/// - 平时：全黑 + 环境光投影 + 四角取景框，整块是触控板（左右滑快进退，轻点呼出控制）
-/// - 控制：返回 / 音量 / 亮度 / 锁定 / 截图；-10 · 播放 · +10，两侧长按 2× 快进；
-///         下一集 + 进度条（弹幕热度点）；弹 / 环境光 / 倍速 / 选集 / 更多。4 秒无操作自动收起
-/// - 拖动：中间大预览 + 时间 + 集数，进度条跟手
+/// 竖屏半折叠（桌面姿态）下半屏 = 笔记本触控板（2026-12 重做）。
+/// 单指：左半边上下滑 = 亮度，右半边上下滑 = 音量，左右滑 = 快进退（中间出预览），
+///       单击 = 暂停 / 继续（立刻生效），双击 = 点赞（第一下的暂停会撤回），长按 = 2×（按住下滑锁定 / 上滑解锁）。
+/// 双指：上滑下一集（推荐页下一部）、下滑上一集、右滑开 / 关沉浸式、左滑进详情（上详情、下选集），双指双击 = 铺满 / 完整画面。
+/// 平时底部一条进度条 + 时间，右下角「更多」；「更多」直接铺在触控板上：
+///   第一行 点赞 / 评论 / 收藏，第二行 选集 · 清晰度 · 倍速 · 弹幕 · 画面 · 沉浸式 · 环境光 · 投屏 · 画中画 · 截图 · 锁定 · 退出，
+///   清晰度 / 倍速 / 弹幕点开在两行上方展开选项，不弹单独的框。沉浸式时只剩触控板。
 struct HGConsolePane: View {
     let session: HGPlaybackSession
     @Binding var deskLight: Bool
-    @Binding var controlsShown: Bool
+    /// 「更多」铺在触控板上（同时控制视频左上角的剧名）
+    @Binding var moreShown: Bool
     @Binding var danmakuOn: Bool
     @Binding var danmakuInConsole: Bool
     /// 折痕带落在本面板顶部的那一截，内容从它下面开始
@@ -20,80 +23,106 @@ struct HGConsolePane: View {
     /// 上半屏视频窗格高度（倒影按它算画面实际显示宽度）
     var videoHeight: CGFloat = 0
     var bottomInset: CGFloat
+    /// 沉浸式：只留触控板，进度条和「更多」都藏起来
+    var immersive: Bool = false
+    var fillWidth: Bool = true
+    var castActive: Bool = false
     var onBack: () -> Void
     var onEpisodes: () -> Void
-    var onMore: () -> Void
+    var onComments: () -> Void = {}
+    var onLikeBurst: () -> Void = {}
+    var onToggleImmersive: () -> Void = {}
+    var onToggleFill: () -> Void = {}
+    var onCast: () -> Void = {}
+    var onDetail: () -> Void = {}
     var flash: (String) -> Void
-    /// 触控板上下滑：上滑下一部 / 下一集，下滑上一部 / 上一集
     var onNext: () -> Void = {}
     var onPrevious: () -> Void = {}
 
+    @State private var library = HGLibrary.shared
     @State private var seeking = false
     @State private var anchor: Double = 0
     @State private var target: Double = 0
     @State private var locked = false
     @State private var lockHint = false
-    @State private var popover: Popover?
-    @State private var hideTask: Task<Void, Never>?
     @State private var lockHintTask: Task<Void, Never>?
+    @State private var sub: Sub?
+    @State private var adjust: Adjust?
+    @State private var adjustBase: Double = 0
+    @State private var adjustHideTask: Task<Void, Never>?
+    @State private var padSize: CGSize = .zero
     @State private var volume: Float = 0.5
     @State private var brightness: CGFloat = 0.5
-    /// 触控板长按 2×：按住期间 true（GestureState，松手 / 被系统取消都会复位，不会卡在加速）
-    @GestureState private var padHolding = false
-    @State private var padBoostOn = false
-    @State private var padLockDone = false
-    @State private var lastBoostEnd = Date.distantPast
-    /// 一次拖动只认一个方向：横 = 快进退，竖 = 切视频
-    @State private var dragAxis: Axis?
-    enum Popover { case danmaku, rate, volume, brightness }
+    @State private var boostOn = false
+    /// 上一下单击是不是切了播放（双击点赞时要撤回）
+    @State private var tapToggled = false
+    @State private var hint = false
+    @AppStorage("hg.hint.trackpad.v1") private var hintSeen = false
+    @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
+    @AppStorage(DYDanmakuPolicy.densityKey) private var danmakuDensity = DYDanmakuPolicy.Density.standard.rawValue
+    @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = 1.0
+    @AppStorage(DYDanmakuStyle.fontKey) private var danmakuFont = 17.0
+
+    enum Sub { case quality, rate, danmaku }
+    enum Adjust { case brightness, volume }
 
     private static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
     private let side: CGFloat = 16
     private var bottomPad: CGFloat { max(bottomInset, 12) }
+    private var quality: HGQuality { HGQuality(rawValue: qualityRaw) ?? .auto }
 
     var body: some View {
         GeometryReader { g in
             ZStack {
                 background
-                if danmakuOn && danmakuInConsole && !seeking && !controlsShown && !locked {
+                if danmakuOn && danmakuInConsole && !seeking && !moreShown && !locked {
                     HGConsoleDanmaku(items: session.danmaku, clock: session.clock, top: creaseTop + 8)
                         .accessibilityElement()
                         .accessibilityIdentifier("hg.console.danmaku")
                         .accessibilityValue("\(session.danmaku.count)")
                 }
-                pad(g.size)
+                surface
                 if locked {
                     lockedLayer
                 } else if seeking {
                     seekLayer(g.size)
-                } else if controlsShown {
-                    controlsLayer.transition(.opacity)
                 } else {
-                    HGCornerBrackets()
-                        .padding(.horizontal, 20)
-                        .padding(.top, creaseTop + 18)
-                        .padding(.bottom, bottomPad + 10)
-                        .allowsHitTesting(false)
+                    if !moreShown {
+                        HGCornerBrackets()
+                            .padding(.horizontal, 20)
+                            .padding(.top, creaseTop + 18)
+                            .padding(.bottom, bottomPad + (immersive ? 10 : 56))
+                            .allowsHitTesting(false)
+                    }
+                    if hint && !moreShown { hintView.padding(.top, creaseTop).transition(.opacity) }
+                    VStack(spacing: 10) {
+                        Spacer(minLength: 0)
+                        if moreShown { morePanel.transition(.opacity.combined(with: .move(edge: .bottom))) }
+                        if !immersive || moreShown { bottomBar }
+                    }
+                    .padding(.top, creaseTop + 8)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, bottomPad)
                 }
+                if let adjust { adjustHUD(adjust).padding(.top, creaseTop).allowsHitTesting(false).transition(.opacity) }
                 HGVolumeHost().frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false)
             }
-            .animation(.easeOut(duration: 0.2), value: controlsShown)
+            .animation(.easeOut(duration: 0.2), value: moreShown)
+            .animation(.easeOut(duration: 0.2), value: sub)
             .animation(.easeOut(duration: 0.15), value: seeking)
+            .animation(.easeOut(duration: 0.2), value: immersive)
+            .onAppear { padSize = g.size }
+            .onChange(of: g.size) { _, s in padSize = s }
         }
         .onAppear {
             volume = AVAudioSession.sharedInstance().outputVolume
             brightness = HGScreenBrightness.value
+            showHintOnce()
         }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            // 物理音量键改了也跟上（KVO 在 SwiftUI 里不好挂，1 秒轮询足够）
-            guard controlsShown else { return }
-            let v = AVAudioSession.sharedInstance().outputVolume
-            if abs(v - volume) > 0.01 { volume = v }
-        }
-        .onChange(of: controlsShown) { _, on in if on { poke() } else { popover = nil } }
+        .onChange(of: moreShown) { _, on in if !on { sub = nil } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hg.console")
-        .accessibilityValue(locked ? "locked" : controlsShown ? "controls" : seeking ? "seeking" : "idle")
+        .accessibilityValue(locked ? "locked" : moreShown ? "more" : seeking ? "seeking" : immersive ? "immersive" : "idle")
     }
 
     // MARK: 背景：黑底 + 环境光投影（画面颜色从折痕倒影下来）
@@ -108,281 +137,121 @@ struct HGConsolePane: View {
         .allowsHitTesting(false)
     }
 
-    // MARK: 触控板
+    // MARK: 触控板手势
 
-    private func pad(_ size: CGSize) -> some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 10)
-                .onChanged { v in
-                    guard !locked, !padHolding, !padBoostOn else { return }
-                    if dragAxis == nil {
-                        dragAxis = abs(v.translation.width) > abs(v.translation.height) ? .horizontal : .vertical
-                    }
-                    guard dragAxis == .horizontal else { return }
-                    if !seeking { beginSeek() }
+    private var surface: some View {
+        HGTrackpadSurface(
+            onTap: {
+                tapToggled = false
+                if locked { showLockHint(); return }
+                if sub != nil { sub = nil; return }
+                if moreShown { moreShown = false; return }
+                guard !seeking else { return }
+                session.togglePlay(); tapToggled = true
+            },
+            onDoubleTap: {
+                guard tapToggled, !locked else { return }
+                tapToggled = false
+                session.togglePlay()   // 撤回第一下的暂停
+                if !library.isLiked(session.episode.vid) { library.toggleLike(session.episode.vid, series: session.series) }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onLikeBurst()
+            },
+            onPanBegan: { axis, start, size in
+                guard !locked, !boostOn else { return }
+                padSize = size
+                if axis == .horizontal {
+                    beginSeek()
+                } else {
+                    let kind: Adjust = start.x < size.width / 2 ? .brightness : .volume
+                    adjustHideTask?.cancel()
+                    if kind == .volume { volume = AVAudioSession.sharedInstance().outputVolume } else { brightness = HGScreenBrightness.value }
+                    adjustBase = kind == .volume ? Double(volume) : Double(brightness)
+                    withAnimation(.easeOut(duration: 0.12)) { adjust = kind }
+                }
+            },
+            onPanChanged: { t in
+                if seeking {
                     let d = session.duration
                     guard d > 0 else { return }
-                    target = max(0, min(d, anchor + Double(v.translation.width / max(size.width, 1)) * d * 0.9))
+                    target = max(0, min(d, anchor + Double(t.width / max(padSize.width, 1)) * d * 0.9))
                     session.requestPreview(target)
+                } else if let adjust {
+                    // 手指走过触控板 70% 高度 = 0 → 100%
+                    let v = max(0, min(1, adjustBase - Double(t.height / max(padSize.height * 0.7, 1))))
+                    if adjust == .volume { volume = Float(v); HGSystemVolume.set(Float(v)) }
+                    else { brightness = CGFloat(v); HGScreenBrightness.set(CGFloat(v)) }
                 }
-                .onEnded { v in
-                    defer { dragAxis = nil }
-                    // 长按加速 / 锁定手势里的滑动，松手不再当成快进或翻页
-                    if padBoostOn || padHolding || Date().timeIntervalSince(lastBoostEnd) < 0.5 { return }
-                    guard !locked else { return }
-                    if dragAxis == .vertical {
-                        // DouDuo 竖滑翻页的手感：位移 60pt 或甩出去（预测 180pt）就翻
-                        let dy = v.translation.height, p = v.predictedEndTranslation.height
-                        if dy < -60 || p < -180 { UIImpactFeedbackGenerator(style: .light).impactOccurred(); onNext() }
-                        else if dy > 60 || p > 180 { UIImpactFeedbackGenerator(style: .light).impactOccurred(); onPrevious() }
-                        return
+            },
+            onPanEnded: { cancelled in
+                if seeking {
+                    if cancelled { session.endPreview(); seeking = false } else { endSeek() }
+                }
+                if adjust != nil {
+                    adjustHideTask?.cancel()
+                    adjustHideTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(700))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.easeOut(duration: 0.25)) { adjust = nil }
                     }
-                    endSeek()
-                })
-            // 长按 2× 倍速（DouDuo 同款）：按住期间 2×，按住后手指下滑一段 = 锁定 2×，上滑一段 = 解锁
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.3)
-                .sequenced(before: DragGesture(minimumDistance: 0))
-                .updating($padHolding) { value, state, _ in
-                    if case .second(true, _) = value { state = true }
                 }
-                .onChanged { value in
-                    guard case .second(true, let drag?) = value, padBoostOn, !padLockDone else { return }
-                    let dy = drag.translation.height
-                    guard abs(dy) > 50 else { return }
-                    padLockDone = true
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    if dy > 0 { session.lockBoost() } else { session.unlockBoost() }
-                })
-            .onChange(of: padHolding) { _, on in
+            },
+            onHold: { on in
                 if on {
                     guard !locked, !seeking else { return }
-                    padBoostOn = true; padLockDone = false
-                    hideTask?.cancel()
+                    boostOn = true
                     session.setBoost(true)
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                } else if padBoostOn {
-                    padBoostOn = false
-                    lastBoostEnd = Date()
+                } else if boostOn {
+                    boostOn = false
                     session.setBoost(false)
-                    if controlsShown { poke() }
                 }
-            }
-            .simultaneousGesture(TapGesture().onEnded {
-                // 长按松手后系统会补一个单击，吞掉
-                if padBoostOn || Date().timeIntervalSince(lastBoostEnd) < 0.8 { return }
+            },
+            onHoldLock: { down in
+                guard boostOn else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                if down { session.lockBoost() } else { session.unlockBoost() }
+            },
+            onSwipe: { dir in
                 if locked { showLockHint(); return }
-                guard !seeking else { return }
-                if popover != nil { popover = nil; poke(); return }
-                controlsShown.toggle()
+                dismissHint()
+                switch dir {
+                case .up: onNext()
+                case .down: onPrevious()
+                case .right: moreShown = false; onToggleImmersive()
+                case .left:
+                    // 「更多」开着：双指左滑先收起（有展开的选项先收选项）
+                    if sub != nil { sub = nil } else if moreShown { moreShown = false } else { onDetail() }
+                }
+            },
+            onTwoFingerDoubleTap: {
+                guard !locked else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onToggleFill()
             })
-            .accessibilityIdentifier("hg.console.pad")
-            .accessibilityLabel("sid=\(session.series.series_id) ep=\(session.episode.number)")
-            .accessibilityValue("\(Int(session.position))")
+        .accessibilityIdentifier("hg.console.pad")
+        .accessibilityLabel("sid=\(session.series.series_id) ep=\(session.episode.number)")
+        .accessibilityValue("\(Int(session.position))")
     }
 
     private func beginSeek() {
-        seeking = true; anchor = session.position; target = anchor; popover = nil
-        hideTask?.cancel()
+        seeking = true; anchor = session.position; target = anchor; sub = nil
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     private func endSeek() {
         if seeking { session.seek(to: target); session.endPreview() }
         seeking = false
-        if controlsShown { poke() }
     }
 
-    /// 有操作就重新计时，4 秒没动收起控制
-    private func poke() {
-        hideTask?.cancel()
-        hideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !seeking, popover == nil, !padBoostOn else { return }
-            controlsShown = false
-        }
-    }
+    // MARK: 底部：进度条 + 时间 + 「更多」
 
-    // MARK: 控制层
-
-    /// 控制层：大方块排版。四排深灰圆角方块铺满下半屏：
-    /// ① 返回 · 剧名第 N 集（点开选集）· 投屏 · 锁定
-    /// ② -10 · 播放 / 暂停 · +10 三个大块
-    /// ③ 进度条（带弹幕热度点）+ 剩余时间
-    /// ④ 截图 · 倍速 · 亮度 · 音量 · 弹幕 · 环境光 · 下一集 · 更多（图标 + 文字；亮度 / 音量点开弹滑条）
-    /// 四排高度按 52 : 104 : 36 : 62 铺满整块面板。
-    private var controlsLayer: some View {
-        GeometryReader { g in
-            // 2026-11-19 真机反馈：上面空太多、底排太小没字 → 四排按比例铺满整块面板（不封顶），底排加高带文字
-            let gap: CGFloat = 8
-            let avail = max(0, g.size.height - creaseTop - 10 - bottomPad - gap * 3)
-            let k = avail / (52 + 104 + 36 + 62)
-            VStack(spacing: gap) {
-                topRow.frame(height: 52 * k)
-                middleRow(height: 104 * k)
-                progressCard.frame(height: 36 * k)
-                bottomRow.frame(height: 62 * k)
-            }
-            .padding(.top, creaseTop + 10)
-            .padding(.horizontal, 10)
-            .padding(.bottom, bottomPad)
-            .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
-        }
-        .overlay(alignment: .bottom) { popoverView.padding(.bottom, bottomPad + 52) }
-    }
-
-    private var topRow: some View {
-        GeometryReader { g in
-            let gap: CGFloat = 8
-            let unit = (g.size.width - gap * 3) / 6.2   // 小块 : 标题块 = 1 : 3.2（参考图）
-            HStack(spacing: gap) {
-                block(id: "hg.player.close", label: "返回") { onBack() } content: {
-                    Image(systemName: "xmark").font(.system(size: 19, weight: .medium))
-                }
-                .frame(width: unit)
-                block(id: "hg.console.episodes", label: "选集") { onEpisodes() } content: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(session.series.series_title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text("第\(session.episode.number)集" + (session.duration > 0 ? " | \(Int((session.duration / 60).rounded(.up)))分钟" : ""))
-                                .font(.caption2).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
-                    }
-                    .padding(.horizontal, 12)
-                }
-                .frame(width: unit * 3.2)
-                .accessibilityIdentifier("hg.console.panelTitle")
-                ZStack {
-                    blockBackground
-                    HGAirPlayButton().frame(width: 44, height: 44)
-                }
-                .frame(width: unit)
-                .accessibilityLabel("投屏")
-                .accessibilityIdentifier("hg.console.airplay")
-                block(id: "hg.console.lock", label: "锁定") {
-                    locked = true; controlsShown = false
-                    flash("已锁定，轻点下半屏显示解锁")
-                } content: {
-                    Image(systemName: "lock.open").font(.system(size: 18, weight: .medium))
-                }
-                .frame(width: unit)
-            }
-        }
-    }
-
-    private func middleRow(height: CGFloat) -> some View {
-        HStack(spacing: 8) {
-            block(id: "hg.console.back10", label: "后退 10 秒") {
-                session.seek(to: max(0, session.position - 10)); poke()
-            } content: { Image(systemName: "gobackward.10").font(.system(size: 30, weight: .regular)) }
-            block(id: "hg.console.play", label: session.isPlaying ? "暂停" : "播放") {
-                session.togglePlay(); poke()
-            } content: { Image(systemName: session.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 34, weight: .bold)) }
-            block(id: "hg.console.fwd10", label: "快进 10 秒") {
-                session.seek(to: min(session.duration, session.position + 10)); poke()
-            } content: { Image(systemName: "goforward.10").font(.system(size: 30, weight: .regular)) }
-        }
-        .frame(height: height)
-    }
-
-    /// 进度条块：左进度条（带弹幕热度点）、右剩余时间；拖动时显示当前时间
-    private var progressCard: some View {
-        ZStack {
-            blockBackground
-            HStack(spacing: 12) {
-                HGHeatBar(position: seeking ? target : session.position, duration: session.duration,
-                          heat: HGHeat.peaks(session.danmaku, duration: session.duration),
-                          active: seeking) { frac, phase in
-                    let d = session.duration
-                    guard d > 0 else { return }
-                    switch phase {
-                    case .began: beginSeek(); target = frac * d; session.requestPreview(target)
-                    case .changed: target = frac * d; session.requestPreview(target)
-                    case .ended: target = frac * d; endSeek()
-                    }
-                }
-                .accessibilityIdentifier("hg.console.bar")
-                Text(seeking ? fmt(target) : fmt(max(0, session.duration - session.position)))
-                    .font(.footnote.monospacedDigit()).foregroundStyle(.white.opacity(0.9))
-                    .frame(minWidth: 44, alignment: .trailing)
-            }
-            .padding(.horizontal, 16)
-        }
-    }
-
-    private var bottomRow: some View {
-        HStack(spacing: 6) {
-            labeled(id: "hg.console.shot", icon: "camera", text: "截图") { takeShot() }
-            labeled(id: "hg.console.rate", icon: "gauge.with.dots.needle.33percent",
-                    text: session.rate == 1 ? "倍速" : String(format: "%g×", session.rate),
-                    on: popover == .rate || session.rate != 1) {
-                popover = popover == .rate ? nil : .rate; poke()
-            }
-            labeled(id: "hg.console.brightness", icon: "sun.max", text: "亮度", on: popover == .brightness) {
-                popover = popover == .brightness ? nil : .brightness; poke()
-            }
-            labeled(id: "hg.console.volume", icon: volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", text: "音量", on: popover == .volume) {
-                popover = popover == .volume ? nil : .volume; poke()
-            }
-            labeled(id: "hg.console.danmakuButton", icon: danmakuOn ? "text.bubble" : "text.bubble.badge.xmark",
-                    text: danmakuOn ? "弹幕" : "弹幕关", on: popover == .danmaku) {
-                popover = popover == .danmaku ? nil : .danmaku; poke()
-            }
-            labeled(id: "hg.console.ambient", icon: deskLight ? "light.max" : "light.min", text: "环境光", on: deskLight) {
-                withAnimation(.easeOut(duration: 0.3)) { deskLight.toggle() }
-                flash(deskLight ? "环境光投影：开" : "环境光投影：关"); poke()
-            }
-            .accessibilityValue(deskLight ? "on" : "off")
-            labeled(id: "hg.console.next", icon: "forward.end", text: "下一集", enabled: session.hasNext) {
-                session.next(); poke()
-            }
-            labeled(id: "hg.console.more", icon: "ellipsis", text: "更多") { onMore() }
-        }
-    }
-
-    /// 底排小方块：图标在上、文字在下
-    private func labeled(id: String, icon: String, text: String, on: Bool = false, enabled: Bool = true,
-                         action: @escaping () -> Void) -> some View {
-        block(id: id, label: text, on: on, enabled: enabled, action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(height: 22)
-                Text(text).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .padding(.horizontal, 2)
-        }
-    }
-
-    /// 参考图的深灰圆角方块
-    private var blockBackground: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(Color(white: 0.13))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 1))
-    }
-
-    private func block<C: View>(id: String, label: String, on: Bool = false, enabled: Bool = true,
-                                action: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
-        Button(action: action) {
-            ZStack {
-                blockBackground
-                if on { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.12)) }
-                content().foregroundStyle(.white.opacity(enabled ? 1 : 0.3))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(id)
-    }
-
-    private var progressRow: some View {
+    private var bottomBar: some View {
         HStack(spacing: 10) {
-            Text(fmt(seeking ? target : session.position)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
-            HGHeatBar(position: seeking ? target : session.position, duration: session.duration,
+            Text(fmt(session.position)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+            HGHeatBar(position: session.position, duration: session.duration,
                       heat: HGHeat.peaks(session.danmaku, duration: session.duration),
-                      active: seeking) { frac, phase in
+                      active: false) { frac, phase in
                 let d = session.duration
                 guard d > 0 else { return }
                 switch phase {
@@ -393,64 +262,291 @@ struct HGConsolePane: View {
             }
             .accessibilityIdentifier("hg.console.bar")
             Text(fmt(session.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+            Button {
+                dismissHint()
+                moreShown.toggle()
+            } label: {
+                Image(systemName: moreShown ? "xmark" : "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(moreShown ? .black : .white)
+                    .frame(width: 44, height: 44)
+                    .background(moreShown ? Color.white : Color(white: 0.16), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.08), lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(moreShown ? "收起更多" : "更多")
+            .accessibilityIdentifier("hg.console.more")
         }
-        .frame(height: 28)
+        .frame(height: 44)
     }
 
-    @ViewBuilder private var popoverView: some View {
-        switch popover {
-        case .danmaku:
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle(isOn: $danmakuOn) { Text("弹幕").font(.subheadline.weight(.semibold)).foregroundStyle(.white) }
+    // MARK: 「更多」：铺在触控板上，两行按钮 + 上方选项
+
+    private var morePanel: some View {
+        VStack(spacing: 10) {
+            if let sub { subPanel(sub).transition(.opacity.combined(with: .move(edge: .bottom))) }
+            socialRow
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    tile("list.number", "选集", id: "hg.console.episodes") { moreShown = false; onEpisodes() }
+                    tile("sparkles.tv", quality == .auto ? "清晰度" : quality.title, on: sub == .quality, id: "hg.console.quality") { toggleSub(.quality) }
+                    tile("gauge.with.dots.needle.33percent", session.rate == 1 ? "倍速" : String(format: "%g×", session.rate),
+                         on: sub == .rate, id: "hg.console.rate") { toggleSub(.rate) }
+                    tile(danmakuOn ? "text.bubble" : "text.bubble.badge.xmark", danmakuOn ? "弹幕" : "弹幕关",
+                         on: sub == .danmaku, id: "hg.console.danmakuButton") { toggleSub(.danmaku) }
+                    tile(fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
+                         fillWidth ? "完整画面" : "铺满", id: "hg.console.fill") { onToggleFill() }
+                    tile("arrow.up.left.and.arrow.down.right.rectangle", "沉浸式", on: immersive, id: "hg.console.immersive") {
+                        moreShown = false; onToggleImmersive()
+                    }
+                    tile(deskLight ? "light.max" : "light.min", "环境光", on: deskLight, id: "hg.console.ambient") {
+                        withAnimation(.easeOut(duration: 0.3)) { deskLight.toggle() }
+                        flash(deskLight ? "环境光投影：开" : "环境光投影：关")
+                    }
+                    tile("tv", castActive ? "停止投屏" : "投到电视", on: castActive, id: "hg.console.tv") { moreShown = false; onCast() }
+                    VStack(spacing: 4) {
+                        HGAirPlayButton().frame(width: 30, height: 26)
+                        Text("隔空播放").font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: 66, height: 62)
+                    .background(tileBackground(false))
+                    .accessibilityLabel("投屏")
+                    .accessibilityIdentifier("hg.console.airplay")
+                    if session.pip.supported {
+                        tile("pip.enter", "画中画", id: "hg.console.pip") { moreShown = false; session.pip.start() }
+                    }
+                    tile("camera", "截图", id: "hg.console.shot") { takeShot() }
+                    tile("lock.open", "锁定", id: "hg.console.lock") {
+                        moreShown = false; locked = true
+                        flash("已锁定，轻点触控板显示解锁")
+                    }
+                    tile("xmark", "退出", id: "hg.player.close") { moreShown = false; onBack() }
+                }
+            }
+            .scrollClipDisabled()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hg.console.morePanel")
+    }
+
+    @ViewBuilder private var socialRow: some View {
+        let liked = library.isLiked(session.episode.vid)
+        let fav = library.isFavorite(session.series.id)
+        let stat = session.episodeStat
+        HStack(spacing: 8) {
+            if session.series.source == .hongguo {
+                wide(liked ? "heart.fill" : "heart",
+                     stat?.likes.map { DDMedia.count($0 + (liked ? 1 : 0)) } ?? "点赞", on: liked, tint: liked ? HGTheme.accent : nil,
+                     id: "hg.console.like") {
+                    library.toggleLike(session.episode.vid, series: session.series)
+                }
+                wide("ellipsis.bubble", stat?.comments.map { DDMedia.count($0) } ?? "评论", id: "hg.console.comments") { onComments() }
+            }
+            wide(fav ? "star.fill" : "star", fav ? "已收藏" : "收藏", on: fav, tint: fav ? .yellow : nil, id: "hg.console.favorite") {
+                library.toggleFavorite(session.series)
+            }
+        }
+        .frame(height: 52)
+    }
+
+    private func toggleSub(_ s: Sub) { sub = sub == s ? nil : s }
+
+    @ViewBuilder private func subPanel(_ s: Sub) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch s {
+            case .quality:
+                HStack {
+                    Text("清晰度").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(qualityNote).font(.caption).foregroundStyle(.white.opacity(0.6))
+                }
+                HStack(spacing: 6) {
+                    ForEach(HGQuality.allCases) { q in
+                        choice(q.title, on: quality == q, id: "hg.console.quality.\(q.title)") {
+                            session.setQuality(q)
+                            if q != .auto, let w = HGQuality.pick(tiers: session.availableTiers, pref: q), w != q.rawValue {
+                                flash("本集没有 \(q.title)，用 \(w)P")
+                            }
+                        }
+                    }
+                }
+            case .rate:
+                Text("倍速").font(.subheadline.weight(.semibold))
+                HStack(spacing: 6) {
+                    ForEach(Self.rates, id: \.self) { r in
+                        choice(String(format: "%g×", r), on: r == session.rate, id: "hg.console.rate.\(r)") { session.setRate(r) }
+                    }
+                }
+            case .danmaku:
+                Toggle(isOn: $danmakuOn) { Text("弹幕").font(.subheadline.weight(.semibold)) }
                     .tint(.green)
                     .accessibilityIdentifier("hg.console.danmaku.toggle")
-                HStack(spacing: 6) {
-                    Text("位置").font(.caption).foregroundStyle(.white.opacity(0.6)).frame(width: 40, alignment: .leading)
-                    choice("影片区", on: !danmakuInConsole, id: "hg.console.danmaku.video") { danmakuInConsole = false; poke() }
-                    choice("触控区", on: danmakuInConsole, id: "hg.console.danmaku.console") { danmakuInConsole = true; poke() }
+                Group {
+                    optionRow("位置") {
+                        choice("影片区", on: !danmakuInConsole, id: "hg.console.danmaku.video") { danmakuInConsole = false }
+                        choice("触控板", on: danmakuInConsole, id: "hg.console.danmaku.console") { danmakuInConsole = true }
+                    }
+                    optionRow("密度") {
+                        ForEach(DYDanmakuPolicy.Density.allCases) { d in
+                            choice(d.title, on: danmakuDensity == d.rawValue, id: "hg.console.danmaku.density.\(d.rawValue)") { danmakuDensity = d.rawValue }
+                        }
+                    }
+                    optionRow("透明度") {
+                        ForEach(DYDanmakuStyle.opacities, id: \.value) { o in
+                            choice(o.title, on: abs(danmakuOpacity - o.value) < 0.01, id: "hg.console.danmaku.opacity.\(Int(o.value * 100))") { danmakuOpacity = o.value }
+                        }
+                    }
+                    optionRow("字号") {
+                        ForEach(DYDanmakuStyle.fontSizes, id: \.size) { f in
+                            choice(f.title, on: abs(danmakuFont - f.size) < 0.1, id: "hg.console.danmaku.font.\(Int(f.size))") { danmakuFont = f.size }
+                        }
+                    }
                 }
                 .disabled(!danmakuOn).opacity(danmakuOn ? 1 : 0.4)
             }
-            .padding(12)
-            .frame(width: 260)
-            .ddGlassCard()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, side)
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
-        case .rate:
-            HStack(spacing: 6) {
-                ForEach(Self.rates, id: \.self) { r in
-                    choice(String(format: "%g×", r), on: r == session.rate, id: "hg.console.rate.\(r)") {
-                        session.setRate(r); popover = nil; poke()
-                    }
-                }
-            }
-            .padding(10)
-            .ddGlassCard()
-            .padding(.horizontal, side)
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
-        case .volume, .brightness:
-            let isVol = popover == .volume
-            HGCapsuleSlider(icon: isVol ? (volume <= 0.01 ? "speaker.slash.fill" : "speaker.wave.2.fill") : "sun.max.fill",
-                            value: isVol ? Double(volume) : Double(brightness)) { v in
-                if isVol { volume = Float(v); HGSystemVolume.set(Float(v)) }
-                else { brightness = CGFloat(v); HGScreenBrightness.set(CGFloat(v)) }
-                poke()
-            }
-            .padding(10)
-            .ddGlassCard()
-            .padding(.horizontal, side)
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
-            .accessibilityIdentifier(isVol ? "hg.console.volume.slider" : "hg.console.brightness.slider")
-        case nil:
-            EmptyView()
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(white: 0.11)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hg.console.sub")
+    }
+
+    private var qualityNote: String {
+        let t = session.playingTier
+        guard t > 0 else { return "" }
+        let now = t >= 1000 ? "1080P" : "\(t)P"
+        return quality == .auto ? "自动 · 当前 \(now)" : "当前 \(now)"
+    }
+
+    private func optionRow<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(.white.opacity(0.6)).frame(width: 40, alignment: .leading)
+            content()
         }
     }
 
-    // MARK: 拖动层（参考图 1：预览居中、时间、集数，进度条跟手）
+    // MARK: 亮度 / 音量提示
+
+    private func adjustHUD(_ a: Adjust) -> some View {
+        let v = a == .volume ? Double(volume) : Double(brightness)
+        let icon = a == .brightness ? "sun.max.fill" : (v <= 0.01 ? "speaker.slash.fill" : v < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill")
+        return HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(width: 24)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.18))
+                    Capsule().fill(.white).frame(width: g.size.width * v)
+                }
+            }
+            .frame(width: 150, height: 6)
+            Text("\(Int((v * 100).rounded()))").font(.footnote.monospacedDigit().weight(.semibold)).frame(width: 30, alignment: .trailing)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Color(white: 0.14).opacity(0.92), in: Capsule())
+        .accessibilityIdentifier(a == .volume ? "hg.console.volume.hud" : "hg.console.brightness.hud")
+    }
+
+    // MARK: 首次提示
+
+    private var hintView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("触控板").font(.subheadline.weight(.semibold))
+            Group {
+                Text("双指上 / 下滑：下一集 / 上一集")
+                Text("双指右滑：沉浸式　双指左滑：详情")
+                Text("双指双击：铺满 / 完整画面")
+                Text("单指左边上下滑：亮度　右边：音量")
+                Text("单击暂停 / 继续　双击点赞　长按 2×")
+            }
+            .font(.caption).foregroundStyle(.white.opacity(0.75))
+        }
+        .foregroundStyle(.white)
+        .padding(14)
+        .background(Color(white: 0.12).opacity(0.9), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityIdentifier("hg.console.hint")
+    }
+
+    private func showHintOnce() {
+        guard !hintSeen else { return }
+        hintSeen = true
+        withAnimation(.easeOut(duration: 0.3)) { hint = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            withAnimation(.easeOut(duration: 0.4)) { hint = false }
+        }
+    }
+
+    private func dismissHint() { if hint { withAnimation(.easeOut(duration: 0.2)) { hint = false } } }
+
+    // MARK: 零件
+
+    private func tileBackground(_ on: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(on ? Color.white : Color(white: 0.13))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 1))
+    }
+
+    /// 第二行小方块：图标在上、文字在下
+    private func tile(_ icon: String, _ text: String, on: Bool = false, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(height: 24)
+                Text(text).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(on ? .black : .white)
+            .padding(.horizontal, 2)
+            .frame(width: 66, height: 62)
+            .background(tileBackground(on))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier(id)
+        .accessibilityValue(on ? "on" : "off")
+    }
+
+    /// 第一行宽按钮：图标 + 文字横排，三个等分
+    private func wide(_ icon: String, _ text: String, on: Bool = false, tint: Color? = nil, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 19, weight: .medium)).foregroundStyle(tint ?? .white)
+                Text(text).font(.subheadline.weight(.medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(tileBackground(false))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier(id)
+        .accessibilityValue(on ? "on" : "off")
+    }
+
+    private func choice(_ title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.footnote.weight(on ? .semibold : .regular).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(on ? .black : .white)
+                .padding(.horizontal, 6).frame(minHeight: 32)
+                .frame(maxWidth: .infinity)
+                .background(on ? Color.white : Color.white.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+        .accessibilityValue(on ? "on" : "off")
+    }
+
+    // MARK: 拖动层（预览居中、时间、集数，进度条跟手）
 
     private func seekLayer(_ size: CGSize) -> some View {
-        let reserved: CGFloat = bottomPad + 40 + 10 + 28 + 14
+        let reserved: CGFloat = bottomPad + 28 + 14
         let area = max(80, size.height - creaseTop - 6 - reserved)
         let textH: CGFloat = 52
         let aspect = max(0.4, min(2.4, session.videoAspect))
@@ -478,12 +574,16 @@ struct HGConsolePane: View {
             }
             .foregroundStyle(.white)
             Spacer(minLength: 6)
-            progressRow
-            Spacer().frame(height: 10)
-            Color.clear.frame(height: 40)
+            HStack(spacing: 10) {
+                Text(fmt(target)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+                HGHeatBar(position: target, duration: session.duration,
+                          heat: HGHeat.peaks(session.danmaku, duration: session.duration), active: true) { _, _ in }
+                Text(fmt(session.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+            }
+            .frame(height: 28)
         }
         .padding(.horizontal, side)
-        .padding(.bottom, bottomPad)
+        .padding(.bottom, bottomPad + 8)
         .allowsHitTesting(false)
     }
 
@@ -493,7 +593,7 @@ struct HGConsolePane: View {
         ZStack {
             if lockHint {
                 Button {
-                    locked = false; lockHint = false; controlsShown = true
+                    locked = false; lockHint = false
                     flash("已解锁")
                 } label: {
                     Label("解锁", systemImage: "lock.fill").font(.subheadline.weight(.semibold))
@@ -523,7 +623,6 @@ struct HGConsolePane: View {
     // MARK: 截图
 
     private func takeShot() {
-        poke()
         Task { @MainActor in
             guard let img = await session.snapshot() else { flash("截图失败"); return }
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
@@ -536,37 +635,204 @@ struct HGConsolePane: View {
         }
     }
 
-    // MARK: 零件
-
-    private func tile<L: View>(id: String, on: Bool = false, @ViewBuilder label: () -> L, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            label()
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .background(.white.opacity(on ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .ddGlassRounded(10)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-    }
-
-    private func choice(_ title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.footnote.weight(on ? .semibold : .regular).monospacedDigit())
-                .foregroundStyle(on ? .black : .white)
-                .padding(.horizontal, 10).frame(minHeight: 32)
-                .frame(maxWidth: .infinity)
-                .background(on ? Color.white : Color.white.opacity(0.1), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-        .accessibilityValue(on ? "on" : "off")
-    }
-
     private func fmt(_ t: Double) -> String {
         guard t.isFinite, t >= 0 else { return "00:00" }
         let s = Int(t); return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+}
+
+// MARK: - 触控板手势宿主（UIKit）
+/// SwiftUI 手势分不清单指 / 双指、也不好做「单击立刻生效 + 双击撤回」，下沉 UIKit：
+/// 单指 tap（双击在这里按 0.35 秒内同一处判定）、单指 pan（起手定轴）、长按、双指 pan（一次只认一个方向）、双指双击。
+struct HGTrackpadSurface: UIViewRepresentable {
+    enum Swipe { case up, down, left, right }
+    var onTap: () -> Void
+    var onDoubleTap: () -> Void
+    var onPanBegan: (Axis, CGPoint, CGSize) -> Void
+    var onPanChanged: (CGSize) -> Void
+    /// 参数：是否被取消（第二根手指落下 / 系统打断）
+    var onPanEnded: (Bool) -> Void
+    var onHold: (Bool) -> Void
+    /// 长按后手指下滑一段 = true（锁定 2×），上滑一段 = false（解锁）
+    var onHoldLock: (Bool) -> Void
+    var onSwipe: (Swipe) -> Void
+    var onTwoFingerDoubleTap: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        let c = context.coordinator
+        c.view = v
+        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tap(_:)))
+        let twoTap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.twoTap(_:)))
+        twoTap.numberOfTouchesRequired = 2
+        twoTap.numberOfTapsRequired = 2
+        let long = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.long(_:)))
+        long.minimumPressDuration = DYBoostTiming.holdSeconds
+        long.allowableMovement = 12
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        let two = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.two(_:)))
+        two.minimumNumberOfTouches = 2
+        two.maximumNumberOfTouches = 2
+        for g in [tap, twoTap, long, pan, two] as [UIGestureRecognizer] { g.delegate = c; v.addGestureRecognizer(g) }
+        c.long = long; c.pan = pan; c.two = two
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.parent = self }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: HGTrackpadSurface
+        weak var view: UIView?
+        weak var long: UILongPressGestureRecognizer?
+        weak var pan: UIPanGestureRecognizer?
+        weak var two: UIPanGestureRecognizer?
+        private var lastTap = Date.distantPast
+        private var lastTapAt = CGPoint.zero
+        private var holding = false
+        private var holdEnd = Date.distantPast
+        private var holdStartY: CGFloat = 0
+        private var holdLocked = false
+        private var panActive = false
+        private var twoFired = false
+        init(_ p: HGTrackpadSurface) { parent = p }
+
+        @objc func tap(_ g: UITapGestureRecognizer) {
+            // 长按松手系统会补一个单击，吞掉
+            if holding || Date().timeIntervalSince(holdEnd) < 0.6 { return }
+            let pt = g.location(in: view), now = Date()
+            if now.timeIntervalSince(lastTap) < 0.35, hypot(pt.x - lastTapAt.x, pt.y - lastTapAt.y) < 60 {
+                lastTap = .distantPast
+                parent.onDoubleTap()
+                return
+            }
+            lastTap = now; lastTapAt = pt
+            parent.onTap()
+        }
+
+        @objc func twoTap(_ g: UITapGestureRecognizer) {
+            lastTap = .distantPast
+            parent.onTwoFingerDoubleTap()
+        }
+
+        @objc func long(_ g: UILongPressGestureRecognizer) {
+            switch g.state {
+            case .began:
+                holding = true; holdLocked = false
+                holdStartY = g.location(in: view).y
+                g.allowableMovement = .greatestFiniteMagnitude
+                parent.onHold(true)
+            case .changed:
+                let dy = g.location(in: view).y - holdStartY
+                if !holdLocked, abs(dy) > 50 { holdLocked = true; parent.onHoldLock(dy > 0) }
+            case .ended, .cancelled, .failed:
+                g.allowableMovement = 12
+                if holding { holding = false; holdEnd = Date(); parent.onHold(false) }
+            default: break
+            }
+        }
+
+        @objc func pan(_ g: UIPanGestureRecognizer) {
+            guard let v = view else { return }
+            let t = g.translation(in: v)
+            switch g.state {
+            case .began:
+                panActive = true
+                let at = g.location(in: v)
+                parent.onPanBegan(abs(t.x) >= abs(t.y) ? .horizontal : .vertical,
+                                  CGPoint(x: at.x - t.x, y: at.y - t.y), v.bounds.size)
+                parent.onPanChanged(CGSize(width: t.x, height: t.y))
+            case .changed:
+                parent.onPanChanged(CGSize(width: t.x, height: t.y))
+            case .ended:
+                if panActive { panActive = false; parent.onPanEnded(false) }
+            case .cancelled, .failed:
+                if panActive { panActive = false; parent.onPanEnded(true) }
+            default: break
+            }
+        }
+
+        @objc func two(_ g: UIPanGestureRecognizer) {
+            guard let v = view else { return }
+            switch g.state {
+            case .began:
+                twoFired = false
+                // 第二根手指落下：单指快进 / 调节作废
+                if let pan, pan.state == .began || pan.state == .changed { pan.isEnabled = false; pan.isEnabled = true }
+            case .changed, .ended:
+                guard !twoFired else { return }
+                let t = g.translation(in: v), vel = g.velocity(in: v)
+                let dist = hypot(t.x, t.y)
+                guard dist >= 56 || (dist > 26 && hypot(vel.x, vel.y) > 600) else { return }
+                let horizontal = abs(t.x) > abs(t.y)
+                // 斜着划不算：主方向要比另一方向大 30%
+                guard max(abs(t.x), abs(t.y)) > min(abs(t.x), abs(t.y)) * 1.3 else { return }
+                twoFired = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                parent.onSwipe(horizontal ? (t.x < 0 ? .left : .right) : (t.y < 0 ? .up : .down))
+            default: break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            if g === pan { return g.numberOfTouches <= 1 && !holding }
+            if g === two { return !holding }
+            return true
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool {
+            // 单指拖着再落第二根指头：双指要能接管（began 里取消单指）
+            (g === two && o === pan) || (g === pan && o === two)
+        }
+    }
+}
+
+// MARK: - 双指左滑收起（评论 / 详情这种自带滚动的区域用）
+/// 识别器挂在窗口上、不吞触摸（cancelsTouchesInView = false），只认落在本视图范围里的双指左滑；单指滚动照常。
+struct HGTwoFingerSwipeCatcher: UIViewRepresentable {
+    var onLeft: () -> Void
+    func makeUIView(context: Context) -> CatcherView {
+        let v = CatcherView(); v.onLeft = onLeft; v.isUserInteractionEnabled = false; v.backgroundColor = .clear
+        return v
+    }
+    func updateUIView(_ v: CatcherView, context: Context) { v.onLeft = onLeft }
+
+    final class CatcherView: UIView, UIGestureRecognizerDelegate {
+        var onLeft: () -> Void = {}
+        private var rec: UIPanGestureRecognizer?
+        private var fired = false
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let rec { rec.view?.removeGestureRecognizer(rec); self.rec = nil }
+            guard let w = window else { return }
+            let r = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+            r.minimumNumberOfTouches = 2; r.maximumNumberOfTouches = 2
+            r.cancelsTouchesInView = false
+            r.delegate = self
+            w.addGestureRecognizer(r)
+            rec = r
+        }
+        @objc private func pan(_ g: UIPanGestureRecognizer) {
+            switch g.state {
+            case .began: fired = false
+            case .changed, .ended:
+                guard !fired else { return }
+                let t = g.translation(in: self), v = g.velocity(in: self)
+                if -t.x >= 56 || (-t.x > 26 && -v.x > 600), abs(t.x) > abs(t.y) * 1.3 {
+                    fired = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onLeft()
+                }
+            default: break
+            }
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            window != nil && !isHidden && bounds.contains(touch.location(in: self))
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
     }
 }
 

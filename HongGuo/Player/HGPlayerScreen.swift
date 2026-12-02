@@ -176,15 +176,43 @@ struct HGPlayerScreen: View {
                 pager
                     .frame(width: layout.videoSize.width, height: layout.videoSize.height)
                     .clipped()
-                if layout.resident && !layout.sideBySide {
-                    // 竖屏半折叠（桌面）：下半屏 = 全黑操作台
-                    HGConsolePane(session: session, deskLight: $deskLight, controlsShown: $consoleControls,
+                if layout.resident && !layout.sideBySide && showsComments {
+                    // 桌面姿态点了「更多 → 评论」：评论直接铺在触控板上，双指左滑 / 关闭键收起
+                    HGCommentPanel(series: session.series, episode: session.episode, total: session.episodeStat?.comments,
+                                   session: session,
+                                   onClose: { showComments = false },
+                                   fillsPane: true, trailingInset: layout.trailingInset)
+                        .id(session.episode.vid)
+                        .padding(.top, layout.creaseInset)
+                        .background(Color.black)
+                        .overlay { HGTwoFingerSwipeCatcher { showComments = false }.allowsHitTesting(false) }
+                        .frame(width: layout.paneSize.width, height: layout.paneSize.height)
+                        .clipped()
+                        .offset(x: layout.paneOrigin.x, y: layout.paneOrigin.y)
+                        .transition(.move(edge: .bottom))
+                        .accessibilityIdentifier("hg.comments.console")
+                } else if layout.resident && !layout.sideBySide {
+                    // 竖屏半折叠（桌面）：下半屏 = 笔记本触控板
+                    HGConsolePane(session: session, deskLight: $deskLight, moreShown: $consoleControls,
                                   danmakuOn: $danmakuOn, danmakuInConsole: $danmakuInConsole,
                                   creaseTop: layout.creaseInset, videoHeight: layout.videoSize.height,
                                   bottomInset: DYDuoMetrics.windowBottomInset,
+                                  immersive: clean, fillWidth: fillWidth, castActive: cast.active,
                                   onBack: { if let feed { feed.back() } else { dismiss() } },
                                   onEpisodes: { if let feed { feed.openSeries(session.position) } else { showEpisodes = true } },
-                                  onMore: { showMore = true },
+                                  onComments: {
+                                      let locked = session.episode.number > HGCommentPolicy.publicEpisodes
+                                      if locked { flash("第 \(HGCommentPolicy.publicEpisodes) 集以后的评论，目前不支持观看") }
+                                      else { consoleControls = false; showComments = true }
+                                  },
+                                  onLikeBurst: { likeBurst() },
+                                  onToggleImmersive: { toggleConsoleImmersive() },
+                                  onToggleFill: {
+                                      withAnimation(.easeOut(duration: 0.25)) { fillWidth.toggle(); userScale = 1 }
+                                      flash(fillWidth ? "铺满全屏" : "完整画面")
+                                  },
+                                  onCast: { if cast.active { stopCast() } else { castToTV() } },
+                                  onDetail: { openAllEpisodes() },
                                   flash: { flash($0) },
                                   onNext: {
                                       if let feed { feed.next() }
@@ -322,7 +350,8 @@ struct HGPlayerScreen: View {
         // 沉浸式：播放满 5 秒藏菜单；暂停立刻出菜单
         .onChange(of: wantsAutoClean, initial: true) { _, want in scheduleClean(want) }
         .onChange(of: pausedByUser) { _, paused in
-            if paused && clean { withAnimation(.easeOut(duration: 0.2)) { clean = false } }
+            // 桌面触控板：单击就是暂停 / 继续，沉浸式只由双指右滑开关，暂停不退出
+            if paused && clean && !consoleShown { withAnimation(.easeOut(duration: 0.2)) { clean = false } }
         }
         .onAppear {
             // 推荐页滑到下一部：上一部在沉浸式就直接接着沉浸
@@ -369,6 +398,21 @@ struct HGPlayerScreen: View {
             immersive.override = true
             withAnimation(.easeOut(duration: 0.2)) { clean = true }
             flash("沉浸式：暂停时显示菜单，播放 5 秒后自动隐藏")
+        }
+    }
+
+    /// 触控板双指右滑：开沉浸式（藏菜单只留画面 + 触控板），再滑一次关掉
+    private func toggleConsoleImmersive() {
+        if clean {
+            immersive.override = false
+            cleanTask?.cancel(); cleanTask = nil
+            withAnimation(.easeOut(duration: 0.2)) { clean = false }
+            flash("已退出沉浸式")
+        } else {
+            immersive.override = true
+            consoleControls = false
+            withAnimation(.easeOut(duration: 0.2)) { clean = true }
+            flash("沉浸式：双指右滑退出")
         }
     }
 
@@ -971,9 +1015,6 @@ struct HGPlayerScreen: View {
                     if session.pip.supported {
                         moreItem("pip.enter", "画中画", id: "hg.more.pip") { showMore = false; session.pip.start() }
                     }
-                    if session.videoAspect > 1.05 {
-                        moreItem("rotate.right", landscape ? "竖屏" : "横屏", id: "hg.more.rotate") { showMore = false; setOrientation(landscape: !landscape) }
-                    }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     sheetGroup("播放")
@@ -1177,6 +1218,11 @@ struct HGPlayerScreen: View {
 
     private func doubleTapLike() {
         if !library.isLiked(session.episode.vid) { library.toggleLike(session.episode.vid, series: session.series) }
+        likeBurst()
+    }
+
+    /// 画面中间冒一个心
+    private func likeBurst() {
         withAnimation(.spring(duration: 0.25)) { heartBurst = true }
         Task { try? await Task.sleep(for: .milliseconds(650)); withAnimation(.easeOut(duration: 0.2)) { heartBurst = false } }
     }

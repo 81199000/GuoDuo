@@ -130,6 +130,7 @@ struct HGDetailTabletop: View {
     let current: Int?
     let resumeTitle: String
     let play: (Int, Bool) -> Void
+    var backToVideo = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -151,6 +152,8 @@ struct HGDetailTabletop: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("hg.tabletop.episodes")
         }
+        // 触控板模式：详情里双指左滑 = 回到视频接着放（从播放页进来的才有视频可回）
+        .overlay { if backToVideo { HGTwoFingerSwipeCatcher { dismiss() }.allowsHitTesting(false) } }
     }
 }
 

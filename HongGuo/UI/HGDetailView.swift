@@ -4,6 +4,8 @@ struct HGDetailView: View {
     let series: HGSeries
     /// 从播放页打开时：点播放交回播放页自己切集，不再开一个新播放页
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
+    /// 推荐页进来的：双指左滑回推荐页那部剧接着放
+    var fromFeed = false
     @State private var detail: HGDetail?
     @State private var error: String?
     @State private var playing: HGPlayerRequest?
@@ -30,7 +32,7 @@ struct HGDetailView: View {
             if let crease = HGTabletop.crease(geo) {
                 HGDetailTabletop(series: resolvedSeries, detail: detail, crease: crease,
                                  current: library.progress(for: series.id)?.episodeIndex,
-                                 resumeTitle: continueTitle) { start(at: $0, resume: $1) }
+                                 resumeTitle: continueTitle, backToVideo: onPlay != nil || fromFeed) { start(at: $0, resume: $1) }
             } else {
                 regular
             }
