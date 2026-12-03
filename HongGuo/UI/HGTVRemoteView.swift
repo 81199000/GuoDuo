@@ -32,7 +32,7 @@ struct HGTVRemoteView: View {
                 }
                 .accessibilityIdentifier("hg.tvr.scan")
             } footer: { Text("手机和电视要在同一个 Wi‑Fi。电视上要先装好 GuoDuo TV（我的 → 设置 → 安装到电视）。") }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
 
             if !store.devices.isEmpty {
                 Section("我的电视") {
@@ -48,7 +48,7 @@ struct HGTVRemoteView: View {
                         .swipeActions { Button("忘记", role: .destructive) { store.forget(tv) } }
                     }
                 }
-                .listRowBackground(HGTheme.surface)
+                .listRowBackground(HGTheme.groupedRow)
             }
 
             Section {
@@ -70,7 +70,7 @@ struct HGTVRemoteView: View {
                     }
                 }
             } header: { Text("局域网里的电视") }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
 
             Section {
                 HStack {
@@ -81,10 +81,10 @@ struct HGTVRemoteView: View {
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(HGTheme.accent) }
             } header: { Text("手动输入") } footer: { Text("地址在电视「手机遥控」二维码下面，如 192.168.1.20:8765。") }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
         }
         .scrollContentBackground(.hidden)
-        .background(HGTheme.background)
+        .background(HGTheme.groupedBackground)
         .navigationTitle("连接遥控器")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

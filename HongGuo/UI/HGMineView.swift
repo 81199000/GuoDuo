@@ -757,7 +757,7 @@ extension HGCloudHistoryRow {
     }
 }
 
-/// 设置：iOS 设置同款——每行左边一个彩色圆角图标块，按「外观 / 播放 / 缓存 / 账号」分组，
+/// 设置：苹果「设置」同款——分组列表、统一灰色图标块、绿色开关，按「外观 / 播放 / 缓存 / 账号」分组，
 /// 首页样式改叫「首页主题」（奈飞 / 红果），储存空间改叫「缓存管理」并直接显示当前缓存占用
 struct HGMineSettings: View {
     let signedIn: Bool
@@ -793,7 +793,7 @@ struct HGMineSettings: View {
             } header: { Text("外观") } footer: {
                 Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。" : "奈飞：大海报 + 一行一个榜单，横着滑。")
             }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
 
             Section {
                 HGSettingRow(icon: "sun.max.fill", tint: .orange, title: "环境光") {
@@ -804,21 +804,21 @@ struct HGMineSettings: View {
                     .accessibilityIdentifier("hg.settings.ambient")
                 }
                 HGSettingRow(icon: "text.bubble.fill", tint: .blue, title: "弹幕") {
-                    Toggle("弹幕", isOn: $danmakuOn).labelsHidden().tint(HGTheme.accent)
+                    Toggle("弹幕", isOn: $danmakuOn).labelsHidden().tint(HGTheme.toggleOn)
                 }
                 HGSettingRow(icon: "headphones", tint: .purple, title: "听书模式", subtitle: "退出 App 后继续播放声音") {
-                    Toggle("听书模式", isOn: $bgPlay).labelsHidden().tint(HGTheme.accent)
+                    Toggle("听书模式", isOn: $bgPlay).labelsHidden().tint(HGTheme.toggleOn)
                 }
                 HGSettingRow(icon: "arrow.up.left.and.arrow.down.right", tint: .teal, title: "自动沉浸式",
                              subtitle: "播放 5 秒自动隐藏菜单，暂停时显示") {
-                    Toggle("自动沉浸式", isOn: $autoImmersive).labelsHidden().tint(HGTheme.accent)
+                    Toggle("自动沉浸式", isOn: $autoImmersive).labelsHidden().tint(HGTheme.toggleOn)
                         .accessibilityIdentifier("hg.settings.autoImmersive")
                 }
                 .onChange(of: autoImmersive) { _, _ in HGImmersive.shared.override = nil }
             } header: { Text("播放") } footer: {
                 Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。")
             }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
 
             Section {
                 NavigationLink { DYStorageScreen() } label: {
@@ -833,7 +833,7 @@ struct HGMineSettings: View {
                 }
                 .accessibilityIdentifier("hg.settings.cache")
             } header: { Text("存储") }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
 
             // 乌力 wuli-tv-install：手机经 ADB 把电视版 APK 推到家里的安卓电视
             Section {
@@ -846,7 +846,7 @@ struct HGMineSettings: View {
                 }
                 .accessibilityIdentifier("hg.mine.tvInstall")
             } header: { Text("设备") }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
 
             Section {
                 NavigationLink { FCFeedbackScreen() } label: {
@@ -866,7 +866,7 @@ struct HGMineSettings: View {
                 }
                 .accessibilityIdentifier("hg.settings.myFeedback")
             } header: { Text("反馈") }
-            .listRowBackground(HGTheme.surface)
+            .listRowBackground(HGTheme.groupedRow)
 
             HGAboutSection()
 
@@ -877,15 +877,16 @@ struct HGMineSettings: View {
                     }
                     .accessibilityIdentifier("hg.mine.logout")
                 }
-                .listRowBackground(HGTheme.surface)
+                .listRowBackground(HGTheme.groupedRow)
             }
         }
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(HGTheme.background)
-        // 菜单选择器的当前值用中性灰，强调色只留给开关
+        .background(HGTheme.groupedBackground)
+        // 苹果设置同款：菜单当前值灰色，开关绿色
         .tint(HGTheme.textSecondary)
         .navigationTitle("设置")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .task { await loadCacheSize() }
     }
 
@@ -896,7 +897,7 @@ struct HGMineSettings: View {
     }
 }
 
-/// 设置行：左单色玻璃图标块（与「更多」面板的选项块同一套薄片色）+ 标题 / 小字说明 + 右侧控件。
+/// 设置行：苹果「设置」同款 29pt 圆角图标块（统一系统灰底白图标）+ 标题 / 小字说明 + 右侧控件。
 /// `tint` 保留只为兼容旧调用，图标块不再按行换色。
 struct HGSettingRow<Trailing: View>: View {
     let icon: String
@@ -906,17 +907,15 @@ struct HGSettingRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: 12) {
-            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(HGTheme.textPrimary.opacity(0.82))
-                .frame(width: 30, height: 30)
-                .background(HGTheme.tileOffFill, in: shape)
-                .overlay(shape.strokeBorder(HGTheme.tileOffStroke, lineWidth: 0.5))
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 29, height: 29)
+                .background(HGTheme.settingIconFill.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body).foregroundStyle(HGTheme.textPrimary)
-                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(HGTheme.textTertiary) }
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(HGTheme.textSecondary) }
             }
             Spacer(minLength: 8)
             trailing()
