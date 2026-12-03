@@ -144,7 +144,7 @@ struct HGAboutSection: View {
     var body: some View {
         Section {
             NavigationLink { HGAboutScreen() } label: {
-                HGSettingRow(icon: "info.circle.fill", tint: .gray, title: "关于 GuoDuo") {
+                HGSettingRow(icon: "info.circle.fill", tint: HGTheme.settingGray, title: "关于 GuoDuo") {
                     Text("v\(HGUpdateChecker.currentVersion)").font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
                 }
             }
@@ -191,7 +191,7 @@ struct HGAboutScreen: View {
 
             Section {
                 Button { Task { await check() } } label: {
-                    HGSettingRow(icon: "arrow.triangle.2.circlepath", tint: .blue, title: "检查更新") {
+                    HGSettingRow(icon: "arrow.triangle.2.circlepath", tint: HGTheme.settingBlue, title: "检查更新") {
                         switch state {
                         case .idle: EmptyView()
                         case .checking: ProgressView().controlSize(.small)
@@ -203,11 +203,11 @@ struct HGAboutScreen: View {
                 .disabled(state == .checking)
                 .accessibilityIdentifier("hg.about.check")
                 Button { openURL(HGUpdateChecker.releasesURL) } label: {
-                    HGSettingRow(icon: "list.bullet.rectangle.fill", tint: .indigo, title: "历史版本与更新说明") { link }
+                    HGSettingRow(icon: "list.bullet.rectangle.fill", tint: HGTheme.settingBlue, title: "历史版本与更新说明") { link }
                 }
                 .accessibilityIdentifier("hg.about.releases")
                 Button { openURL(HGUpdateChecker.repoURL) } label: {
-                    HGSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: Color(white: 0.32), title: "GuoDuo 开源仓库",
+                    HGSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: HGTheme.settingGray, title: "GuoDuo 开源仓库",
                                  subtitle: HGUpdateChecker.repo) { link }
                 }
                 .accessibilityIdentifier("hg.about.repo")

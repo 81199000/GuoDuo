@@ -27,7 +27,7 @@ struct HGTVRemoteView: View {
         List {
             Section {
                 Button { scanning = true } label: {
-                    HGSettingRow(icon: "qrcode.viewfinder", tint: HGTheme.accent, title: "扫电视上的二维码",
+                    HGSettingRow(icon: "qrcode.viewfinder", tint: HGTheme.settingBlue, title: "扫电视上的二维码",
                                  subtitle: "遥控码：电视首页右上角「手机遥控」\n登录码：电视的登录页，扫完用手机账号直接登录电视") { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.tvr.scan")
@@ -38,7 +38,7 @@ struct HGTVRemoteView: View {
                 Section("我的电视") {
                     ForEach(store.devices) { tv in
                         Button { open = tv } label: {
-                            HGSettingRow(icon: "tv.fill", tint: .teal, title: tv.name,
+                            HGSettingRow(icon: "tv.fill", tint: HGTheme.settingBlue, title: tv.name,
                                          subtitle: online[tv.id] == true ? "在线 · 点开遥控" : online[tv.id] == false ? "离线：电视没开 GuoDuo TV 或不在同一 Wi‑Fi" : "\(tv.host):\(tv.port)") {
                                 Circle().fill(online[tv.id] == true ? Color.green : Color.gray.opacity(0.5)).frame(width: 8, height: 8)
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(HGTheme.textTertiary)
@@ -55,7 +55,7 @@ struct HGTVRemoteView: View {
                 let fresh = browser.found.filter { f in !store.devices.contains { $0.id == f.id } }
                 ForEach(fresh) { tv in
                     Button { Task { await connect(tv) } } label: {
-                        HGSettingRow(icon: "tv", tint: .gray, title: tv.name, subtitle: "\(tv.host):\(tv.port) · 点击连接") { EmptyView() }
+                        HGSettingRow(icon: "tv", tint: HGTheme.settingGray, title: tv.name, subtitle: "\(tv.host):\(tv.port) · 点击连接") { EmptyView() }
                     }
                     .accessibilityIdentifier("hg.tvr.found")
                 }

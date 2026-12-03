@@ -22,6 +22,12 @@ enum HGTheme {
     static let groupedRow = Color(uiColor: .secondarySystemGroupedBackground)
     static let toggleOn = Color(uiColor: .systemGreen)
     static let settingIconFill = Color(uiColor: .systemGray)
+    /// 设置图标块只用这 5 个系统色（苹果设置同款），按分组定色，不一行一个色
+    static let settingGray = Color(uiColor: .systemGray)
+    static let settingBlue = Color(uiColor: .systemBlue)
+    static let settingOrange = Color(uiColor: .systemOrange)
+    static let settingGreen = Color(uiColor: .systemGreen)
+    static let settingRed = Color(uiColor: .systemRed)
     static let radius: CGFloat = 10
     static let radiusSmall: CGFloat = 6
 
