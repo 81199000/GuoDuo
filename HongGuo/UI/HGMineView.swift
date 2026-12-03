@@ -882,6 +882,8 @@ struct HGMineSettings: View {
         }
         .scrollContentBackground(.hidden)
         .background(HGTheme.background)
+        // 菜单选择器的当前值用中性灰，强调色只留给开关
+        .tint(HGTheme.textSecondary)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadCacheSize() }
@@ -894,7 +896,8 @@ struct HGMineSettings: View {
     }
 }
 
-/// 设置行：左彩色圆角图标块 + 标题 / 小字说明 + 右侧控件
+/// 设置行：左单色玻璃图标块（与「更多」面板的选项块同一套薄片色）+ 标题 / 小字说明 + 右侧控件。
+/// `tint` 保留只为兼容旧调用，图标块不再按行换色。
 struct HGSettingRow<Trailing: View>: View {
     let icon: String
     let tint: Color
@@ -904,11 +907,13 @@ struct HGSettingRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 29, height: 29)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(HGTheme.textPrimary.opacity(0.82))
+                .frame(width: 30, height: 30)
+                .background(HGTheme.tileOffFill, in: shape)
+                .overlay(shape.strokeBorder(HGTheme.tileOffStroke, lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body).foregroundStyle(HGTheme.textPrimary)
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(HGTheme.textTertiary) }
