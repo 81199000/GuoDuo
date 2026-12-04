@@ -236,7 +236,9 @@ globalThis.HG = {
     return normEpisodes(web);
   }); },
   // 只返回原生能播的编码；签名和 contentKey 原样透传，不改动。
-  source(callId, vid, quality) {
+  // stage（2026-12-04，App build ≥ 本版传入）：'single' 只走绿果移植的 single 路线，失败就抛错让 App 去试原生绿果核心；
+  // 'rest' 跳过 single 走老路线 + 官网兜底；不传 = 全流程（老 App 原生绿果失败后调这个）。
+  source(callId, vid, quality, stage) {
     const controller = new AbortController(); controllers.set(callId, controller);
     wrap(callId, async () => {
       try {
@@ -251,8 +253,11 @@ globalThis.HG = {
         // 仍是空包就记 5 分钟「App 不可用」，期间直接走官网兜底（完整一集 360P H.264，不加密），省掉每集 3~4 秒白等。
         let s, lastErr;
         // 2026-12-02 起先走 single 路线（照绿果 core 1.1.7：新注册画像 + 真 X-Argus/X-Ladon），失败再走上游老路线。
-        try { s = await fetchSinglePlay(String(vid), { signal: controller.signal }); Native.log(`source single ok vid=${vid}`); }
-        catch (e) { lastErr = e; Native.log(`source single fail vid=${vid} ${e.code || ''} ${String(e.message).slice(0, 80)}`); }
+        if (stage !== 'rest') {
+          try { s = await fetchSinglePlay(String(vid), { signal: controller.signal }); Native.log(`source single ok vid=${vid}`); }
+          catch (e) { lastErr = e; Native.log(`source single fail vid=${vid} ${e.code || ''} ${String(e.message).slice(0, 80)}`); }
+          if (!s && stage === 'single') throw lastErr;
+        }
         if (!s && Date.now() >= appPlayDownUntil && !controller.signal.aborted) {
           for (let round = 0; round < 2 && !s; round++) {
             if (round) await new Promise(r => setTimeout(r, 600));

@@ -65,7 +65,7 @@ final class HGCore: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
         // 先用热更下来、验签通过的核心（HGCoreUpdater），没有或跑挂了再用 App 自带的
         context = ctx
-        if HGCore.overrideScript == nil, let hot = HGCoreUpdater.localScript() {
+        if HGCore.overrideScript == nil, !HGCore.skipHot, let hot = HGCoreUpdater.localScript() {
             ctx.evaluateScript(hot.text, withSourceURL: hot.url)
             if let hg = ctx.objectForKeyedSubscript("HG"), !hg.isUndefined {
                 version = hot.version
@@ -99,10 +99,17 @@ final class HGCore: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     /// 启动后查一次热更新，有新的就换上
     static func startHotUpdate() {
+        if skipHot { return } // 自测 App 自带核心（DEBUG + HG_NO_HOT=1）
         Task.detached(priority: .utility) {
             if await HGCoreUpdater.checkForUpdate() { HGCore.shared.reloadWhenIdle() }
         }
     }
+
+    #if DEBUG
+    static let skipHot = ProcessInfo.processInfo.environment["HG_NO_HOT"] == "1"
+    #else
+    static let skipHot = false
+    #endif
 
     /// 命令行自测时指定 hgcore.js 路径（App 内走 Bundle）。
     nonisolated(unsafe) static var overrideScript: URL?

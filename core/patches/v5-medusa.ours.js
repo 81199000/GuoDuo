@@ -5,7 +5,8 @@ function flt(tag, value) { const b = Buffer.alloc(4); b.writeFloatLE(value); ret
 function protoX(fields) { return Buffer.concat(fields.map(f => f[2] === 'flt' ? flt(f[0], f[1]) : proto([f]))); }
 const SEC_TOKEN = 'A' + PROCESS_NONCE.slice(0, 24);
 function medusa(query, f13, ts, who) {
-  const flags = Buffer.from('4480000000000000', 'hex');
+  // 2026-12-04 照绿果 1.1.10 CLEAN_DEVICE_FLAGS 清零（原 4480000000000000）
+  const flags = Buffer.alloc(8);
   const now = Date.now(), brand = who.device_brand || 'HONOR', dt = who.device_type;
   const device = protoX([[1,1,'sint'],[2,2,'sint'],[3,'8662'],[4,who.device_id],[5,SEC_TOKEN],[6,'!noperm!'],
     [7,-888888,'sint'],[8,-888888,'sint'],[9,3,'sint'],[10,-888888,'sint'],[11,'!notset!'],[12,'Asia/Shanghai,8'],[13,'zh_CN'],

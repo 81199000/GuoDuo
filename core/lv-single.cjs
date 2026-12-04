@@ -5,20 +5,27 @@
 //       2) 用 /novel/player/video_model/v1/ 单集接口 + V5(含 Argus/Ladon) 取片源；
 //       3) 返回结构对齐上游 fetchAppPlayUrl 的解析入口，交给原有清洗逻辑。
 // 算法复用上游 playback-signature.js / playback-v5.js / app-source.js 已有实现，不改 upstream/ 文件。
+// 2026-12-04 对齐绿果 1.1.10（faa878c）：签名风控标记位全清零（Gorgon/Medusa/Argus）、设备画像统一荣耀 PGT-AN10 / 7.4.3.32、
+// 注册走 log5-applog-lq 优先。改完这个文件发热更新即可，手机不用发版（见 docs 与 scripts/publish_core.py）。
 const crypto = require('node:crypto');
 const { gzipSync, gunzipSync } = require('node:zlib');
 const { signPlaybackV5: signRaw } = require('./upstream/playback-v5.js');
-const { Argus, Ladon } = require('./upstream/playback-signature.js');
+const { Ladon, ProtoBuf, Simon } = require('./upstream/playback-signature.js');
+const sm3 = require('./upstream/sm3.js');
 const appSource = require('./upstream/app-source.js');
 
 const LICENSE_ID = 1611921764n;
-const UA = 'com.phoenix.read/73932 (Linux; U; Android 14; zh_CN; 23127PN0CC; Build/UKQ1.230804.001; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)';
-const PLAY_UA = 'com.phoenix.read/73932 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)';
+// 绿果 1.1.10 config.rs default_device_profile：注册、播放、video_tab 全用这一套
+const PROFILE = { version_code: '74332', version_name: '7.4.3.32', device_brand: 'HONOR', device_manufacturer: 'HONOR', device_type: 'PGT-AN10',
+  os_version: '12', os_api: '31', channel: 'vivo_8662_64', resolution: '1920*1080', dpi: '280', rom_version: 'V417IR+release-keys' };
+const UA = 'com.phoenix.read/74332 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)';
+const PLAY_UA = UA;
 const SINGLE_ENDPOINT = 'https://api5-normal-sinfonlinea.fqnovel.com/novel/player/video_model/v1/';
 // 绿果 1.1.8（1b02b38）新增并设为首选的 video_tab 路线：GET、无 body、video_platform=1024
 const VIDEO_TAB_ENDPOINT = 'https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/video_tab/video_model/v1/';
-const VIDEO_TAB_UA = 'com.phoenix.read/73932 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
-const REGISTER_HOSTS = ['https://log5-applog-lf.fqnovel.com', 'https://log5-applog.fqnovel.com', 'https://log0-applog-lf.fqnovel.com'];
+const VIDEO_TAB_UA = UA;
+// 绿果 MINI_REEL_SINGLE_DEVICE_BASE + 我们电视/手机补丁 0004 的备用域名
+const REGISTER_HOSTS = ['https://log5-applog-lq.fqnovel.com', 'https://log5-applog-lf.fqnovel.com', 'https://log5-applog-hl.fqnovel.com'];
 const KDF_SALT = Buffer.from('4dd4c2e6b83162090e52b3c7a6733ba41cb2462b829ab58a196b39db57177524f49baf7f08e8d68d26a72e37c1a95a2f1f05a51892aef2949732b62a38aadd58', 'hex');
 const TT_MAGIC = Buffer.from([0x74, 0x63, 5, 0x10, 0, 0]);
 const IDENTITY_TTL = 2 * 3600 * 1000;
@@ -32,7 +39,64 @@ function queryParam(query, name) {
   return '';
 }
 
-// V5 播放签名 + 真 Argus / Ladon（对应绿果 sign/v5.rs 末尾补签）。
+// Gorgon（绿果 sign/mod.rs gorgon_with_flags）：flags 两字节进 RC4 key 和输出头；1.1.9 起播放与注册都用 [0,0]。
+function rc4(data, key) {
+  const s = Array.from({ length: 256 }, (_v, i) => i); let j = 0;
+  for (let i = 0; i < 256; i += 1) { j = (j + s[i] + key[i % key.length]) & 255; s[i] = s[j]; }
+  j = 0;
+  return data.map((value, n) => { const i = n + 1; j = (j + s[i]) & 255; const y = s[j]; s[i] = y; return value ^ s[(y + y) & 255]; });
+}
+function rbit(v) { let r = 0; for (let i = 0; i < 8; i += 1) r = (r << 1) | ((v >> i) & 1); return r; }
+function gorgon(query, body, ts, rnd, flags = [0, 0], sdkCode = 67503104) {
+  const md5 = b => crypto.createHash('md5').update(b).digest();
+  const inp = Buffer.alloc(20);
+  md5(Buffer.from(query)).copy(inp, 0, 0, 4);
+  if (body && body.length) md5(body).copy(inp, 4, 0, 4);
+  inp.writeUInt32LE(sdkCode >>> 0, 12); inp.writeUInt32BE(ts >>> 0, 16);
+  const out = rc4([...inp], [0x4a, flags[0], 0x16, (rnd >> 8) & 255, 0x47, 0x6c, flags[1], rnd & 255]);
+  const snap = out.slice();
+  for (let i = 0; i < 20; i += 1) {
+    const v = ((snap[i] >> 4) | (snap[i] << 4)) & 255; const next = i + 1 < 20 ? snap[i + 1] : snap[0];
+    out[i] = (~(rbit((next ^ v) & 255) ^ 20)) & 255;
+  }
+  return Buffer.concat([Buffer.from([0x84, 0x04, rnd & 255, (rnd >> 8) & 255, flags[0], flags[1]]), Buffer.from(out)]).toString('hex');
+}
+
+// X-Argus：逐字照绿果 1.1.10 sign/argus.rs playback_argus。上游 JS 版设备段写死 NX551J，
+// 1.1.10 改为取 query 的 device_type（与画像一致）；别的字段两边相同。
+const ARGUS_KEY = Buffer.from('fc78e0a9657a0c748ce51559903ccf03510e51d3cff232d71343e88a321c5304', 'hex');
+const ARGUS_AES_KEY = Buffer.from('d31e3718288a1027baab59f146a09a9c', 'hex');
+const ARGUS_AES_IV = Buffer.from('ea180a0336ed352fcd24e4d50018ae54', 'hex');
+const ARGUS_MASK = Buffer.from('f2f7fcfff2f7fcff', 'hex');
+const ARGUS_TAIL = Buffer.from('eafb2cfe8568519154', 'hex');
+const pad16 = d => Buffer.concat([d, Buffer.alloc(16 - d.length % 16, 16 - d.length % 16)]);
+function argus(query, stubHex, ts, aid, deviceId, installId, rand) {
+  const bodyHash = sm3(stubHex ? Buffer.from(stubHex, 'hex') : Buffer.alloc(16)).subarray(0, 6);
+  const queryHash = sm3(query ? Buffer.from(query, 'utf8') : Buffer.alloc(16)).subarray(0, 6);
+  const bean = new ProtoBuf().putVarint(1, 1077940818).putVarint(2, 2).putVarint(3, rand)
+    .putUtf8(4, String(aid)).putUtf8(5, deviceId).putUtf8(6, String(LICENSE_ID))
+    .putUtf8(7, queryParam(query, 'version_name')).putUtf8(8, 'v04.04.05-ov-android')
+    .putVarint(9, 134744640).putBytes(10, Buffer.alloc(8)).putVarint(11, 0).putVarint(12, (BigInt(ts) << 1n) & 0xffffffffn)
+    .putBytes(13, bodyHash).putBytes(14, queryHash)
+    .putProtobuf(15, new ProtoBuf().putVarint(1, 1).putVarint(2, 1).putVarint(3, 1).putVarint(7, 0xc792eccc))
+    .putUtf8(16, installId).putUtf8(20, 'none').putVarint(21, 738)
+    .putProtobuf(23, new ProtoBuf().putUtf8(1, queryParam(query, 'device_type') || 'PGT-AN10').putVarint(2, 8196).putVarint(4, 0x80e0d800))
+    .putVarint(25, 2);
+  const plain = pad16(bean.toBuf());
+  const key = Array.from({ length: 4 }, (_, i) => ARGUS_KEY.readBigUInt64LE(i * 8));
+  const blocks = [];
+  for (let at = 0; at < plain.length; at += 16) {
+    const [a, b] = Simon.encrypt(plain.readBigUInt64LE(at), plain.readBigUInt64LE(at + 8), key);
+    const o = Buffer.alloc(16); o.writeBigUInt64LE(BigInt.asUintN(64, a)); o.writeBigUInt64LE(BigInt.asUintN(64, b), 8); blocks.push(o);
+  }
+  const frame = Buffer.concat([ARGUS_MASK, ...blocks, ARGUS_TAIL]);
+  for (let i = 8; i < frame.length; i++) frame[i] ^= ARGUS_MASK[i % 8];
+  const padded = pad16(Buffer.concat([frame.reverse(), Buffer.from('ao', 'ascii')]));
+  const c = crypto.createCipheriv('aes-128-cbc', ARGUS_AES_KEY, ARGUS_AES_IV); c.setAutoPadding(false);
+  return Buffer.concat([Buffer.from([0xf2, 0x81]), c.update(padded), c.final()]).toString('base64');
+}
+
+// V5 播放签名 + 真 Argus / Ladon（对应绿果 sign/v5.rs sign_mobile_v5，CLEAN_DEVICE_FLAGS）。
 function signPlaybackV5(input) {
   const signed = signRaw(input);
   const query = signed.url.split('?')[1] || '';
@@ -48,8 +112,8 @@ function signPlaybackV5(input) {
     // 头部齐全度对齐绿果 sign_mobile_v5：x-gorgon / x-xs-from-web / Content-Type 上游 JS 也没发。
     headers: {
       ...signed.headers,
-      'x-gorgon': appSource.signRaw.xGorgon(query, body && body.length ? body : null, Number(ts), nonce),
-      'x-argus': Argus.sign(query, stub, ts, aid, LICENSE_ID, queryParam(query, 'device_id'), queryParam(query, 'iid'), rand),
+      'x-gorgon': gorgon(query, body && body.length ? body : null, Number(ts), nonce, [0, 0], 0x040a0300),
+      'x-argus': argus(query, stub, ts, aid, queryParam(query, 'device_id'), queryParam(query, 'iid'), rand),
       'x-ladon': Ladon.encrypt(ts, LICENSE_ID, aid, crypto.randomBytes(4)),
       'x-xs-from-web': '0',
       'Content-Type': 'application/json; charset=utf-8',
@@ -135,7 +199,7 @@ async function registerAt(base, signal) {
     'Passport-Sdk-Version': '60755', 'Passport-Sdk-Settings': 'device_transfer_s_0,device_transfer_ab_1', 'X-SS-DP': '8662',
     'X-Vc-Bdturing-Sdk-Version': '4.0.3.cn', 'X-Tt-Store-Region': 'cn', 'X-Tt-Store-Region-Src': 'did',
     'X-Khronos': String(ts), 'X-Argus': le.toString('base64'), 'X-SS-Req-Ticket': String(stamp),
-    'X-SS-STUB': crypto.createHash('md5').update(body).digest('hex'), 'X-Gorgon': appSource.signRaw.xGorgon(query, body, ts, nonce),
+    'X-SS-STUB': crypto.createHash('md5').update(body).digest('hex'), 'X-Gorgon': gorgon(query, body, ts, nonce),
   };
   const r = await httpRaw(`${base}/service/2/device_register/?${query}`, { method: 'POST', headers, body, signal });
   if (r.status !== 200) throw new Error(`播放设备注册返回 HTTP ${r.status}`);
@@ -271,26 +335,46 @@ function mediaUrl(value) {
 
 // single 路线取一集的全部可播档位，返回形状同上游 fetchAppPlayUrl：{ ...variants[0], variants }。
 // 同绿果 1.1.8：video_tab 优先；出错或只给了播不了的编码（如 ByteVC2）就换 single 路线
+// 2026-12-04：video_tab 常把 360p~720p 给成 ByteVC2（播不了）只剩 1080p 一档；这时再取 single 补齐缺的档位
+// （绿果是另走 fallback_api 换编码，效果同样是凑齐可播档位）。
 async function fetchSinglePlay(vid, options = {}) {
   const errs = [];
+  let got = null;
   for (const route of ['videotab', 'single']) {
-    try { return parseVariants(vid, await fetchSingleVideoModel(vid, { ...options, route })); } catch (e) {
+    try {
+      const r = parseVariants(vid, await fetchSingleVideoModel(vid, { ...options, route }));
+      got = got ? mergeVariants(got, r) : r;
+      if (!r.skipped) break;
+    } catch (e) {
       if (options.signal?.aborted) throw e;
       errs.push(e);
     }
   }
+  if (got) return got;
   const last = errs[errs.length - 1];
   throw Object.assign(new Error(errs.map(e => e.message).join('；')), { code: last?.code || 'NO_COMPATIBLE_SOURCE' });
+}
+
+function mergeVariants(a, b) {
+  const byQ = new Map();
+  for (const v of [...a.variants, ...b.variants]) {
+    const k = v.quality || `${v.width}x${v.height}`;
+    const cur = byQ.get(k);
+    if (!cur || (v.codec === 'h264' && cur.codec !== 'h264')) byQ.set(k, v);
+  }
+  const variants = [...byQ.values()].sort((x, y) => Math.min(y.width, y.height) - Math.min(x.width, x.height) || (x.codec === 'h264' ? -1 : 1));
+  return { ...variants[0], variants, skipped: 0 };
 }
 
 function parseVariants(vid, data) {
   const vm = typeof data.video_model === 'string' ? JSON.parse(data.video_model) : data.video_model;
   const variants = [];
+  let skipped = 0;
   for (const item of Object.values(vm?.video_list || {})) {
     const meta = item?.video_meta || {};
     const codecRaw = String(meta.codec_type || item?.codec_type || '').toLowerCase();
     const codec = ['h264', 'avc', 'avc1'].includes(codecRaw) ? 'h264' : ['hevc', 'h265', 'hvc1', 'hev1', 'bytevc1'].includes(codecRaw) ? 'hevc' : '';
-    if (!codec) continue; // ByteVC2 等播放器不支持的编码跳过
+    if (!codec) { skipped += 1; continue; } // ByteVC2 等播放器不支持的编码跳过
     const enc = item.encrypt_info || {};
     const spade = enc.spade_a || item.spade_a;
     if (!spade && ![false, 0, '0', 'false'].includes(enc.encrypt ?? item.encrypt)) continue;
@@ -304,8 +388,15 @@ function parseVariants(vid, data) {
       bitrate: Number(meta.bitrate || item.bitrate) || 0 });
   }
   if (!variants.length) throw Object.assign(new Error('single 未返回可播片源'), { code: 'NO_COMPATIBLE_SOURCE' });
+  // 低清剧常把同一个 480p 文件标成 540p~1080p 几档：同分辨率只留一档（优先 h264，其次码率高的）
+  const seen = new Map();
+  for (const v of variants) {
+    const cur = seen.get(v.quality);
+    if (!cur || (v.codec === 'h264' && cur.codec !== 'h264') || (v.codec === cur.codec && v.bitrate > cur.bitrate)) seen.set(v.quality, v);
+  }
+  variants.splice(0, variants.length, ...seen.values());
   variants.sort((a, b) => Math.min(b.width, b.height) - Math.min(a.width, a.height) || (a.codec === 'h264' ? -1 : 1));
-  return { ...variants[0], variants };
+  return { ...variants[0], variants, skipped };
 }
 
-module.exports = { signPlaybackV5, fetchSingleVideoModel, fetchSinglePlay, setSingleIdentityStore, _test: { ttEncrypt, ttDecrypt, formEncode, deriveContentKey } };
+module.exports = { signPlaybackV5, fetchSingleVideoModel, fetchSinglePlay, setSingleIdentityStore, _test: { ttEncrypt, ttDecrypt, formEncode, deriveContentKey, argus, gorgon } };

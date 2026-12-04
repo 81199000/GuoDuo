@@ -284,17 +284,26 @@ enum HGAPI {
         return try core.decode(HGDetail.self, try await core.call("episodes", [seriesID]))
     }
 
+    /// 取流顺序（2026-12-04）：JS 核心里的绿果移植版 single 路线 → 原生绿果核心 → JS 老路线 + 官网兜底。
+    /// JS 核心能热更新（HGCoreUpdater），上游改签名 / 接口时改 JS 发热更新就能修，不用发新版；原生绿果留着兜底。
     static func source(_ vid: String) async throws -> HGSource {
         #if DEBUG
-        let skipLV = ProcessInfo.processInfo.environment["HG_SKIP_LVCORE"] == "1" // 自测 JS 备用核心
+        let env = ProcessInfo.processInfo.environment
+        let skipLV = env["HG_SKIP_LVCORE"] == "1" // 自测 JS 核心（不走原生绿果）
+        let lvFirst = env["HG_LVCORE_FIRST"] == "1" // 自测原生绿果核心
         #else
-        let skipLV = false
+        let skipLV = false, lvFirst = false
         #endif
+        if !lvFirst {
+            do { return try core.decode(HGSource.self, try await core.call("source", [vid, "auto", "single"])) }
+            catch is CancellationError { throw CancellationError() }
+            catch { HGTrace.log("js single \(vid) 失败，试原生绿果：\(error.localizedDescription)") }
+        }
         if !skipLV {
             do { return try await LVCore.shared.source(vid) }
             catch { HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)") }
         }
-        return try core.decode(HGSource.self, try await core.call("source", [vid, "auto"]))
+        return try core.decode(HGSource.self, try await core.call("source", [vid, "auto", lvFirst ? "" : "rest"]))
     }
 
     /// 一个时间窗的弹幕；next = 下一窗的起点（毫秒），nil = 没有了。
