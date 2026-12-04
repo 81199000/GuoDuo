@@ -1,8 +1,8 @@
 diff --git a/core/src/upstream/content.rs b/core/src/upstream/content.rs
-index f020e2c..68a7065 100644
+index 909ad50..427e41e 100644
 --- a/core/src/upstream/content.rs
 +++ b/core/src/upstream/content.rs
-@@ -247,7 +247,7 @@ impl Gear {
+@@ -242,7 +242,7 @@ impl Gear {
      }
  }
  
@@ -11,7 +11,7 @@ index f020e2c..68a7065 100644
  struct MiniReelDevice {
      device_id: String,
      install_id: String,
-@@ -2364,7 +2364,11 @@ impl Content {
+@@ -2360,7 +2360,11 @@ impl Content {
          out
      }
  
@@ -23,7 +23,7 @@ index f020e2c..68a7065 100644
          let mut g = self.playback_identity.lock().await;
          if !force_refresh {
              if let Some((dev, exp)) = &*g {
-@@ -2372,9 +2376,25 @@ impl Content {
+@@ -2368,9 +2372,25 @@ impl Content {
                      return Ok(dev.clone());
                  }
              }
@@ -38,7 +38,7 @@ index f020e2c..68a7065 100644
 +                }
 +            }
          }
-         let dev = register_mini_reel_device(&self.http).await?;
+         let dev = register_mini_reel_device(&self.http, &self.cfg.device_profile).await?;
 -        *g = Some((dev.clone(), Instant::now() + Duration::from_secs(7200)));
 +        *g = Some((dev.clone(), Instant::now() + Duration::from_millis(TTL_MS as u64)));
 +        if let Ok(json) = serde_json::to_string(&(&dev, now_ms())) {
@@ -51,7 +51,7 @@ index f020e2c..68a7065 100644
      }
  
 diff --git a/core/src/upstream/device.rs b/core/src/upstream/device.rs
-index fe6d668..de4d001 100644
+index 49abeb8..eb2ea4f 100644
 --- a/core/src/upstream/device.rs
 +++ b/core/src/upstream/device.rs
 @@ -228,6 +228,11 @@ pub struct DeviceStore {

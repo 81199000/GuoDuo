@@ -1,5 +1,5 @@
 diff --git a/core/src/upstream/content.rs b/core/src/upstream/content.rs
-index 7a02af3..ca76362 100644
+index 427e41e..2241fff 100644
 --- a/core/src/upstream/content.rs
 +++ b/core/src/upstream/content.rs
 @@ -35,7 +35,12 @@ const FEED_PLAN_ID: &str = "7294257258253254693";
@@ -13,16 +13,16 @@ index 7a02af3..ca76362 100644
 +    "https://log5-applog-lf.fqnovel.com",
 +    "https://log5-applog-hl.fqnovel.com",
 +];
- const MINI_REEL_SINGLE_UA: &str = "com.phoenix.read/73932 (Linux; U; Android 14; zh_CN; 23127PN0CC; Build/UKQ1.230804.001; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)";
- const VIDEO_TAB_ENDPOINT: &str =
-     "https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v1/";
-@@ -2644,6 +2649,17 @@ fn mini_reel_v5_query(d: &MiniReelDevice) -> Params {
+ 
+ #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+ #[serde(rename_all = "camelCase")]
+@@ -2697,6 +2702,17 @@ fn mini_reel_v5_query(d: &MiniReelDevice, profile: &DeviceProfile) -> Params {
  }
  
- async fn register_mini_reel_device(http: &Client) -> Result<MiniReelDevice, String> {
+ async fn register_mini_reel_device(http: &Client, profile: &DeviceProfile) -> Result<MiniReelDevice, String> {
 +    let mut last = String::new();
 +    for base in MINI_REEL_SINGLE_DEVICE_BASES {
-+        match register_mini_reel_device_at(http, base).await {
++        match register_mini_reel_device_at(http, profile, base).await {
 +            Ok(dev) => return Ok(dev),
 +            Err(e) => last = e,
 +        }
@@ -30,11 +30,11 @@ index 7a02af3..ca76362 100644
 +    Err(last)
 +}
 +
-+async fn register_mini_reel_device_at(http: &Client, base: &str) -> Result<MiniReelDevice, String> {
++async fn register_mini_reel_device_at(http: &Client, profile: &DeviceProfile, base: &str) -> Result<MiniReelDevice, String> {
      let cdid = Uuid::new_v4().to_string();
      let clientudid = Uuid::new_v4().to_string();
      let openudid = Uuid::new_v4().simple().to_string()[..16].to_string();
-@@ -2716,7 +2732,7 @@ async fn register_mini_reel_device(http: &Client) -> Result<MiniReelDevice, Stri
+@@ -2772,7 +2788,7 @@ async fn register_mini_reel_device(http: &Client, profile: &DeviceProfile) -> Re
          ("X-SS-STUB".into(), stub),
          ("X-Gorgon".into(), crate::sign::passport::passport_gorgon(&query_enc, &body, ts, nonce)),
      ];
