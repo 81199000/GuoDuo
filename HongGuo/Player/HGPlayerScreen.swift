@@ -1417,8 +1417,9 @@ final class HGPlayerLayerView: UIView {
             },
             nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, let p = self.detached else { return }
-                    self.playerLayer.player = p; self.detached = nil; self.watchItem()
+                    guard let self else { return }
+                    if let p = self.detached { self.playerLayer.player = p; self.detached = nil; self.watchItem() }
+                    self.rearmSurface()
                 }
             },
         ]
@@ -1433,6 +1434,8 @@ final class HGPlayerLayerView: UIView {
     private var itemObs: NSKeyValueObservation?
     private var presObs: NSKeyValueObservation?
     private var reported: Bool?
+    /// 回前台重挂画面层后，当前位置那一帧还没解出来：先别撤首帧海报
+    private var arming = false
 
     /// 画面层换了播放器 / 播放器换了 item：重新盯 presentationSize
     func watchItem() {
@@ -1452,9 +1455,57 @@ final class HGPlayerLayerView: UIView {
         return resolvedItem === item
     }
 
+    /// 回前台画面层可能已经不出帧：后台时渲染面被系统摘掉，暂停回来一直停着黑帧（isReadyForDisplay 还是 true），
+    /// 或者在放却一直是 false。重新挂一次播放器让渲染面重建，再按当前位置重解一帧；
+    /// 那一帧真解出来之前（arming）首帧海报一直盖着，不会露出黑底。
+    private func rearmSurface() {
+        guard let p = playerLayer.player, pip?.active != true, pip?.starting != true else { return }
+        if p.timeControlStatus == .paused { rearmNow(p); return }
+        guard !playerLayer.isReadyForDisplay else { return }   // 正在放且画面正常：不动它，免得重建解码管线
+        // 在放但画面层没出帧：给它半秒自己恢复（听书模式回前台刚挂回画面层时会有一瞬），还不出来再重挂
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.playerLayer.player === p, !self.playerLayer.isReadyForDisplay else { return }
+            self.rearmNow(p)
+        }
+    }
+
+    /// 画面层重挂一次：渲染面跟着重建，再按当前位置零容差重解一帧
+    private func rearmNow(_ p: AVPlayer) {
+        let paused = p.timeControlStatus == .paused
+        let now = p.currentTime()
+        reported = false
+        arming = true
+        onReadyForDisplay?(false)
+        playerLayer.player = nil
+        playerLayer.player = p
+        watchItem()
+        applyGravity()
+        HGTrace.log("layer 回前台重挂 paused=\(paused) at=\(String(format: "%.1f", now.isValid ? now.seconds : -1))")
+        if now.isValid, now.seconds.isFinite {
+            p.seek(to: now, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.arming = false
+                    self.applyGravity()
+                    self.reportReady()
+                }
+            }
+        } else {
+            arming = false
+        }
+        // 兜底：解帧回调万一来不了，也别把首帧海报永远盖在画面上
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.arming else { return }
+            self.arming = false
+            self.applyGravity()
+            self.reportReady()
+        }
+    }
+
     /// 只有「画面层有帧 + 铺满方式已按本集尺寸定好」才算出帧（撤海报）
     func reportReady() {
         let r = playerLayer.isReadyForDisplay && resolved
+        if r, arming { return }   // 重挂后先把海报留住，等当前位置那一帧解出来
         guard reported != r else { return }
         reported = r
         HGTrace.log("layer ready=\(r) gravity=\(playerLayer.videoGravity == .resizeAspectFill ? "FILL" : "FIT") bounds=\(Int(bounds.width))x\(Int(bounds.height))")
