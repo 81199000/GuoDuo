@@ -456,7 +456,7 @@ struct HGPhoneLogin: View {
                 .buttonStyle(.borderedProminent).tint(HGTheme.accent)
                 .disabled(busy || sentAt == nil || code.count < 4)
                 .accessibilityIdentifier("hg.login.submit")
-                Text("验证码由红果发到你的手机，GuoDuo 只转交给红果登录，不保存手机号。")
+                Text("验证码由红果发到你的手机，果多只转交给红果登录，不保存手机号。")
                     .font(.caption2).foregroundStyle(HGTheme.textTertiary).multilineTextAlignment(.center)
             }
             if let message { Text(message).font(.footnote).foregroundStyle(HGTheme.textSecondary).multilineTextAlignment(.center) }
@@ -682,7 +682,7 @@ struct HGBrandFooter: View {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .accessibilityHidden(true)
-            Text("GuoDuo").font(.headline).foregroundStyle(HGTheme.textPrimary)
+            Text("果多").font(.headline).foregroundStyle(HGTheme.textPrimary)
             Text("原生 SwiftUI 的红果短剧客户端，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。开源免费，非官方。")
                 .font(.caption).foregroundStyle(HGTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -769,6 +769,7 @@ struct HGMineSettings: View {
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @State private var cacheBytes: Int64?
+    @State private var nightIcon = false
     @State private var feedback = FCFeedbackStore.shared
 
     var body: some View {
@@ -789,6 +790,20 @@ struct HGMineSettings: View {
                     .pickerStyle(.segmented)
                     .frame(width: 132)
                     .accessibilityIdentifier("hg.home.style")
+                }
+                HGSettingRow(icon: "app.badge.fill", tint: HGTheme.settingGray, title: "桌面图标") {
+                    Picker("桌面图标", selection: $nightIcon) {
+                        Text("日间").tag(false)
+                        Text("夜间").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 132)
+                    .accessibilityIdentifier("hg.settings.appicon")
+                    .onChange(of: nightIcon) { _, on in
+                        guard UIApplication.shared.supportsAlternateIcons else { return }
+                        UIApplication.shared.setAlternateIconName(on ? "AppIconNight" : nil)
+                    }
+                    .onAppear { nightIcon = UIApplication.shared.alternateIconName == "AppIconNight" }
                 }
             } header: { Text("外观") } footer: {
                 Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。" : "奈飞：大海报 + 一行一个榜单，横着滑。")
@@ -838,11 +853,11 @@ struct HGMineSettings: View {
             // 乌力 wuli-tv-install：手机经 ADB 把电视版 APK 推到家里的安卓电视
             Section {
                 NavigationLink { HGTVRemoteView() } label: {
-                    HGSettingRow(icon: "appletvremote.gen4.fill", tint: HGTheme.settingBlue, title: "连接遥控器", subtitle: "扫码 / 局域网连接 GuoDuo TV，手机电视互相接着看") { EmptyView() }
+                    HGSettingRow(icon: "appletvremote.gen4.fill", tint: HGTheme.settingBlue, title: "连接遥控器", subtitle: "扫码 / 局域网连接果多 TV，手机电视互相接着看") { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.mine.tvRemote")
                 NavigationLink { HGTVInstallView() } label: {
-                    HGSettingRow(icon: "tv.fill", tint: HGTheme.settingBlue, title: "安装到电视", subtitle: "局域网找安卓电视，一键装 GuoDuo TV") { EmptyView() }
+                    HGSettingRow(icon: "tv.fill", tint: HGTheme.settingBlue, title: "安装到电视", subtitle: "局域网找安卓电视，一键装果多 TV") { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.mine.tvInstall")
             } header: { Text("设备") }

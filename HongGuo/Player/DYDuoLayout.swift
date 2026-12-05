@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // 原样搬自 DouDuo DouyinDuoLayout.swift：Duo 三姿态几何（外屏 / 半折叠书本·桌面 / 内屏平放）、
-// 贴边底部评论面板、窗格几何、铰链状态根。只把日志与主题常量换成 GuoDuo 本地实现。
+// 贴边底部评论面板、窗格几何、铰链状态根。只把日志与主题常量换成果多本地实现。
 
 enum DDTheme { static let sheetCornerRadius: CGFloat = 32; static let shareSheetHeight: CGFloat = 300 }
 

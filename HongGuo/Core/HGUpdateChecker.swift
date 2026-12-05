@@ -2,7 +2,7 @@
 // GitHub 仓库 81199000/GuoDuo（公开）；Gitee 镜像不对外，更新统一指向自家 oneduo.app：
 // 版本号：读 dl.oneduo.app/guoduo/guoduo.json（Cloudflare R2 上的软件源，发版时同步）的 apps[0].version。
 // 更新说明：读 dl.oneduo.app/guoduo/notes/vX.Y.Z.md，读不到退回软件源里的 versionDescription。
-// 更新方式：打开电脑上的一键签（GuoDuo 在一键签应用列表里，开着一键签会自动装新版）；
+// 更新方式：打开电脑上的一键签（果多在一键签应用列表里，开着一键签会自动装新版）；
 // 「去一键签更新」打开 oneduo.app（还没装一键签的从这里下载）。
 import Foundation
 import UIKit
@@ -71,7 +71,7 @@ enum HGUpdateChecker {
         // 调试：HG_FAKEUPDATE=1 假装远端有 9.9.9，看弹窗长什么样
         if ProcessInfo.processInfo.environment["HG_FAKEUPDATE"] == "1" {
             return HGUpdate(version: "9.9.9", tag: "v9.9.9", notes: """
-            # GuoDuo 9.9.9 · 调试用假版本
+            # 果多 9.9.9 · 调试用假版本
 
             ## 新功能
             - 推荐页按姿态选片：横屏看**横屏片**，竖屏看竖屏片

@@ -1280,7 +1280,7 @@ struct HGPlayerScreen: View {
     /// 手机 → 电视：电视从这一集这一秒接着播，手机暂停
     private func castToTV() {
         let tvs = HGTVStore.shared.devices
-        // 一台 GuoDuo TV 都没绑过：普通投屏（AirPlay / DLNA 推网址，电视自己来拉）
+        // 一台果多 TV 都没绑过：普通投屏（AirPlay / DLNA 推网址，电视自己来拉）
         guard !tvs.isEmpty else { castPickerShown = true; return }
         if tvs.count == 1 { cast(to: tvs[0]) } else { castPick = true }
     }

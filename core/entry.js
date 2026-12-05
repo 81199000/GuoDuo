@@ -22,7 +22,7 @@ let appPlayDownUntil = 0;
 
 const plain = e => ({ message: String(e?.message || e), code: e?.code || '' });
 // 每个调用返回 Promise，结果统一回到原生 Native.done(callId, json)。
-// 上游提示都按「扫码登录」写的；GuoDuo 默认手机号登录，统一说「重新登录」
+// 上游提示都按「扫码登录」写的；果多默认手机号登录，统一说「重新登录」
 const relogin = m => typeof m === 'string' ? m.replace(/请重新扫码登录|请重新扫码/g, '请重新登录') : m;
 function wrap(callId, task) {
   Promise.resolve().then(task).then(

@@ -24,7 +24,7 @@ final class HGMineShelfTests: XCTestCase {
         for _ in 0..<6 { app.swipeUp() }
         sleep(1)
         XCTAssertTrue(app.buttons["hg.footer.repo"].exists, "底部没有仓库链接")
-        XCTAssertTrue(app.staticTexts["GuoDuo"].exists)
+        XCTAssertTrue(app.staticTexts["果多"].exists)
         shot(app, "mine-footer")
     }
 }

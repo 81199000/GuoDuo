@@ -244,7 +244,7 @@ struct DYStorageScreen: View {
 }
 
 
-/// iOS 26 才有玻璃按钮 / 滚动边缘效果；GuoDuo 最低 iOS 18，老系统退回 borderedProminent
+/// iOS 26 才有玻璃按钮 / 滚动边缘效果；果多最低 iOS 18，老系统退回 borderedProminent
 private struct HGProminentGlassButton: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) { content.buttonStyle(.glassProminent) }

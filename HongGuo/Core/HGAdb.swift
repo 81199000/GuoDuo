@@ -437,7 +437,7 @@ final class HGAdbSession {
     /// `pm` 的英文报错翻成人话
     static func friendly(_ out: String) -> String {
         let o = out.trimmingCharacters(in: .whitespacesAndNewlines)
-        if o.contains("UPDATE_INCOMPATIBLE") || o.contains("SIGNATURE") { return "电视上已装的 GuoDuo TV 签名不同，请先在电视上卸载旧版再安装" }
+        if o.contains("UPDATE_INCOMPATIBLE") || o.contains("SIGNATURE") { return "电视上已装的果多 TV 签名不同，请先在电视上卸载旧版再安装" }
         if o.contains("INSUFFICIENT_STORAGE") { return "电视存储空间不足" }
         if o.contains("VERSION_DOWNGRADE") { return "电视上已经是更新的版本" }
         if o.contains("NO_MATCHING_ABIS") { return "这个安装包不支持你的电视 CPU" }

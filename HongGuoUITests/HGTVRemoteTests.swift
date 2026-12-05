@@ -1,7 +1,7 @@
 import XCTest
 
 /// 电视遥控：设置 → 电视遥控 → 手输地址连上真电视 → 遥控页；更多面板有「投到电视」
-/// 需要局域网里开着 GuoDuo TV：TEST_RUNNER_HG_TVR=192.168.1.100:8765；没给就只测页面
+/// 需要局域网里开着果多 TV：TEST_RUNNER_HG_TVR=192.168.1.100:8765；没给就只测页面
 final class HGTVRemoteTests: XCTestCase {
     private func shot(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
 

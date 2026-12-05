@@ -31,7 +31,7 @@ struct HGTVRemoteView: View {
                                  subtitle: "遥控码：电视首页右上角「手机遥控」\n登录码：电视的登录页，扫完用手机账号直接登录电视") { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.tvr.scan")
-            } footer: { Text("手机和电视要在同一个 Wi‑Fi。电视上要先装好 GuoDuo TV（我的 → 设置 → 安装到电视）。") }
+            } footer: { Text("手机和电视要在同一个 Wi‑Fi。电视上要先装好果多 TV（我的 → 设置 → 安装到电视）。") }
             .listRowBackground(HGTheme.groupedRow)
 
             if !store.devices.isEmpty {
@@ -39,7 +39,7 @@ struct HGTVRemoteView: View {
                     ForEach(store.devices) { tv in
                         Button { open = tv } label: {
                             HGSettingRow(icon: "tv.fill", tint: HGTheme.settingBlue, title: tv.name,
-                                         subtitle: online[tv.id] == true ? "在线 · 点开遥控" : online[tv.id] == false ? "离线：电视没开 GuoDuo TV 或不在同一 Wi‑Fi" : "\(tv.host):\(tv.port)") {
+                                         subtitle: online[tv.id] == true ? "在线 · 点开遥控" : online[tv.id] == false ? "离线：电视没开果多 TV 或不在同一 Wi‑Fi" : "\(tv.host):\(tv.port)") {
                                 Circle().fill(online[tv.id] == true ? Color.green : Color.gray.opacity(0.5)).frame(width: 8, height: 8)
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(HGTheme.textTertiary)
                             }
@@ -63,7 +63,7 @@ struct HGTVRemoteView: View {
                     let knownHere = browser.found.contains { f in store.devices.contains { $0.id == f.id } }
                     HStack(spacing: 8) {
                         if browser.scanning && !knownHere { ProgressView().controlSize(.small) }
-                        Text(knownHere ? "只找到上面「我的电视」那台" : browser.scanning ? "正在找局域网里的 GuoDuo TV…" : "没找到别的电视")
+                        Text(knownHere ? "只找到上面「我的电视」那台" : browser.scanning ? "正在找局域网里的果多 TV…" : "没找到别的电视")
                             .font(.subheadline).foregroundStyle(HGTheme.textSecondary)
                         Spacer()
                         if !browser.scanning { Button("重新找") { browser.start() }.font(.subheadline) }
@@ -350,7 +350,7 @@ struct HGQRScanner: UIViewControllerRepresentable {
             NSLayoutConstraint.activate([hint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
                                          hint.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -40)])
             AVCaptureDevice.requestAccess(for: .video) { ok in
-                DispatchQueue.main.async { ok ? self.setup() : (hint.text = "没有相机权限：设置 → GuoDuo → 相机") }
+                DispatchQueue.main.async { ok ? self.setup() : (hint.text = "没有相机权限：设置 → 果多 → 相机") }
             }
         }
 
@@ -394,7 +394,7 @@ struct HGTVLoginConfirmSheet: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "tv.and.mediabox").font(.system(size: 40)).foregroundStyle(HGTheme.textPrimary).padding(.top, 26)
-            Text("登录电视上的 GuoDuo TV").font(.title3.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
+            Text("登录电视上的果多 TV").font(.title3.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
             Text("用手机这个红果账号登录「\(ticket.title)」。登录后电视有自己的会话，手机不受影响。")
                 .font(.subheadline).foregroundStyle(HGTheme.textSecondary).multilineTextAlignment(.center).padding(.horizontal, 24)
             if let error { Text(error).font(.footnote).foregroundStyle(HGTheme.accent) }

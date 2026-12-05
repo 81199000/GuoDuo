@@ -60,7 +60,7 @@ enum HGTVRemoteError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .server(let m), .needPassword(let m): m
-        case .offline: "连不上电视：确认电视开着 GuoDuo TV、和手机在同一个 Wi‑Fi"
+        case .offline: "连不上电视：确认电视开着果多 TV、和手机在同一个 Wi‑Fi"
         }
     }
 }

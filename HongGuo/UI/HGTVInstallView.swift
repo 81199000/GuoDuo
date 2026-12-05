@@ -1,4 +1,4 @@
-// 「安装到电视」：教用户打开电视 ADB 调试 → 局域网找电视（或手填 IP）→ 手机下载 GuoDuo TV 安装包推过去装上。
+// 「安装到电视」：教用户打开电视 ADB 调试 → 局域网找电视（或手填 IP）→ 手机下载果多 TV 安装包推过去装上。
 import SwiftUI
 
 struct HGTVInstallView: View {
@@ -19,7 +19,7 @@ struct HGTVInstallView: View {
                 }
                 .accessibilityIdentifier("hg.tv.tutorial")
             } footer: {
-                Text("手机和电视需要连同一个 Wi‑Fi。电视版是 GuoDuo 的安卓电视客户端，用遥控器看剧。")
+                Text("手机和电视需要连同一个 Wi‑Fi。电视版是果多的安卓电视客户端，用遥控器看剧。")
             }
             .listRowBackground(HGTheme.surface)
 
@@ -127,7 +127,7 @@ struct HGTVInstallView: View {
         case .done:
             Label(installer.installedBefore == nil ? "已安装到电视" : "已更新到 \(installer.newVersion)", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green).font(.headline)
-            Text(installer.launched == true ? "已在电视上打开，用遥控器就能看了。" : "在电视的应用列表里找「GuoDuo TV」打开。")
+            Text(installer.launched == true ? "已在电视上打开，用遥控器就能看了。" : "在电视的应用列表里找「果多 TV」打开。")
                 .font(.footnote).foregroundStyle(HGTheme.textSecondary)
             Button("完成") { installer.phase = .idle; picked = nil; recent = HGTVRecent.load() }.buttonStyle(.borderedProminent).tint(HGTheme.accent)
         case .failed(let msg):

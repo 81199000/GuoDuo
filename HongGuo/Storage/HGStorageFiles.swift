@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 /// DouDuo DYStorageFiles 原样搬：按目录归类统计占用、清理缓存、启动时清残留。
-/// 目录换成 GuoDuo 的：视频缓存 Library/Caches/episodes，离线视频 Library/Application Support/Downloads。
+/// 目录换成果多的：视频缓存 Library/Caches/episodes，离线视频 Library/Application Support/Downloads。
 actor DYStorageFiles {
     static let shared = DYStorageFiles()
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "DouDuo", category: "Storage")

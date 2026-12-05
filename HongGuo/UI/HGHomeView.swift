@@ -192,7 +192,7 @@ struct HGHomeView: View {
             HStack(spacing: 10) {
                 Image("AppLogo").resizable().scaledToFit().frame(height: 30)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(zoneName ?? "GuoDuo").font(.system(size: 28, weight: .bold)).foregroundStyle(HGTheme.textPrimary)
+                Text(zoneName ?? "果多").font(.system(size: 28, weight: .bold)).foregroundStyle(HGTheme.textPrimary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {

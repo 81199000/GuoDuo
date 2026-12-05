@@ -144,7 +144,7 @@ struct HGAboutSection: View {
     var body: some View {
         Section {
             NavigationLink { HGAboutScreen() } label: {
-                HGSettingRow(icon: "info.circle.fill", tint: HGTheme.settingGray, title: "关于 GuoDuo") {
+                HGSettingRow(icon: "info.circle.fill", tint: HGTheme.settingGray, title: "关于果多") {
                     Text("v\(HGUpdateChecker.currentVersion)").font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
                 }
             }
@@ -180,7 +180,7 @@ struct HGAboutScreen: View {
                         .font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 72, height: 72)
                         .background(HGTheme.accent.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Text("GuoDuo").font(.title2.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
+                    Text("果多").font(.title2.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
                     Text("版本 \(HGUpdateChecker.currentVersion)（\(HGUpdateChecker.currentBuild)）")
                         .font(.footnote.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
                         .accessibilityIdentifier("hg.about.version")
@@ -207,7 +207,7 @@ struct HGAboutScreen: View {
                 }
                 .accessibilityIdentifier("hg.about.releases")
                 Button { openURL(HGUpdateChecker.repoURL) } label: {
-                    HGSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: HGTheme.settingGray, title: "GuoDuo 开源仓库",
+                    HGSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: HGTheme.settingGray, title: "果多开源仓库",
                                  subtitle: HGUpdateChecker.repo) { link }
                 }
                 .accessibilityIdentifier("hg.about.repo")
@@ -239,7 +239,7 @@ struct HGAboutScreen: View {
             .listRowBackground(HGTheme.groupedRow)
 
             Section {
-                Text("GuoDuo 以 GPL-3.0 协议开源。本 App 只做第三方播放，内容版权归红果短剧及原作者所有。")
+                Text("果多以 GPL-3.0 协议开源。本 App 只做第三方播放，内容版权归红果短剧及原作者所有。")
                     .font(.footnote).foregroundStyle(HGTheme.textSecondary)
             } header: { Text("协议") }
             .listRowBackground(HGTheme.groupedRow)
