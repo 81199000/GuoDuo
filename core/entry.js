@@ -37,22 +37,24 @@ const sourceOf = id => String(id).startsWith('xifan:') ? xifan : String(id).star
 // 服务端按匿名设备分档下发弹幕（实测同一集：105 / 135 / 216 / 577 条，同设备档位固定）。
 // 首次用时拿当前这集第一窗试 5 个候选设备，留下给得最多的那个，钥匙串持久化。
 let dmIdentity = null;
+const dmRetried = new Set();
 function newIdentity() { return { deviceId: dmSign.newDeviceId(), installId: dmSign.newDeviceId() }; }
 function dmDevice() {
   if (dmIdentity) return dmIdentity;
   try { const v = JSON.parse(Native.kvGet('hg.danmaku.identity.v2') || 'null'); if (v?.deviceId && v?.installId) return (dmIdentity = v); } catch (_) {}
   return null;
 }
-async function calibrateDevice({ vid, bookId, duration, signal }) {
-  if (dmDevice()) return dmIdentity;
+async function calibrateDevice({ vid, bookId, duration, signal, force = false }) {
+  if (!force && dmDevice()) return dmIdentity;
   const cands = [0, 1, 2, 3, 4].map(newIdentity);
   const counts = await Promise.all(cands.map(id => requestWindowWithCursor({ vid, bookId, start: 0, duration, cursor: '', signal, identity: id })
     .then(j => j.data.data_list.length).catch(() => -1)));
   const best = counts.indexOf(Math.max(...counts));
   if (counts[best] < 0) throw new Error('弹幕接口不可用');
-  dmIdentity = { ...cands[best], calibrated: counts };
-  Native.kvSet('hg.danmaku.identity.v2', JSON.stringify(dmIdentity));
-  return dmIdentity;
+  const picked = { ...cands[best], calibrated: counts };
+  // 只有挑到真有弹幕的身份才记下；五个候选这一窗都是 0 条、或只是给某一集临时换身份（force）时只本次用，免得永远绑在一个拿不到弹幕的身份上
+  if (!force && counts[best] > 0) { dmIdentity = picked; Native.kvSet('hg.danmaku.identity.v2', JSON.stringify(dmIdentity)); }
+  return picked;
 }
 async function requestWindowWithCursor({ vid, bookId, start, duration, cursor, signal, identity }) {
   const stampMs = Date.now(), stamp = Math.floor(stampMs / 1000);
@@ -301,24 +303,34 @@ globalThis.HG = {
     wrap(callId, async () => {
       try {
         const duration = Math.max(30000, Math.min(24 * 3600 * 1000, Number(durationMs) || 3600000));
-        let start = Math.max(0, Number(startMs) || 0), cursor = '', reported = 0;
-        const out = [], seen = new Set();
-        await calibrateDevice({ vid: String(vid), bookId: String(sid), duration, signal: controller.signal });
-        for (let page = 0; page < 60 && start < duration; page++) {
-          const payload = await requestWindowWithCursor({ vid: String(vid), bookId: String(sid), start, duration, cursor, signal: controller.signal })
-            .catch(e => { if (out.length) return null; throw Object.assign(new Error('弹幕源暂不可用'), { code: 'DANMAKU_UNAVAILABLE', cause: e }); });
-          if (!payload) break;
-          const { items, nextMs, hasMore } = parsePage(payload, String(vid));
-          for (const it of items) {
-            const t = toSeconds(it.timeRaw); const text = cleanControl(it.text);
-            if (t === null || !text || text.length > MAX_TEXT_LEN) continue;
-            const key = `${t.toFixed(3)}|${text}`; if (seen.has(key)) continue; seen.add(key);
-            out.push({ time: t, text, color: it.color, mode: it.mode });
+        const pull = async (identity) => {
+          let start = Math.max(0, Number(startMs) || 0), cursor = '', reported = 0;
+          const out = [], seen = new Set();
+          for (let page = 0; page < 60 && start < duration; page++) {
+            const payload = await requestWindowWithCursor({ vid: String(vid), bookId: String(sid), start, duration, cursor, signal: controller.signal, identity })
+              .catch(e => { if (out.length) return null; throw Object.assign(new Error('弹幕源暂不可用'), { code: 'DANMAKU_UNAVAILABLE', cause: e }); });
+            if (!payload) break;
+            const { items, nextMs, hasMore } = parsePage(payload, String(vid));
+            for (const it of items) {
+              const t = toSeconds(it.timeRaw); const text = cleanControl(it.text);
+              if (t === null || !text || text.length > MAX_TEXT_LEN) continue;
+              const key = `${t.toFixed(3)}|${text}`; if (seen.has(key)) continue; seen.add(key);
+              out.push({ time: t, text, color: it.color, mode: it.mode });
+            }
+            try { reported = JSON.parse(payload?.data?.common_list_info?.cursor || '{}').danmaku_count || reported; } catch (_) {}
+            if (!hasMore || nextMs === null || nextMs <= start) break;
+            cursor = String(payload?.data?.common_list_info?.cursor || '');
+            start = nextMs;
           }
-          try { reported = JSON.parse(payload?.data?.common_list_info?.cursor || '{}').danmaku_count || reported; } catch (_) {}
-          if (!hasMore || nextMs === null || nextMs <= start) break;
-          cursor = String(payload?.data?.common_list_info?.cursor || '');
-          start = nextMs;
+          return { out, reported };
+        };
+        const args = { vid: String(vid), bookId: String(sid), duration, signal: controller.signal };
+        let { out, reported } = await pull(await calibrateDevice(args));
+        // 服务端按设备分档：已存的身份在这一集可能分到 0 条。整集空就临时换一批候选再试一次（每集只试一次，不覆盖已存身份）
+        if (!out.length && !dmRetried.has(String(vid))) {
+          dmRetried.add(String(vid));
+          const r = await pull(await calibrateDevice({ ...args, force: true })).catch(() => null);
+          if (r?.out.length) ({ out, reported } = r);
         }
         out.sort((a, b) => a.time - b.time);
         return { items: out, next: null, reported };
