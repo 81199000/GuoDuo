@@ -633,6 +633,8 @@ struct HGFindScreen: View {
     @State private var loading = false
     @State private var error: String?
     @State private var started = false
+    /// 换类型前选中的题材名：新类型的题材 ID 不同，等新筛选项回来后按名字对回去
+    @State private var carryTheme: String?
 
     private static let mainFilters: Set<String> = ["genre", "sort", "online_time", "category_dim_theme"]
     private var key: String { select.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&") }
@@ -680,6 +682,9 @@ struct HGFindScreen: View {
                 if f.type == "genre" {
                     // 换类型：题材 / 人设等 ID 每个类型不同，清掉重新拿
                     guard v != select["genre"] else { return }
+                    if let id = select["category_dim_theme"] {
+                        carryTheme = filters.first { $0.type == "category_dim_theme" }?.items.first { $0.id == id }?.name
+                    }
                     select = ["genre": v, "sort": select["sort"] ?? "hot_score", "online_time": select["online_time"] ?? ""].filter { !$0.value.isEmpty }
                     filters = filters.filter { $0.type == "genre" }
                 } else {
@@ -702,6 +707,13 @@ struct HGFindScreen: View {
             let r = try await HGAPI.find(select, offset: offset, session: session)
             guard k == key else { return }
             if let f = r.filters, !f.isEmpty { filters = f }
+            if let name = carryTheme {
+                carryTheme = nil
+                if let id = filters.first(where: { $0.type == "category_dim_theme" })?.items.first(where: { $0.name == name })?.id {
+                    select["category_dim_theme"] = id   // 带上原来的题材重新查
+                    return
+                }
+            }
             let seen = Set(items.map(\.id))
             items += r.results.filter { !seen.contains($0.id) }
             offset = r.next; session = r.session; hasMore = r.hasMore
