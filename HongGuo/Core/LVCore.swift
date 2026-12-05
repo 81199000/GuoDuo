@@ -86,6 +86,17 @@ final class LVCore: @unchecked Sendable {
                         cover: Self.str(d["cover"]), description: Self.str(d["intro"]), episodes: eps)
     }
 
+    /// 同一系列的各季（不是多季剧回空）：number 季号、episodes 集数（0 = 还没上线）、current 是不是传入的这一季
+    func seasons(_ sid: String) async throws -> [HGSeason] {
+        let r = try await call("seasons", ["id": sid]) as? [String: Any]
+        let items = r?["items"] as? [[String: Any]] ?? []
+        return items.compactMap { x -> HGSeason? in
+            guard let id = Self.str(x["id"]), !id.isEmpty, let n = x["number"] as? Int, n > 0 else { return nil }
+            return HGSeason(season: n, series_id: id, series_title: Self.str(x["title"]) ?? "",
+                            cover: Self.str(x["cover"]), episode_count: x["episodes"] as? Int)
+        }
+    }
+
     /// 取流：每档清晰度一个本地解密流地址（核心按 Range 边下边解）
     func source(_ vid: String) async throws -> HGSource {
         let r = try await call("play", ["vid": vid, "q": "1080p"]) as? [String: Any]
