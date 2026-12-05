@@ -1,11 +1,34 @@
 import SwiftUI
 
+/// 剧详情入口。选季在本页内原地切换，不再往导航栈里压新的详情：
+/// 栈里同时有「条件式」和「按值」两种去向时，每压一层前面的详情会被整个重建、重复请求，选季没反应还越点越卡
 struct HGDetailView: View {
     let series: HGSeries
     /// 从播放页打开时：点播放交回播放页自己切集，不再开一个新播放页
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
     /// 推荐页进来的：双指左滑回推荐页那部剧接着放
     var fromFeed = false
+    @State private var switched: HGSeries?
+    @State private var seasonSeed: [HGSeason] = []
+
+    var body: some View {
+        let shown = switched ?? series
+        // 切到别的季后：播放交给根上的播放页（原来的 onPlay 对应的是进来时那一季），也不再响应双指回视频
+        HGDetailBody(series: shown, onPlay: switched == nil ? onPlay : nil, fromFeed: switched == nil && fromFeed,
+                     seasonSeed: seasonSeed) { next, list in
+            seasonSeed = list
+            switched = next
+        }
+        .id(shown.series_id)
+    }
+}
+
+private struct HGDetailBody: View {
+    let series: HGSeries
+    var onPlay: ((HGPlayerRequest) -> Void)? = nil
+    var fromFeed = false
+    var seasonSeed: [HGSeason] = []
+    var onSwitchSeason: (HGSeries, [HGSeason]) -> Void
     @State private var detail: HGDetail?
     @State private var error: String?
     @State private var playing: HGPlayerRequest?
@@ -45,7 +68,7 @@ struct HGDetailView: View {
         // 发现页把导航栏藏了（官方剧场排版），详情要显示回来，不然没有返回键
         .toolbarVisibility(.visible, for: .navigationBar)
         .task { HGTrace.log("ui 打开详情 \(series.series_title)"); if detail == nil { await load() } }
-        .task { await loadExtras() }
+        .task { if !seasonSeed.isEmpty { seasons = seasonSeed }; await loadExtras() }
 
         .hgPresentsPlayer($playing)
     }
@@ -176,12 +199,13 @@ struct HGDetailView: View {
                                 .foregroundStyle(HGTheme.textTertiary)
                                 .accessibilityIdentifier("hg.season.\(s.season)")
                         } else {
-                            NavigationLink(value: s.series) {
+                            Button { onSwitchSeason(s.series, seasons) } label: {
                                 Text("第\(s.season)季").font(.subheadline.weight(on ? .semibold : .regular))
                                     .padding(.horizontal, 14).padding(.vertical, 7)
                                     .background(on ? HGTheme.accent : HGTheme.surface, in: Capsule())
                                     .foregroundStyle(on ? HGTheme.textPrimary : HGTheme.textSecondary)
                             }
+                            .buttonStyle(.plain)
                             .disabled(on)
                             .accessibilityIdentifier("hg.season.\(s.season)")
                         }
@@ -216,7 +240,7 @@ struct HGDetailView: View {
         async let r = try? HGAPI.reviews(series.series_id, offset: 0)
         info = await i
         if let r = await r { reviews = r.items; reviewTotal = r.total }
-        if let album = info?.album, let s = try? await HGAPI.seasons(series.series_id, album: album) { seasons = s.results }
+        if seasons.isEmpty, let album = info?.album, let s = try? await HGAPI.seasons(series.series_id, album: album) { seasons = s.results }
     }
 
     @ViewBuilder private func badge(_ ep: HGEpisode) -> some View {
