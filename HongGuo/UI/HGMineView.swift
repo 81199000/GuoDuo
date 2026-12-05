@@ -769,7 +769,6 @@ struct HGMineSettings: View {
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @State private var cacheBytes: Int64?
-    @State private var nightIcon = false
     @State private var feedback = FCFeedbackStore.shared
 
     var body: some View {
@@ -790,20 +789,6 @@ struct HGMineSettings: View {
                     .pickerStyle(.segmented)
                     .frame(width: 132)
                     .accessibilityIdentifier("hg.home.style")
-                }
-                HGSettingRow(icon: "app.badge.fill", tint: HGTheme.settingGray, title: "桌面图标") {
-                    Picker("桌面图标", selection: $nightIcon) {
-                        Text("日间").tag(false)
-                        Text("夜间").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 132)
-                    .accessibilityIdentifier("hg.settings.appicon")
-                    .onChange(of: nightIcon) { _, on in
-                        guard UIApplication.shared.supportsAlternateIcons else { return }
-                        UIApplication.shared.setAlternateIconName(on ? "AppIconNight" : nil)
-                    }
-                    .onAppear { nightIcon = UIApplication.shared.alternateIconName == "AppIconNight" }
                 }
             } header: { Text("外观") } footer: {
                 Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。" : "奈飞：大海报 + 一行一个榜单，横着滑。")
