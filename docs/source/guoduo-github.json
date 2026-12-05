@@ -11,6 +11,22 @@
       "name": "GuoDuo",
       "bundleIdentifier": "me.rrmm.hongguo",
       "type": "1",
+      "version": "1.1.7",
+      "versionDate": "2026-12-05T16:42:50+00:00",
+      "versionDescription": "GuoDuo 1.1.7 · 播放更稳 + 设置焕新\n\n播放\n- 播放时屏幕不再自动熄灭，重新开始播放后也会保持常亮。\n- 本季播完自动接下一季；如果下一季还没上线，会给出提示。\n\n详情\n- 还没有分集的季显示「待上线」，不能再点进去。\n\n设置\n- 设置页换成苹果设置的风格：分组底色、灰色图标，开关用绿色。\n- 菜单里当前选中的值改为中性灰，只有开关保留强调色，界面更清爽。\n\n修复\n- 切到微信等其他 App 再切回来，看剧不会再黑屏。",
+      "subtitle": "原生 SwiftUI 红果短剧客户端，适配折叠屏与 iPad",
+      "localizedDescription": "GuoDuo：开源免费的红果短剧客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
+      "lock": "0",
+      "downloadURL": "https://github.com/81199000/GuoDuo/releases/download/v1.1.7/GuoDuo-1.1.7-unsigned.ipa",
+      "isLanZouCloud": "0",
+      "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
+      "tintColor": "EE3B45",
+      "size": "8258168"
+    },
+    {
+      "name": "GuoDuo",
+      "bundleIdentifier": "me.rrmm.hongguo",
+      "type": "1",
       "version": "1.1.6",
       "versionDate": "2026-12-02T17:16:31+00:00",
       "versionDescription": "GuoDuo 1.1.6 · 半折叠触控板 + 双指手势\n\n半折叠（iPhone Duo / 折叠屏桌面模式）\n- 下半屏改成触控板：双指上下滑切集，双指左滑进剧集详情，双指右滑返回；单指左右滑快进快退，左半边上下调亮度、右半边调音量。\n- 常用按钮常驻在触控板上，不用再点「更多」。播放时按钮几秒后自动淡出，暂停时回来。\n\n手势\n- 双指右滑 = 返回上一层：推荐页回首页，从别处进的播放页回原处，详情页里回视频。\n- 沉浸式默认打开，只留一个开关按钮；沉浸式下也显示弹幕。\n- 每次打开 App 第一次看视频时，会弹一张手势提示卡，几秒后自动消失。\n\n修复\n- 白天模式下「更多」面板不再是浅字浅底，看得清了。\n- 静音保活只在连着蓝牙耳机时启用，用扬声器 / 有线耳机时不再多耗电。",
@@ -70,22 +86,6 @@
       "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
       "tintColor": "EE3B45",
       "size": "8024292"
-    },
-    {
-      "name": "GuoDuo",
-      "bundleIdentifier": "me.rrmm.hongguo",
-      "type": "1",
-      "version": "1.1.2",
-      "versionDate": "2026-11-30T14:54:03+00:00",
-      "versionDescription": "GuoDuo 1.1.2 · 换上绿果播放核心，选集和起播更快\n\n播放\n- 全集列表和取流换成绿果核心：几百集的剧也能很快列出全集，点开一集通常不到 1 秒就能拿到片源，清晰度最高到 1080p。核心出问题时会自动退回原来的方式，不会因此放不了。\n- 切到后台再回来也能接着放：修复了切出 App 一会儿再回来，后面的剧集一直加载失败的问题。\n- 个别剧集只有声音没有画面：已修复。之前缓存下来的有问题的剧集，第一次打开新版时会自动清掉重新下载。\n\n账号\n- 设备身份在重启 App 后继续沿用，减少重复注册设备和登录状态丢失。\n\n验证\n- 作者在 iPhone 真机上验证过：选集、起播、切后台回来继续播放，之前只有声音的剧集现在画面正常。",
-      "subtitle": "原生 SwiftUI 红果短剧客户端，适配折叠屏与 iPad",
-      "localizedDescription": "GuoDuo：开源免费的红果短剧客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
-      "lock": "0",
-      "downloadURL": "https://github.com/81199000/GuoDuo/releases/download/v1.1.2/GuoDuo-1.1.2-unsigned.ipa",
-      "isLanZouCloud": "0",
-      "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
-      "tintColor": "EE3B45",
-      "size": "8011626"
     }
   ]
 }
