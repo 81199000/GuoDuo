@@ -168,14 +168,23 @@ struct HGDetailView: View {
                 HStack(spacing: 8) {
                     ForEach(seasons) { s in
                         let on = s.series_id == series.series_id
-                        NavigationLink(value: s.series) {
-                            Text("第\(s.season)季").font(.subheadline.weight(on ? .semibold : .regular))
+                        // 已公布但还没有分集的季：点进去是空列表，只标「待上线」不让点
+                        if s.episode_count == 0 && !on {
+                            Text("第\(s.season)季 待上线").font(.subheadline)
                                 .padding(.horizontal, 14).padding(.vertical, 7)
-                                .background(on ? HGTheme.accent : HGTheme.surface, in: Capsule())
-                                .foregroundStyle(on ? HGTheme.textPrimary : HGTheme.textSecondary)
+                                .background(HGTheme.surface, in: Capsule())
+                                .foregroundStyle(HGTheme.textTertiary)
+                                .accessibilityIdentifier("hg.season.\(s.season)")
+                        } else {
+                            NavigationLink(value: s.series) {
+                                Text("第\(s.season)季").font(.subheadline.weight(on ? .semibold : .regular))
+                                    .padding(.horizontal, 14).padding(.vertical, 7)
+                                    .background(on ? HGTheme.accent : HGTheme.surface, in: Capsule())
+                                    .foregroundStyle(on ? HGTheme.textPrimary : HGTheme.textSecondary)
+                            }
+                            .disabled(on)
+                            .accessibilityIdentifier("hg.season.\(s.season)")
                         }
-                        .disabled(on)
-                        .accessibilityIdentifier("hg.season.\(s.season)")
                     }
                 }
             }

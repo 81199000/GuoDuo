@@ -207,6 +207,8 @@ final class HGPlaybackSession {
     /// 推荐流：每部只放第 1 集；放完交给推荐流翻下一部，不记观看历史、不预载本剧第 2 集
     let feedMode: Bool
     var onFeedEnd: (() -> Void)?
+    /// 整季最后一集放完（非推荐流）：播放页用它去接下一季
+    var onSeriesEnd: (() -> Void)?
     /// 推荐页被切走 / 推了详情：加载完成也先别出声
     private(set) var suspended = false
     /// 首帧已解好（预热完成或已开播）
@@ -317,7 +319,7 @@ final class HGPlaybackSession {
     var effectiveRate: Float { boosting || lockedBoost ? 2 : library.rate }
 
     private var started = false
-    private var stopped = false
+    private(set) var stopped = false
     private var pendingStop: Task<Void, Never>?
     private var playingBeforeHide = false
 
@@ -502,6 +504,7 @@ final class HGPlaybackSession {
     func stop() {
         pendingStop?.cancel(); pendingStop = nil
         stopped = true
+        onSeriesEnd = nil
         if let requestID { Self.live[requestID] = nil }
         HGTrace.log("player stop ep\(index + 1) pos=\(Int(position))")
         awakeObs?.invalidate(); awakeObs = nil
@@ -801,7 +804,7 @@ final class HGPlaybackSession {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.feedMode { self.isPlaying = false; self.onFeedEnd?(); return }
-                if self.hasNext { self.next() } else { self.save(force: true, finished: true); self.isPlaying = false }
+                if self.hasNext { self.next() } else { self.save(force: true, finished: true); self.isPlaying = false; self.onSeriesEnd?() }
             }
         }
         if player.currentItem !== item { player.replaceCurrentItem(with: item) }

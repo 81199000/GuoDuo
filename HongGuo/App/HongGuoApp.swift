@@ -339,7 +339,8 @@ struct HGRootView: View {
             let ep = Int(ProcessInfo.processInfo.environment["HG_DEMO_EP"] ?? "1") ?? 1
             let s = HGSeries(series_id: d.series_id, series_title: d.series_title, cover: d.cover,
                              episode_count: d.episodes.count, description: d.description)
-            demo = HGPlayerRequest(series: s, episodes: d.episodes, index: max(0, ep - 1), startAt: 0)
+            let at = Double(ProcessInfo.processInfo.environment["HG_DEMO_AT"] ?? "0") ?? 0
+            demo = HGPlayerRequest(series: s, episodes: d.episodes, index: max(0, ep - 1), startAt: at)
         }
         .fullScreenCover(item: $demo) { HGPlayerScreen(request: $0) }
         .sheet(isPresented: $storageDemo) { NavigationStack { DYStorageScreen() } }

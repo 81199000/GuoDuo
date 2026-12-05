@@ -322,7 +322,7 @@ struct HGPlayerScreen: View {
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
         .onAppear {
-            if feed == nil { session.start() }
+            if feed == nil { session.onSeriesEnd = { continueNextSeason() }; session.start() }
             #if DEBUG
             if ProcessInfo.processInfo.environment["HG_DEMO_PAUSE"] == "1" {
                 Task {
@@ -354,6 +354,7 @@ struct HGPlayerScreen: View {
             if phase == .background, !HGBackgroundPlayback.enabled, !session.pip.active, !session.pip.starting { session.pauseForBackground() }
         }
         .onChange(of: session.lockedBoost) { _, _ in restartLockBadgeTimer() }
+        .onChange(of: session.index, initial: true) { _, _ in prefetchLaterSeasons() }
         .onChange(of: clean) { _, v in restartLockBadgeTimer(); immersive.lastClean = v }
         // 沉浸式：播放满 5 秒藏菜单；暂停立刻出菜单
         .onChange(of: wantsAutoClean, initial: true) { _, want in scheduleClean(want) }
@@ -488,7 +489,8 @@ struct HGPlayerScreen: View {
             .ignoresSafeArea()
             .background(Color.black)
         } else {
-            episodePager
+            // 换季后换了一部剧：分页整个重建，从新一季第 1 集开始
+            episodePager.id(session.series.series_id)
         }
     }
 
@@ -1321,9 +1323,97 @@ struct HGPlayerScreen: View {
         Task { flash(await HGTVHandoff.send(series: s, index: i, seconds: t, to: tv)) }
     }
 
-    private func flash(_ s: String) {
+    private func flash(_ s: String, seconds: Double = 1.4) {
         withAnimation { toast = s }
-        Task { try? await Task.sleep(for: .seconds(1.4)); withAnimation { if toast == s { toast = nil } } }
+        Task { try? await Task.sleep(for: .seconds(seconds)); withAnimation { if toast == s { toast = nil } } }
+    }
+
+    /// 同一系列里排在当前季之后的各季（含还没有分集的）：放到最后一集时提前查好，播完直接用
+    @State private var laterSeasons: (sid: String, list: [HGSeason])?
+    @State private var laterSeasonsTask: Task<[HGSeason]?, Never>?
+
+    /// 查当前季之后的各季；不是多季剧返回空数组，查不到返回 nil。
+    /// 可播的下一季用原生核心查（跟电视版同一套）；原生核心的列表不含还没有分集的季，
+    /// 没有可播的下一季时再用 JS 查「待上线」的季（JS 详情接口偶尔连续失败，隔几秒多试几次）
+    private static func fetchLaterSeasons(_ sid: String, tries: Int) async -> [HGSeason]? {
+        var native: [HGSeason]?
+        do {
+            // 原生调用不响应取消，不能用任务组（任务组要等所有子任务结束）：两个独立任务谁先到用谁，最多等 8 秒
+            let list: [HGSeason] = try await withCheckedThrowingContinuation { cont in
+                let once = HGOnce()
+                Task { do { let l = try await LVCore.shared.seasons(sid); if once.take() { cont.resume(returning: l) } }
+                       catch { if once.take() { cont.resume(throwing: error) } } }
+                Task { try? await Task.sleep(for: .seconds(8)); if once.take() { cont.resume(throwing: HGError.message("超时")) } }
+            }
+            if let now = list.first(where: { $0.series_id == sid })?.season {
+                native = list.filter { $0.season > now && $0.series_id != sid }.sorted { $0.season < $1.season }
+            } else if list.isEmpty { native = [] }
+        } catch { HGTrace.log("player 下一季：原生核心失败 \(error.localizedDescription)") }
+        if let native, native.contains(where: { ($0.episode_count ?? 0) > 0 }) { return native }
+        for n in 0..<tries {
+            if Task.isCancelled { break }
+            if n > 0 { try? await Task.sleep(for: .seconds(3)) }
+            guard let info = try? await HGAPI.seriesInfo(sid) else { continue }
+            guard let album = info.album else { return native ?? [] }
+            guard let list = try? await HGAPI.seasons(sid, album: album).results else { continue }
+            let now = list.first { $0.series_id == sid }?.season ?? info.season ?? 0
+            guard list.count > 1, now > 0 else { return native ?? [] }
+            return list.filter { $0.season > now && $0.series_id != sid }.sorted { $0.season < $1.season }
+        }
+        HGTrace.log("player 下一季：JS 查季失败")
+        return native
+    }
+
+    /// 放到本季最后一集：后台先把后面的季查好
+    private func prefetchLaterSeasons() {
+        let sid = session.series.series_id
+        guard feed == nil, session.series.source == .hongguo, !session.hasNext,
+              laterSeasons?.sid != sid, laterSeasonsTask == nil else { return }
+        laterSeasonsTask = Task {
+            let list = await Self.fetchLaterSeasons(sid, tries: 6)
+            if let list, session.series.series_id == sid { laterSeasons = (sid, list) }
+            laterSeasonsTask = nil
+            return list
+        }
+    }
+
+    /// 本季最后一集放完：同一系列里有已上线的下一季就接着放它的第 1 集；
+    /// 下一季已公布但还没有分集，就提示待上线
+    private func continueNextSeason() {
+        let old = session
+        guard feed == nil, old.series.source == .hongguo else { return }
+        let sid = old.series.series_id
+        HGTrace.log("player 本季播完，查下一季 \(sid)")
+        Task {
+            var later: [HGSeason]?
+            if let c = laterSeasons, c.sid == sid { later = c.list }
+            else if let t = laterSeasonsTask { later = await t.value }
+            if later == nil { later = await Self.fetchLaterSeasons(sid, tries: 4) }
+            guard let later else { HGTrace.log("player 下一季：查不到系列信息"); return }
+            guard session === old, !old.stopped, !old.isPlaying else { return }
+            if let next = later.first(where: { ($0.episode_count ?? 0) > 0 }) {
+                flash("本季已播完 · 正在加载第 \(next.season) 季", seconds: 3)
+                var d: HGDetail?
+                for n in 0..<3 where d == nil {
+                    if n > 0 { try? await Task.sleep(for: .seconds(2)) }
+                    if let x = try? await HGAPI.detail(next.series_id), !x.episodes.isEmpty { d = x }
+                }
+                guard let d else { flash("本季已播完 · 第 \(next.season) 季加载失败", seconds: 4); return }
+                guard session === old, !old.stopped, !old.isPlaying else { return }
+                HGTrace.log("player 本季播完，接第 \(next.season) 季 \(next.series_id)")
+                let s = HGSeries(series_id: d.series_id, series_title: d.series_title, cover: d.cover ?? next.cover,
+                                 episode_count: d.episodes.count, description: d.description)
+                old.stop()
+                let fresh = HGPlaybackSession.session(for: HGPlayerRequest(series: s, episodes: d.episodes, index: 0, startAt: 0))
+                fresh.onSeriesEnd = { continueNextSeason() }
+                session = fresh
+                page = 0
+                fresh.start()
+            } else if let soon = later.first {
+                HGTrace.log("player 本季播完，第 \(soon.season) 季待上线")
+                flash("本季已播完 · 第 \(soon.season) 季待上线", seconds: 4)
+            }
+        }
     }
 
     private func setOrientation(landscape on: Bool) {
