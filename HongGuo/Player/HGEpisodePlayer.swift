@@ -352,7 +352,7 @@ final class HGPlaybackSession {
         let resumeAt = started && position > 1 ? position : startAt
         HGTrace.log("player start ep\(index + 1) at=\(Int(resumeAt)) again=\(started)")
         stopped = false
-        if started { attachObservers() }
+        if started { attachObservers(); watchAwake() }   // stop() 已作废常亮观察器，重新开始时要重挂
         started = true
         load(index, at: resumeAt)
         guard series.source == .hongguo else { return }
