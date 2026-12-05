@@ -223,6 +223,7 @@ struct HGConsolePane: View {
             onSwipe: { dir in
                 if locked { showLockHint(); return }
                 dismissHint()
+                HGGestureHint.markUsed()
                 switch dir {
                 case .up: onNext()
                 case .down: onPrevious()
@@ -234,6 +235,7 @@ struct HGConsolePane: View {
             },
             onTwoFingerDoubleTap: {
                 guard !locked else { return }
+                HGGestureHint.markUsed()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onToggleFill()
             })
@@ -468,9 +470,9 @@ struct HGConsolePane: View {
         .accessibilityIdentifier("hg.console.hint")
     }
 
-    /// 每次启动 App 后，第一次在触控板上看视频提示一次（开播后再弹，6 秒收）
+    /// 没用过双指手势时，每次启动 App 后第一次在触控板上看视频提示一次（开播后再弹，6 秒收）
     private func showHintOnce() {
-        guard !HGGestureHint.consoleShown else { return }
+        guard !HGGestureHint.used, !HGGestureHint.consoleShown else { return }
         HGGestureHint.consoleShown = true
         Task { @MainActor in
             for _ in 0..<30 where !(session.isPlaying && session.position > 0.5) {
@@ -641,10 +643,18 @@ struct HGConsolePane: View {
     }
 }
 
-/// 手势提示：只记在内存里——每次启动 App（含后台被杀后重开）第一次看视频各提示一次，同一次打开不再重复
+/// 手势提示：用户真的用双指手势触发过一次（左滑进详情 / 右滑返回 / 双指双击铺满）之后就永远不再提示。
+/// 没触发过：每次启动 App 第一次看视频仍会提示一次（同一次打开不重复）。
+/// 「已用过」记在本机 UserDefaults，App 更新不会清掉（只有卸载重装才会重置）。
 @MainActor enum HGGestureHint {
+    static let usedKey = "hg.hint.twoFingerUsed"
     static var consoleShown = false
     static var playerShown = false
+    static var used: Bool { UserDefaults.standard.bool(forKey: usedKey) }
+    static func markUsed() {
+        guard !used else { return }
+        UserDefaults.standard.set(true, forKey: usedKey)
+    }
 }
 
 // MARK: - 触控板手势宿主（UIKit）

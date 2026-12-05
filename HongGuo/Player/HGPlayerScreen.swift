@@ -432,6 +432,7 @@ struct HGPlayerScreen: View {
 
     /// 双指左滑：推荐页、完整播放页都进这部剧的详情
     private func openAllEpisodes() {
+        HGGestureHint.markUsed()
         withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
         if let feed { feed.openSeries(session.position); return }
         // 跟推荐页 openDetail 一样：suspend（不算用户暂停，菜单 / 沉浸式不跟着动），回来 resumeIfSuspended
@@ -453,15 +454,15 @@ struct HGPlayerScreen: View {
     }
 
     /// 第一次进视频：开播后弹一次双指左滑提示，4 秒后自动收
-    /// 每次启动 App 后第一次看视频（常规模式）提示一次；半折叠由触控板自己提示
+    /// 没用过双指手势时，每次启动 App 后第一次看视频（常规模式）提示一次；半折叠由触控板自己提示
     private func showTwoFingerHintOnce() async {
-        guard !HGGestureHint.playerShown else { return }
+        guard !HGGestureHint.used, !HGGestureHint.playerShown else { return }
         for _ in 0..<30 {
             if session.isPlaying && session.position > 0.5 { break }
             try? await Task.sleep(for: .milliseconds(500))
             if Task.isCancelled { return }
         }
-        guard !HGGestureHint.playerShown, !consoleShown, !Task.isCancelled else { return }
+        guard !HGGestureHint.used, !HGGestureHint.playerShown, !consoleShown, !Task.isCancelled else { return }
         HGGestureHint.playerShown = true
         withAnimation(.easeOut(duration: 0.3)) { twoFingerHint = true }
         try? await Task.sleep(for: .seconds(4))
@@ -634,7 +635,7 @@ struct HGPlayerScreen: View {
                     },
                     onPinchCancelled: { pinchScale = 1 },
                     onTwoFingerSwipeLeft: { openAllEpisodes() },
-                    onTwoFingerSwipeRight: { goBack() })
+                    onTwoFingerSwipeRight: { HGGestureHint.markUsed(); goBack() })
                     .modifier(HGSurfaceA11y(session: session, current: page == i, number: ep.number))
                 if heartBurst { Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(HGTheme.accent).transition(.scale.combined(with: .opacity)).allowsHitTesting(false) }
                 if pausedByUser {
