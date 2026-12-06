@@ -31,6 +31,34 @@ struct HGPlayerRequest: Identifiable {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         done = false
     }
+
+    /// 正在占用音频的播放会话（没挂起、没停掉的）。一个都没有时，过一会儿就把音频会话、静音保活、锁屏 / 灵动岛信息全交还，
+    /// 否则切到别的标签页、进了详情后，系统还以为这个 App 在出声，灵动岛一直挂着小喇叭
+    private static var holders = Set<ObjectIdentifier>()
+    private static var idleTask: Task<Void, Never>?
+
+    static func hold(_ id: ObjectIdentifier) {
+        holders.insert(id)
+        idleTask?.cancel(); idleTask = nil
+        activate()
+    }
+
+    static func drop(_ id: ObjectIdentifier) {
+        guard holders.remove(id) != nil, holders.isEmpty else { return }
+        idleTask?.cancel()
+        // 划到下一部时先 stop 上一部再建下一部：留一小段时间，别每次翻页都关了又开
+        idleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, holders.isEmpty else { return }
+            idleTask = nil
+            guard done else { return }
+            let c = MPRemoteCommandCenter.shared()
+            [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.nextTrackCommand, c.previousTrackCommand, c.changePlaybackPositionCommand]
+                .forEach { $0.removeTarget(nil) }
+            releaseForBackground()
+            HGTrace.log("audio 没有在用的播放器，已交还音频会话")
+        }
+    }
 }
 
 /// 屏幕常亮（放视频时不能到了自动锁屏时间就息屏）：按「理由」计数，
@@ -251,6 +279,7 @@ final class HGPlaybackSession {
         }
         watchAwake()
         attachObservers()
+        HGAudioSession.hold(ObjectIdentifier(self))
     }
     private var bgObserver: NSObjectProtocol?
     private var resignObserver: NSObjectProtocol?
@@ -459,6 +488,7 @@ final class HGPlaybackSession {
 
     func suspend() {
         suspended = true
+        HGAudioSession.drop(ObjectIdentifier(self))
         player.pause()
         isPlaying = false
         clock.userToggle(position, playing: false, rate: Double(effectiveRate))
@@ -483,6 +513,7 @@ final class HGPlaybackSession {
     func resumeIfSuspended() {
         guard suspended else { return }
         suspended = false
+        HGAudioSession.hold(ObjectIdentifier(self))
         setupRemoteCommands()   // 上一部 stop() 会清掉所有远程按键，前台这部重新挂上
         updateNowPlaying()
         guard player.currentItem != nil, failed == nil else { return }
@@ -504,6 +535,7 @@ final class HGPlaybackSession {
     func stop() {
         pendingStop?.cancel(); pendingStop = nil
         stopped = true
+        HGAudioSession.drop(ObjectIdentifier(self))
         onSeriesEnd = nil
         if let requestID { Self.live[requestID] = nil }
         HGTrace.log("player stop ep\(index + 1) pos=\(Int(position))")
