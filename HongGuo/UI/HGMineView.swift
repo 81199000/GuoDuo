@@ -506,7 +506,11 @@ struct HGPhoneLogin: View {
 
     private func handle(_ step: HGPhoneStep) {
         switch step.state {
-        case "ok": message = "登录成功"; done()
+        case "ok":
+            // 轮询和手点共用同一次验证结果，只收尾一次
+            polling?.cancel()
+            guard message != "登录成功" else { return }
+            message = "登录成功"; done()
         case "mfa":
             mfa = step; message = nil
             polling?.cancel()
@@ -515,8 +519,14 @@ struct HGPhoneLogin: View {
                 for _ in 0..<45 {
                     try? await Task.sleep(for: .seconds(4))
                     if Task.isCancelled { return }
-                    guard let s = try? await HGAPI.phoneVerify() else { continue }
-                    if s.state != "pending" { handle(s); return }
+                    do {
+                        let s = try await HGAPI.phoneVerify()
+                        if s.state != "pending" { handle(s); return }
+                    } catch let e as HGError where ["MFA_EXPIRED", "INPUT"].contains(e.code) {
+                        // 验证已结束就别再空转，把原因亮出来
+                        if !Task.isCancelled { message = e.localizedDescription }
+                        return
+                    } catch {}
                 }
             }
         case "pending": message = "还没收到你发的短信，发出后稍等几秒"

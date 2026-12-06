@@ -121,7 +121,14 @@ async function login(code) {
 }
 
 /** 发完验证短信后调：服务端还没收到回 { pending: true } */
-async function verifyMFA() {
+// 自动轮询和手点「立即验证」会撞车：验证票据一次性，并发的第二次会被红果判过期，同一时刻只发一个
+let verifying = null;
+function verifyMFA() {
+  if (!verifying) verifying = verifyOnce().finally(() => { verifying = null; });
+  return verifying;
+}
+
+async function verifyOnce() {
   const m = state?.mfa;
   if (!m) throw fail('验证已结束，请重新获取验证码', 'INPUT');
   const r = await post('/passport/upsms/verify/', { encrypt_uid: m.encryptUID, verify_ticket: '', verify_scene: 'sms_login', verify_reason: 'ato',
