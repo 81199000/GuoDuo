@@ -62,6 +62,8 @@ struct HGConsolePane: View {
     @AppStorage(DYDanmakuPolicy.densityKey) private var danmakuDensity = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = 1.0
     @AppStorage(DYDanmakuStyle.fontKey) private var danmakuFont = 17.0
+    @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
+    @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
 
     enum Sub { case quality, rate, danmaku }
     enum Adjust { case brightness, volume }
@@ -401,6 +403,16 @@ struct HGConsolePane: View {
                             choice(f.title, on: abs(danmakuFont - f.size) < 0.1, id: "hg.console.danmaku.font.\(Int(f.size))") { danmakuFont = f.size }
                         }
                     }
+                    optionRow("显示行数") {
+                        ForEach(DYDanmakuPolicy.lineOptions, id: \.value) { o in
+                            choice(o.title, on: danmakuLines == o.value, id: "hg.console.danmaku.lines.\(o.value)") { danmakuLines = o.value }
+                        }
+                    }
+                    optionRow("显示位置") {
+                        ForEach(DYDanmakuPolicy.Placement.allCases) { p in
+                            choice(p.title, on: danmakuPlacement == p.rawValue, id: "hg.console.danmaku.placement.\(p.rawValue)") { danmakuPlacement = p.rawValue }
+                        }
+                    }
                 }
                 .disabled(!danmakuOn).opacity(danmakuOn ? 1 : 0.4)
             }
@@ -422,7 +434,7 @@ struct HGConsolePane: View {
 
     private func optionRow<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(.white.opacity(0.6)).frame(width: 40, alignment: .leading)
+            Text(title).font(.caption).foregroundStyle(.white.opacity(0.6)).frame(width: 56, alignment: .leading)
             content()
         }
     }
@@ -1038,6 +1050,8 @@ private struct HGConsoleDanmaku: View {
     @AppStorage(DYDanmakuPolicy.densityKey) private var densityRaw = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.opacityKey) private var opacity = 1.0
     @AppStorage(DYDanmakuStyle.fontKey) private var font = 17.0
+    @AppStorage(DYDanmakuPolicy.linesKey) private var lineLimit = 0
+    @AppStorage(DYDanmakuPolicy.placementKey) private var placementRaw = DYDanmakuPolicy.Placement.top.rawValue
     var body: some View {
         GeometryReader { g in
             let density = DYDanmakuPolicy.Density(rawValue: densityRaw) ?? .standard
@@ -1046,8 +1060,11 @@ private struct HGConsoleDanmaku: View {
             // 整块下半屏能放的更多：简约 3 / 正常 5 / 密集 8 条
             let cap = [3, 5, 8][density.rawValue]
             let lanes = min(cap, Int(height / lane))
-            DYDanmakuLiveSurface(items: items, clock: clock, regionTop: top, regionHeight: height,
-                                 lanes: lanes, density: .dense, deduplicate: deduplicate,
+            let block = DYDanmakuPolicy.block(top: top, bottom: top + height, lanes: lanes, laneHeight: lane,
+                                              lineLimit: lineLimit,
+                                              placement: DYDanmakuPolicy.Placement(rawValue: placementRaw) ?? .top)
+            DYDanmakuLiveSurface(items: items, clock: clock, regionTop: block.top, regionHeight: block.height,
+                                 lanes: block.lanes, density: .dense, deduplicate: deduplicate,
                                  opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17))
                 .frame(width: g.size.width, height: g.size.height)
         }

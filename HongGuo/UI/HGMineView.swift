@@ -767,6 +767,8 @@ struct HGMineSettings: View {
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.netflix.rawValue
     @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
+    @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
+    @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
@@ -805,6 +807,22 @@ struct HGMineSettings: View {
                 }
                 HGSettingRow(icon: "text.bubble.fill", tint: HGTheme.settingOrange, title: "弹幕") {
                     Toggle("弹幕", isOn: $danmakuOn).labelsHidden().tint(HGTheme.toggleOn)
+                }
+                HGSettingRow(icon: "list.number", tint: HGTheme.settingOrange, title: "弹幕显示行数") {
+                    Picker("弹幕显示行数", selection: $danmakuLines) {
+                        ForEach(DYDanmakuPolicy.lineOptions, id: \.value) { Text($0.title).tag($0.value) }
+                    }
+                    .labelsHidden()
+                    .disabled(!danmakuOn)
+                    .accessibilityIdentifier("hg.settings.danmakuLines")
+                }
+                HGSettingRow(icon: "arrow.up.and.down", tint: HGTheme.settingOrange, title: "弹幕显示位置") {
+                    Picker("弹幕显示位置", selection: $danmakuPlacement) {
+                        ForEach(DYDanmakuPolicy.Placement.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden()
+                    .disabled(!danmakuOn)
+                    .accessibilityIdentifier("hg.settings.danmakuPlacement")
                 }
                 HGSettingRow(icon: "headphones", tint: HGTheme.settingOrange, title: "听书模式", subtitle: "退出 App 后继续播放声音") {
                     Toggle("听书模式", isOn: $bgPlay).labelsHidden().tint(HGTheme.toggleOn)
