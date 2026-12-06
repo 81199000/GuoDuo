@@ -59,6 +59,8 @@ struct HGPlayerScreen: View {
     @AppStorage(DYDanmakuPolicy.densityKey) private var danmakuDensity = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = 1.0
     @AppStorage(DYDanmakuStyle.fontKey) private var danmakuFont = 17.0
+    @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
+    @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
     @AppStorage("hg.fillWidth") private var fillWidth = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     /// 极简模式（DouDuo 同款）：不显示菜单栏和标题，只留右下一颗带进度外圈的返回圆键；
@@ -1087,6 +1089,16 @@ struct HGPlayerScreen: View {
                                         sheetPill(f.title, on: abs(danmakuFont - f.size) < 0.1, id: "hg.danmaku.font.\(Int(f.size))") { danmakuFont = f.size }
                                     }
                                 }
+                                optionRow("显示行数") {
+                                    ForEach(DYDanmakuPolicy.lineOptions, id: \.value) { o in
+                                        sheetPill(o.title, on: danmakuLines == o.value, id: "hg.danmaku.lines.\(o.value)") { danmakuLines = o.value }
+                                    }
+                                }
+                                optionRow("显示位置") {
+                                    ForEach(DYDanmakuPolicy.Placement.allCases) { p in
+                                        sheetPill(p.title, on: danmakuPlacement == p.rawValue, id: "hg.danmaku.placement.\(p.rawValue)") { danmakuPlacement = p.rawValue }
+                                    }
+                                }
                             }
                             .disabled(!danmakuOn).opacity(danmakuOn ? 1 : 0.45)
                         }
@@ -1116,7 +1128,7 @@ struct HGPlayerScreen: View {
 
     private func optionRow<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.footnote).foregroundStyle(HGTheme.textSecondary).frame(width: 46, alignment: .leading)
+            Text(title).font(.footnote).foregroundStyle(HGTheme.textSecondary).frame(width: 62, alignment: .leading)
             content()
         }
     }
