@@ -130,6 +130,8 @@ struct HGConsolePane: View {
             showHintOnce()
         }
         .onChange(of: showButtons) { _, on in if !on { sub = nil } }
+        .onChange(of: locked) { _, on in HGOrientation.setFrozen(on) }
+        .onDisappear { if locked { locked = false }; HGOrientation.setFrozen(false) }
         .onChange(of: session.userPaused, initial: true) { _, p in titleShown = p }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hg.console")
