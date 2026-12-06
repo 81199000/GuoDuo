@@ -1636,6 +1636,15 @@ final class HGPlayerLayerView: UIView {
     /// 屏上的播放页个数（推荐流翻页时新旧两页会短暂同时在）
     private(set) static var players = 0
     nonisolated(unsafe) static var followsSensor = false
+    /// 触控板「锁定」开着时，界面方向冻结在当下这个方向，不再跟握持姿态转；nil = 不冻结
+    nonisolated(unsafe) static var frozenMask: UIInterfaceOrientationMask?
+    static func setFrozen(_ on: Bool) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            frozenMask = nil; return
+        }
+        frozenMask = on ? UIInterfaceOrientationMask(rawValue: 1 << UInt(scene.effectiveGeometry.interfaceOrientation.rawValue)) : nil
+        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
     static func playerAppeared() {
         players += 1
         followsSensor = true
