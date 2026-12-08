@@ -26,6 +26,8 @@ final class HGSettingsShots: XCTestCase {
         XCTAssertTrue(about.waitForExistence(timeout: 5), "没有关于入口"); about.tap()
         XCTAssertTrue(app.navigationBars["关于"].waitForExistence(timeout: 5))
         sleep(1); shot("about")
+        XCTAssertTrue(app.buttons["about.douyin"].exists, "关于里没有抖音卡")
+        XCTAssertTrue(app.buttons["about.family"].exists, "关于里没有其他 App")
         app.swipeUp(); sleep(1); shot("about2")
         XCTAssertTrue(app.buttons["hg.about.credit.绿果TV"].exists, "关于里没有绿果TV")
     }

@@ -190,6 +190,16 @@ struct HGAboutScreen: View {
             }
 
             Section {
+                ODDouyinAccountRow(titleColor: HGTheme.textPrimary, subtitleColor: HGTheme.textSecondary)
+            } header: { Text("关注我们") } footer: { Text("使用教程、新功能都先在抖音发，长按可复制抖音号") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                ODFamilyAppsRows(exclude: .guoduo, titleColor: HGTheme.textPrimary, subtitleColor: HGTheme.textSecondary, chevronColor: HGTheme.textTertiary)
+            } header: { Text("我们的其他 App") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
                 Button { Task { await check() } } label: {
                     HGSettingRow(icon: "arrow.triangle.2.circlepath", tint: HGTheme.settingBlue, title: "检查更新") {
                         switch state {
