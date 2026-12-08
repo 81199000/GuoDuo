@@ -91,7 +91,7 @@
 
 > 更新也在一键签里完成：有新版会自动装上，观看记录和收藏会保留。
 
-### 方式二：全能签 + 果多软件源（手机上安装和更新）
+### 方式二：全能签 + 官方软件源（手机上安装和更新）
 
 [全能签](https://sign.drnrt8.cn/sign/)是手机上的签名工具：导入证书后，在 App 里就能下载、签名、安装，**不用电脑**。
 
@@ -128,8 +128,7 @@
 
 | 软件源 | 地址 |
 | --- | --- |
-| 官方源（推荐，国内可用） | `https://dl.oneduo.app/guoduo/guoduo.json` |
-| GitHub | `https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/source/guoduo-github.json` |
+| OneDuo 官方源（抖多 / 果多 / 音多，一个源全有） | `https://dl.oneduo.app/source.json` |
 
 在源里点果多 → 下载 → **资源 → App** 里点它 → **签名** → **安装**。以后有新版，在源里下拉刷新再装一次，会覆盖旧版，观看记录和收藏保留。
 
