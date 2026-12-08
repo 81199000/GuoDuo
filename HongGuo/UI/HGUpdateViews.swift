@@ -176,10 +176,9 @@ struct HGAboutScreen: View {
         List {
             Section {
                 VStack(spacing: 8) {
-                    Image(systemName: "play.rectangle.on.rectangle.fill")
-                        .font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
+                    Image("FamilyGuoDuo").resizable().scaledToFill()
                         .frame(width: 72, height: 72)
-                        .background(HGTheme.accent.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     Text("果多").font(.title2.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
                     Text("版本 \(HGUpdateChecker.currentVersion)（\(HGUpdateChecker.currentBuild)）")
                         .font(.footnote.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
