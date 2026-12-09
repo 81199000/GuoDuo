@@ -519,6 +519,8 @@ final class HGPlaybackSession {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let stallObserver { NotificationCenter.default.removeObserver(stallObserver) }
+        stallObserver = nil; stallTask?.cancel(); stallTask = nil
         for o in [bgObserver, resignObserver, activeObserver, fgObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(o) }
         bgObserver = nil; resignObserver = nil; activeObserver = nil; fgObserver = nil
         if !suspended {
@@ -807,6 +809,7 @@ final class HGPlaybackSession {
                 if self.hasNext { self.next() } else { self.save(force: true, finished: true); self.isPlaying = false; self.onSeriesEnd?() }
             }
         }
+        watchStall(item)
         if player.currentItem !== item { player.replaceCurrentItem(with: item) }
         switchArmed = !suspended   // 预热的（挂起）等转正时再计时
         let gen = AVAssetImageGenerator(asset: item.asset)
@@ -840,6 +843,63 @@ final class HGPlaybackSession {
         }
         save(force: true)
         updateNowPlaying()
+    }
+
+    /// 边下边播时数据没跟上：automaticallyWaitsToMinimizeStalling=false 的播放器缓冲一空就自己停（rate 归 0）、
+    /// 之后数据到了也不会自己接着放——画面定在那一帧、又不是用户暂停。这里接住卡顿：显示缓冲中，攒够几秒再接着放
+    private var stallObserver: NSObjectProtocol?
+    private var stallTask: Task<Void, Never>?
+
+    private func watchStall(_ item: AVPlayerItem) {
+        if let stallObserver { NotificationCenter.default.removeObserver(stallObserver) }
+        stallTask?.cancel(); stallTask = nil
+        stallObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recoverStall(item) }
+        }
+    }
+
+    private func recoverStall(_ item: AVPlayerItem) {
+        guard player.currentItem === item, !stopped, !suspended, !userPaused, stallTask == nil else { return }
+        let t0 = CACurrentMediaTime()
+        HGTrace.log("player ep\(index + 1) 卡住 pos=\(Int(position)) 缓冲到 \(Int(bufferedEnd(item, at: position)))")
+        status = "正在缓冲…"
+        stallTask = Task { [weak self] in
+            // 被 watchStall / stop 取消时那边已清空，别把新换上的任务清掉
+            defer { if !Task.isCancelled { self?.stallTask = nil } }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !Task.isCancelled else { return }
+                let done: () -> Void = { if self.status == "正在缓冲…" { self.status = nil } }
+                guard self.player.currentItem === item, !self.stopped, !self.suspended, !self.userPaused,
+                      self.pendingStop == nil else { done(); return }
+                if item.status == .failed {
+                    HGTrace.log("player ep\(self.index + 1) 卡住后加载失败 \(item.error?.localizedDescription ?? "-")")
+                    done(); self.failed = "视频加载中断，请重试"; return
+                }
+                // 别处已经接着放了（用户点了播放 / 拖了进度）
+                if self.player.timeControlStatus == .playing { done(); return }
+                // 拉了控制中心 / 来了通知被先停的：回来时由 didBecomeActive 接着放，这里不抢
+                guard !self.pausedOnResign,
+                      UIApplication.shared.applicationState == .active || HGBackgroundPlayback.enabled else { continue }
+                let pos = self.player.currentTime().seconds
+                let dur = item.duration.seconds
+                let need = dur.isFinite && dur > 0 ? min(3, max(0.3, dur - pos - 0.2)) : 3
+                guard self.bufferedEnd(item, at: pos) - pos >= need || item.isPlaybackLikelyToKeepUp else { continue }
+                HGTrace.log("player ep\(self.index + 1) 缓冲够了接着放 pos=\(Int(pos)) 等了 \(Int((CACurrentMediaTime() - t0) * 1000))ms")
+                done()
+                self.player.playImmediately(atRate: self.effectiveRate)
+                self.isPlaying = true
+                self.clock.sync(pos, playing: true, rate: Double(self.effectiveRate))
+                return
+            }
+        }
+    }
+
+    /// 从 pos 起连续缓冲到哪一秒
+    private func bufferedEnd(_ item: AVPlayerItem, at pos: Double) -> Double {
+        item.loadedTimeRanges.map(\.timeRangeValue)
+            .first { $0.start.seconds <= pos + 0.1 && $0.end.seconds > pos }
+            .map { $0.end.seconds } ?? pos
     }
 
     private func tick(_ t: Double) {
