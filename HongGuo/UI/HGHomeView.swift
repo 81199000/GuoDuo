@@ -363,15 +363,28 @@ struct HGHomeView: View {
         }
     }
 
+    /// 每部剧已看到第几集：云端记录和本机记录取最后看的那条
+    private var watchedEpisodes: [String: Int] {
+        var best: [String: (idx: Int, at: Double)] = [:]
+        for r in cloud { best[r.series_id] = (max(1, r.vid_index), r.updatedAt ?? 0) }
+        for p in library.history {
+            let at = p.updatedAt.timeIntervalSince1970 * 1000
+            if let old = best[p.series.id], old.at >= at { continue }
+            best[p.series.id] = (p.episodeIndex + 1, at)
+        }
+        return best.mapValues(\.idx)
+    }
+
     @ViewBuilder private func favoritesRow(_ posterW: CGFloat) -> some View {
         let items: [HGSeries] = {
             var seen = Set<String>()
             return (library.favorites + cloudFavorites).filter { seen.insert($0.id).inserted }
         }()
         if !items.isEmpty {
-            HGHomeShelf(title: "我的追剧", id: "favorites", all: { AnyView(HGSeriesListScreen(title: "我的追剧", kind: .favorites)) }) {
+            let watched = watchedEpisodes
+            HGHomeShelf(title: "我的追剧", id: "favorites", all: { AnyView(HGSeriesListScreen(title: "我的追剧", kind: .favorites, watched: watched)) }) {
                 ForEach(items) { s in
-                    NavigationLink(value: s) { HGPoster(series: s, width: posterW, top10: model.top10.contains(s.id)) }
+                    NavigationLink(value: s) { HGPoster(series: s, width: posterW, top10: model.top10.contains(s.id), watched: watched[s.id]) }
                         .buttonStyle(.plain)
                 }
             }
@@ -566,13 +579,19 @@ struct HGPoster: View {
     let series: HGSeries
     let width: CGFloat
     var top10 = false
+    /// 已看到第几集（我的追剧里用）
+    var watched: Int? = nil
 
     var body: some View {
         Color.clear.frame(width: width, height: width * 4 / 3)
             .overlay { HGCoverFill(url: series.coverURL) }
             .overlay(alignment: .topLeading) { if top10 { HGTop10Badge().padding(4) } }
             .overlay(alignment: .bottom) {
-                if let l = label { HGPosterLabel(main: l.0, sub: l.1).padding(.bottom, 6) }
+                if let w = watched {
+                    Text("看到第\(w)集").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                        .lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 3)
+                        .background(.black.opacity(0.55))
+                } else if let l = label { HGPosterLabel(main: l.0, sub: l.1).padding(.bottom, 6) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .contentShape(Rectangle())

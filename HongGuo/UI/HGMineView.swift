@@ -654,6 +654,8 @@ struct HGSeriesListScreen: View {
     enum Kind { case history, favorites }
     let title: String
     let kind: Kind
+    /// 云端 + 本机合并后的「已看到第几集」（series_id → 集序号）
+    var watched: [String: Int] = [:]
     @State private var library = HGLibrary.shared
     private let columns = [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 12, alignment: .top)]
 
@@ -669,7 +671,7 @@ struct HGSeriesListScreen: View {
                     }
                 case .favorites:
                     ForEach(library.favorites) { s in
-                        NavigationLink(value: s) { HGSeriesCard(series: s, subtitle: { let parts = [library.progress(for: s.id).map { "看到第 \($0.episodeIndex + 1) 集" }, s.episode_count.map { "共 \($0) 集" }].compactMap { $0 }; return parts.isEmpty ? nil : parts.joined(separator: " · ") }()) }
+                        NavigationLink(value: s) { HGSeriesCard(series: s, subtitle: { let parts = [(watched[s.id] ?? library.progress(for: s.id).map { $0.episodeIndex + 1 }).map { "看到第 \($0) 集" }, s.episode_count.map { "共 \($0) 集" }].compactMap { $0 }; return parts.isEmpty ? nil : parts.joined(separator: " · ") }()) }
                             .buttonStyle(.plain)
                             .contextMenu { Button("取消收藏", systemImage: "heart.slash", role: .destructive) { library.toggleFavorite(s) } }
                     }
