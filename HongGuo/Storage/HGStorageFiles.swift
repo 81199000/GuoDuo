@@ -71,14 +71,18 @@ actor DYStorageFiles {
     /// 按磁盘已分配字节统计。系统设置另有自己的计量方式。
     func scan(
         home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
-        bundle: URL = Bundle.main.bundleURL
+        bundle: URL = Bundle.main.bundleURL,
+        includeApp: Bool = true
     ) throws -> Usage {
         var usage = Usage()
         if let capacity = try? home.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity {
             usage.deviceCapacity = Int64(capacity)
         }
-        let bundleComplete = try Self.enumerateFiles(in: bundle) { _, _, bytes in usage.app += bytes }
-        usage.isPartial = !bundleComplete
+        // 只要缓存大小时不用数 App 包体（文件很多，白白多耗磁盘和时间）
+        if includeApp {
+            let bundleComplete = try Self.enumerateFiles(in: bundle) { _, _, bytes in usage.app += bytes }
+            usage.isPartial = !bundleComplete
+        }
 
         // 容器根目录还可能有系统管理的子目录。只统计 App 可访问的数据范围。
         for area in ["Documents", "Library", "tmp"] {

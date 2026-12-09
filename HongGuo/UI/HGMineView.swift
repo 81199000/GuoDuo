@@ -196,9 +196,11 @@ struct HGMineView: View {
                 }
             }.map { Cell(series: $0.series, sub: "\(max(1, $0.vid_index))集/\($0.total.map(String.init) ?? "?")集", history: $0) }
         case .favorites:
-            return mergedFavorites.map { Cell(series: $0, sub: favoriteSub($0), history: nil) }
+            let seen = seenIndex
+            return mergedFavorites.map { Cell(series: $0, sub: favoriteSub($0, seen: seen), history: nil) }
         case .likes:
-            return likedSeries.map { Cell(series: $0, sub: favoriteSub($0), history: nil) }
+            let seen = seenIndex
+            return likedSeries.map { Cell(series: $0, sub: favoriteSub($0, seen: seen), history: nil) }
         case .reserve:
             return reserved.map { Cell(series: $0, sub: $0.heat ?? ($0.upcoming == true ? "待上线" : "已上线"), history: nil) }
         }
@@ -290,10 +292,14 @@ struct HGMineView: View {
         return best.values.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
     }
 
-    private func favoriteSub(_ s: HGSeries) -> String? {
+    /// 剧 id → 看到第几集。云端 + 本机合并只算一次，别在每个封面里各算一遍（登录后记录多，会卡主线程）
+    private var seenIndex: [String: Int] {
+        Dictionary(mergedHistory.map { ($0.series_id, max(1, $0.vid_index)) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private func favoriteSub(_ s: HGSeries, seen index: [String: Int]) -> String? {
         let total = s.episode_count.map { "共\($0)集" }
-        let seen: Int? = mergedHistory.first { $0.series.id == s.id }.map { max(1, $0.vid_index) }
-            ?? library.progress(for: s.id).map { $0.episodeIndex + 1 }
+        let seen: Int? = index[s.id] ?? library.progress(for: s.id).map { $0.episodeIndex + 1 }
         guard let seen else { return total }
         return ["看到第\(seen)集", total].compactMap { $0 }.joined(separator: " · ")
     }
@@ -917,12 +923,17 @@ struct HGMineSettings: View {
         .tint(HGTheme.textSecondary)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.large)
-        .task { await loadCacheSize() }
+        // 等页面弹出动画走完再扫，且用低优先级，别和滑动、动画抢 CPU / 磁盘
+        .task(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            await loadCacheSize()
+        }
     }
 
     /// 只算缓存（封面 + 播放缓存 + 半截下载），不含 App 本体
     private func loadCacheSize() async {
-        guard let u = try? await DYStorageFiles.shared.scan() else { return }
+        guard let u = try? await DYStorageFiles.shared.scan(includeApp: false) else { return }
         cacheBytes = [.video, .images, .web].reduce(Int64(0)) { $0 + (u.categories[$1] ?? 0) }
     }
 }
