@@ -264,6 +264,8 @@ struct HGRootView: View {
                 HGUpdateSheet(update: u)
                     .onDisappear { HGUpdateChecker.dismiss(u) }
             }
+            // 统一通知：新通知打开 App 弹一次（屏幕上有更新提示 / 播放器时先不弹）
+            .modifier(ODNoticeHost(accent: HGTheme.accent))
             .fullScreenCover(item: $router.player) { HGPlayerScreen(request: $0) }
             .onChange(of: tab) { _, t in HGTrace.log("ui 切到 \(t.rawValue)") }
             .onChange(of: router.tabRequest) { _, t in
