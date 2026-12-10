@@ -162,6 +162,7 @@ final class HGProgressive: @unchecked Sendable {
             }
             throw lastErr
         } catch {
+            if !(error is CancellationError) { HGTrace.log("stream \(vid) 失败：\(error.localizedDescription)") }
             fail(error)
         }
     }

@@ -103,7 +103,13 @@ final class LVCore: @unchecked Sendable {
         guard let r, let media = r["mediaUrl"] as? String, var comps = URLComponents(string: media) else {
             throw HGError.message("取流失败")
         }
-        let gears = r["gears"] as? [[String: Any]] ?? []
+        let all = r["gears"] as? [[String: Any]] ?? []
+        // 核心本地媒体服务不放 ByteVC 系列编码（选档时直接跳过，每一档都回 HTTP 502）。
+        // 只剩这类档位时报错，让上层退回 JS 核心再找官网兜底的 H.264 片源
+        let gears = all.filter { !Self.isByteVC($0["codec"] as? String ?? "") }
+        if !all.isEmpty, gears.isEmpty {
+            throw HGError.js("本集只有 ByteVC2 编码，绿果核心无可播档位", code: "UNSUPPORTED_CODEC")
+        }
         var variants: [HGVariant] = gears.compactMap { g in
             guard let def = g["definition"] as? String else { return nil }
             comps.queryItems = [URLQueryItem(name: "q", value: def)]
@@ -137,6 +143,12 @@ final class LVCore: @unchecked Sendable {
         }
         if obj["ok"] as? Bool == true { return obj["data"] ?? NSNull() }
         throw HGError.js(obj["error"] as? String ?? "核心错误", code: obj["code"] as? String ?? "LVCORE")
+    }
+
+    /// 与核心选档规则一致：编码名含 bytevc / bvc / vvc 的档位本地媒体服务不放
+    private static func isByteVC(_ codec: String) -> Bool {
+        let c = codec.lowercased()
+        return c.contains("bytevc") || c.contains("bvc") || c.contains("vvc")
     }
 
     private static func str(_ v: Any?) -> String? {
