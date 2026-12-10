@@ -35,6 +35,8 @@ struct HongGuoApp: App {
         URLCache.shared = URLCache(memoryCapacity: 32 << 20, diskCapacity: 200 << 20)
         // 封面 / 头像自己的磁盘缓存（HGImageCache）：超上限按最久没用的先删
         HGImageCache.shared.trimIfNeeded()
+        // 播放缓存按设置的上限收一次
+        Task { await HGMediaCache.shared.enforceLimit() }
     }
 
     var body: some Scene {
