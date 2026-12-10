@@ -1040,6 +1040,13 @@ struct HGPlayerScreen: View {
                     if session.pip.supported {
                         moreItem("pip.enter", "画中画", id: "hg.more.pip") { showMore = false; session.pip.start() }
                     }
+                    if UIDevice.current.userInterfaceIdiom == .phone, !DYDuoMetrics.isDuoHardware {
+                        let wide = isLandscapeWindow
+                        moreItem("rotate.right", wide ? "竖屏" : "横屏", id: "hg.more.rotate") {
+                            showMore = false
+                            setOrientation(landscape: !wide)
+                        }
+                    }
                 }
                 if let moreSub {
                     VStack(alignment: .leading, spacing: 10) {
