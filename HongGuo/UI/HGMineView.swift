@@ -788,7 +788,6 @@ struct HGMineSettings: View {
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
-    @AppStorage(HGPauseButton.key) private var tapShowsPause = false
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
 
@@ -852,11 +851,6 @@ struct HGMineSettings: View {
                         .accessibilityIdentifier("hg.settings.autoImmersive")
                 }
                 .onChange(of: autoImmersive) { _, _ in HGImmersive.shared.override = nil }
-                HGSettingRow(icon: "hand.tap.fill", tint: HGTheme.settingOrange, title: "点击先显示暂停键",
-                             subtitle: "播放中单击屏幕先弹出暂停键，防止误触暂停") {
-                    Toggle("点击先显示暂停键", isOn: $tapShowsPause).labelsHidden().tint(HGTheme.toggleOn)
-                        .accessibilityIdentifier("hg.settings.tapShowsPause")
-                }
             } header: { Text("播放") } footer: {
                 Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。")
             }

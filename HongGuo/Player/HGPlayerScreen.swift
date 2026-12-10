@@ -27,8 +27,6 @@ enum HGRailMemo {
 /// 推荐页当前视频的菜单栏（右侧按钮栏 / 标题 / 返回键）：由当前这部交出来，推荐页画在滚动视图上面，滑动时不动
 /// bare：沉浸式 / 极简播放中——推荐页顶部频道跟着藏；极简暂停时显示
 struct HGFeedChrome { let id: String; let size: CGSize; let view: AnyView; var bare = false }
-/// 「点击先显示暂停键」设置项的存储键
-enum HGPauseButton { static let key = "hg.tapShowsPause" }
 /// 沉浸式开关：右侧栏「沉浸式」按钮（本次打开 App 有效）+ 设置里的「自动沉浸式」。
 /// 开着时：播放满 5 秒自动藏菜单；暂停立刻出菜单；继续播放再过 5 秒又藏起来。
 @MainActor @Observable final class HGImmersive {
@@ -68,10 +66,6 @@ struct HGPlayerScreen: View {
     /// 极简模式（DouDuo 同款）：不显示菜单栏和标题，只留右下一颗带进度外圈的返回圆键；
     /// 单击圆键弹菜单、按住看标题，点屏幕暂停时显示详情
     @AppStorage("hg.minimal") private var minimal = false
-    /// 打开后：播放中单击屏幕只弹出暂停键，点暂停键才暂停（防误触）
-    @AppStorage(HGPauseButton.key) private var tapShowsPause = false
-    @State private var pauseButtonShown = false
-    @State private var pauseButtonTask: Task<Void, Never>?
     /// 菜单栏顶边（屏幕坐标，未下推前）；外屏竖屏信号圈比安全区伸得更下，栏顶要躲开它
     @State private var railTopY: CGFloat = 999
     /// 播放层自己的安全区（量出来的，不读窗口）
@@ -364,8 +358,6 @@ struct HGPlayerScreen: View {
         .onChange(of: session.lockedBoost) { _, _ in restartLockBadgeTimer() }
         .onChange(of: session.index, initial: true) { _, _ in prefetchLaterSeasons() }
         .onChange(of: clean) { _, v in restartLockBadgeTimer(); immersive.lastClean = v }
-        .onChange(of: session.index) { _, _ in hidePauseButton() }
-        .onChange(of: tapShowsPause) { _, on in if !on { hidePauseButton() } }
         // 沉浸式：播放满 5 秒藏菜单；暂停立刻出菜单
         .onChange(of: wantsAutoClean, initial: true) { _, want in scheduleClean(want) }
         .onChange(of: pausedByUser) { _, paused in
@@ -394,28 +386,6 @@ struct HGPlayerScreen: View {
     }
 
     private var immersiveOn: Bool { immersive.isOn(auto: autoImmersive) }
-
-    /// 单击屏幕：默认直接暂停 / 继续；打开「点击先显示暂停键」后，播放中的单击只弹出（或收起）暂停键
-    private func handleSingleTap() {
-        guard tapShowsPause, session.isPlaying, !pausedByUser else {
-            hidePauseButton()
-            session.togglePlay()
-            return
-        }
-        if pauseButtonShown { hidePauseButton(); return }
-        withAnimation(.easeOut(duration: 0.15)) { pauseButtonShown = true }
-        pauseButtonTask?.cancel()
-        pauseButtonTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.25)) { pauseButtonShown = false }
-        }
-    }
-
-    private func hidePauseButton() {
-        pauseButtonTask?.cancel(); pauseButtonTask = nil
-        if pauseButtonShown { withAnimation(.easeOut(duration: 0.15)) { pauseButtonShown = false } }
-    }
 
     /// 该开始数 5 秒了：沉浸式开着、菜单还在、正在播、没开着面板 / 没在拖进度
     private var wantsAutoClean: Bool {
@@ -657,7 +627,7 @@ struct HGPlayerScreen: View {
                     HGDanmakuHost(session: session, topInset: safeTop, fullPane: consoleShown)
                 }
                 PlayerGestureView(
-                    onSingleTap: { handleSingleTap() },
+                    onSingleTap: { session.togglePlay() },
                     onDoubleTap: { _, _ in doubleTapLike() },
                     onLongPress: { pressing in session.setBoost(pressing) },
                     onLongPressLock: { session.lockBoost(); flash("已锁定 2× 倍速") },
@@ -686,19 +656,6 @@ struct HGPlayerScreen: View {
                 if heartBurst { Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(HGTheme.accent).transition(.scale.combined(with: .opacity)).allowsHitTesting(false) }
                 if pausedByUser {
                     Image(systemName: "play.fill").font(.system(size: 54)).foregroundStyle(.white.opacity(0.75)).allowsHitTesting(false)
-                } else if pauseButtonShown && session.isPlaying {
-                    Button {
-                        hidePauseButton()
-                        session.togglePlay()
-                    } label: {
-                        Image(systemName: "pause.fill").font(.system(size: 34)).foregroundStyle(.white)
-                            .frame(width: 84, height: 84)
-                            .background(.black.opacity(0.45), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.opacity)
-                    .accessibilityLabel("暂停")
-                    .accessibilityIdentifier("hg.player.pauseButton")
                 }
                 if session.boosting || (session.lockedBoost && !lockBadgeExpired) { boostBadge }
                 if seeking && !consoleShown { seekOverlay }
