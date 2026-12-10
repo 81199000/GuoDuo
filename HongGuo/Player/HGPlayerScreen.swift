@@ -1097,7 +1097,8 @@ struct HGPlayerScreen: View {
                     if session.pip.supported {
                         moreItem("pip.enter", "画中画", id: "hg.more.pip") { showMore = false; session.pip.start() }
                     }
-                    if UIDevice.current.userInterfaceIdiom == .phone, !DYDuoMetrics.isDuoHardware {
+                    // Duo 也给：平时跟重力感应转，这里点了锁定横屏，再点「竖屏」解锁回竖屏
+                    if UIDevice.current.userInterfaceIdiom == .phone {
                         let wide = isLandscapeWindow
                         moreItem("rotate.right", wide ? "竖屏" : "横屏", id: "hg.more.rotate") {
                             showMore = false
@@ -1495,7 +1496,11 @@ struct HGPlayerScreen: View {
 
     private func setOrientation(landscape on: Bool) {
         landscape = on
-        HGOrientation.allowLandscape = on
+        if DYDuoMetrics.isDuoHardware {
+            HGOrientation.manualMask = on ? .landscape : nil
+        } else {
+            HGOrientation.allowLandscape = on
+        }
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscapeRight : .portrait))
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
@@ -1714,6 +1719,8 @@ final class HGPlayerLayerView: UIView {
     nonisolated(unsafe) static var followsSensor = false
     /// 触控板「锁定」开着时，界面方向冻结在当下这个方向，不再跟握持姿态转；nil = 不冻结
     nonisolated(unsafe) static var frozenMask: UIInterfaceOrientationMask?
+    /// 播放页「更多 → 横屏」手动锁成横屏（Duo 用；普通 iPhone 走 allowLandscape）。离开播放页自动解锁
+    nonisolated(unsafe) static var manualMask: UIInterfaceOrientationMask?
     static func setFrozen(_ on: Bool) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             frozenMask = nil; return
@@ -1734,6 +1741,7 @@ final class HGPlayerLayerView: UIView {
             guard players == 0 else { return }
             followsSensor = false
             allowLandscape = false
+            manualMask = nil
             refresh(forcePortrait: true)
         }
     }
