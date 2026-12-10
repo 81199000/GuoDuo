@@ -12,6 +12,7 @@ struct DYStorageScreen: View {
     @State private var confirming = false
     @State private var scanFailed = false
     @State private var cleanupSucceeded: Bool?
+    @AppStorage(HGMediaCache.limitKey) private var cacheLimitMB = -1
 
     var body: some View {
         Form {
@@ -52,6 +53,19 @@ struct DYStorageScreen: View {
                 ProgressView("正在统计缓存")
             }
 
+            Section {
+                Picker("播放缓存上限", selection: $cacheLimitMB) {
+                    Text("默认").tag(-1)
+                    Text("200 MB").tag(200)
+                    Text("100 MB").tag(100)
+                    Text("50 MB").tag(50)
+                    Text("关闭").tag(0)
+                }
+                .accessibilityIdentifier("storage.limit")
+            } footer: {
+                Text("超过上限时，从最久没看的集开始清掉。关闭后只保留正在看和推荐预下的几集，其余看完即清；封面缓存不受此项影响。")
+            }
+
             if scanFailed {
                 Button("统计失败，重试", systemImage: "arrow.clockwise") {
                     Task { await refresh() }
@@ -75,6 +89,12 @@ struct DYStorageScreen: View {
             #endif
         }
         .refreshable { await refresh() }
+        .onChange(of: cacheLimitMB) { _, _ in
+            Task {
+                await HGMediaCache.shared.enforceLimit()
+                await refresh()
+            }
+        }
         .alert("清理缓存？", isPresented: $confirming) {
             Button("清理缓存", role: .destructive) {
                 Task { await clear() }

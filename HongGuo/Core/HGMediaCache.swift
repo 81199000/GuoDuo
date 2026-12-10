@@ -18,6 +18,13 @@ actor HGMediaCache {
     private let keep = 24
     /// 推荐存货占的名额（备 8 部 + 慢片后台下的几部）；其余 10 个名额给正在看的剧
     private static let pinBudget = 14
+    /// 播放缓存上限（MB）：-1 = 默认（只按集数淘汰）；0 = 关闭（只留正在看和预下的）；其余为体积上限
+    static let limitKey = "hg.cacheLimitMB"
+    nonisolated static var limitMB: Int {
+        UserDefaults.standard.object(forKey: limitKey) == nil ? -1 : UserDefaults.standard.integer(forKey: limitKey)
+    }
+    /// 最近用过的这几集不按体积淘汰（正在看的和前后相邻的）
+    private static let recentKeep = 3
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 30
@@ -163,6 +170,27 @@ actor HGMediaCache {
             let f = dir.appendingPathComponent("\(old).mp4")
             try? FileManager.default.removeItem(at: f)
             try? FileManager.default.removeItem(at: Self.tierURL(f))
+        }
+        enforceLimit()
+    }
+
+    /// 按设置的体积上限淘汰最久没用的整集；推荐存货、投屏中、正在下和最近几集不动
+    func enforceLimit() {
+        let mb = Self.limitMB
+        guard mb >= 0 else { return }
+        let budget = Int64(mb) << 20
+        func bytes(_ vid: String) -> Int64 {
+            let u = dir.appendingPathComponent("\(vid).mp4")
+            return Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        var total = order.reduce(Int64(0)) { $0 + bytes($1) }
+        let recent = Set(order.suffix(Self.recentKeep))
+        var i = 0
+        while total > budget, i < order.count {
+            let old = order[i]
+            if pinned.contains(old) || old == castPin || recent.contains(old) || inflight[old] != nil { i += 1; continue }
+            total -= bytes(old)
+            remove(old)
         }
     }
 
