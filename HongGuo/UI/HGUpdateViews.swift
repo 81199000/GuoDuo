@@ -188,15 +188,9 @@ struct HGAboutScreen: View {
                 .listRowBackground(Color.clear)
             }
 
-            Section {
-                ODDouyinAccountRow(titleColor: HGTheme.textPrimary, subtitleColor: HGTheme.textSecondary)
-            } header: { Text("关注我们") } footer: { Text("使用教程、新功能都先在抖音发，长按可复制抖音号") }
-            .listRowBackground(HGTheme.groupedRow)
-
-            Section {
-                ODFamilyAppsRows(exclude: .guoduo, titleColor: HGTheme.textPrimary, subtitleColor: HGTheme.textSecondary, chevronColor: HGTheme.textTertiary)
-            } header: { Text("我们的其他 App") }
-            .listRowBackground(HGTheme.groupedRow)
+            // 关注我们 / 我们的其他 App 等：内容从官网 oneduo.app/about/about.json 拉
+            ODAboutSections(app: "guoduo", titleColor: HGTheme.textPrimary, subtitleColor: HGTheme.textSecondary,
+                            chevronColor: HGTheme.textTertiary, rowBackground: HGTheme.groupedRow)
 
             Section {
                 Button { Task { await check() } } label: {
