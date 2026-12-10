@@ -9,6 +9,8 @@ final class HGAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         // 触控板锁定中：方向冻结，握持姿态怎么变都不转
         if let frozen = HGOrientation.frozenMask { return frozen }
+        // 播放页「更多 → 横屏」手动锁定（Duo 平时跟重力感应转，不锁的话手一动又转回去）
+        if let manual = HGOrientation.manualMask { return manual }
         // 普通 iPhone：播放页在屏上时跟重力感应横竖转，其他页面竖屏；iPad 不限制。
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
         // Duo 展开 / 半折时是大屏，横竖都跟系统转（DouDuo 一样）；普通 iPhone 竖屏为主

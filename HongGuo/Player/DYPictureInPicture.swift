@@ -133,6 +133,9 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         starting = false
         active = true
         fallbackTask?.cancel()
+        // 小窗里播到集尾不自动暂停：暂停那一下系统小窗会亮出大播放键（抖多 B256 同款）。
+        // 集尾由 HGPlaybackSession 决定接下一集还是收尾，会马上接着放 / 自己停
+        controller.playerLayer.player?.actionAtItemEnd = .none
         #if DEBUG
         HGLog.log("DDPIP started")
         #endif
@@ -152,6 +155,9 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         starting = false
         active = false
+        if controller.playerLayer.player?.actionAtItemEnd == AVPlayer.ActionAtItemEnd.none {
+            controller.playerLayer.player?.actionAtItemEnd = .pause
+        }
         defer { if !allowsAutomaticStart { Task { @MainActor [weak self] in self?.invalidate() } } }
         #if DEBUG
         HGLog.log("DDPIP stopped restoring=\(restoring)")

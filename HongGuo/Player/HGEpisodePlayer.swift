@@ -569,7 +569,7 @@ final class HGPlaybackSession {
             prefetchAhead(from: i)
             return
         }
-        HGTrace.log("full ep\(i + 1) 现装片源 from ep\(from + 1)")
+        HGTrace.log("full ep\(i + 1) 现装片源 from ep\(from + 1) pip=\(pip.active || pip.starting)")
         // 有首帧海报就先不出转圈（缓存命中时零点几秒就接上，转圈一闪而过就是「闪一下」）；0.6 秒还没好再显示
         status = posters[episodes[i].vid] == nil ? "正在获取片源…" : nil
         if status == nil {
@@ -579,7 +579,8 @@ final class HGPlaybackSession {
                 self.status = "正在加载…"
             }
         }
-        player.pause()
+        // 小窗开着不先暂停（暂停那一下小窗会亮播放键）；片源到了 activate 里直接起播
+        if !(pip.active || pip.starting) { player.pause() }
         player.replaceCurrentItem(with: nil)
         setDisplayReady(false, for: player)
         if episodes[i].locked == true {
@@ -659,7 +660,8 @@ final class HGPlaybackSession {
     /// 画中画期间切集：预备好的片源交给当前播放器放（画面层 / 小窗不变）。
     /// 上一集 / 下一集的备用播放器一并回收，切完由 prefetchAhead 重新备下一集
     private func adoptIntoCurrent(_ s: Slot) {
-        player.pause()
+        // 小窗开着时不先暂停：暂停那一下系统小窗会亮出大播放键；activate 里换片后马上 playImmediately
+        if !(pip.active || pip.starting) { player.pause() }
         for o in [standby, prevSlot].compactMap({ $0 }) { recycle(o) }
         standby = nil; prevSlot = nil
         setDisplayReady(false, for: player)
@@ -806,7 +808,12 @@ final class HGPlaybackSession {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.feedMode { self.isPlaying = false; self.onFeedEnd?(); return }
-                if self.hasNext { self.next() } else { self.save(force: true, finished: true); self.isPlaying = false; self.onSeriesEnd?() }
+                if self.hasNext { self.next() } else {
+                    self.save(force: true, finished: true); self.isPlaying = false
+                    // 小窗里片尾不自动暂停（DYPictureInPicture），没有下一集就自己停在最后一帧
+                    if self.pip.active || self.pip.starting { self.player.pause() }
+                    self.onSeriesEnd?()
+                }
             }
         }
         watchStall(item)
