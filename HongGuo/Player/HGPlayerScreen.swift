@@ -547,6 +547,20 @@ struct HGPlayerScreen: View {
                 resizeGuard = Date().addingTimeInterval(0.8)
                 HGTrace.log("pager 尺寸变了 \(Int(s.width))x\(Int(s.height))，停在 ep\(session.index + 1)")
                 proxy.scrollTo(session.index, anchor: .top); page = session.index
+                // 尺寸来回变（切后台系统截快照）时 LazyVStack 还按旧页高排着，上面那次会差「集数×页高差」；
+                // 等新页高排完再对齐一次，否则当前集被挤出视口，只剩透明的邻页，整屏黑、菜单也点不到
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard !pagerMoving else { return }
+                    proxy.scrollTo(session.index, anchor: .top)
+                }
+            }
+            // 回前台兜底：后台里那次对齐可能没生效，回来按当前页高重新对准当前集
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active, !pagerMoving else { return }
+                resizeGuard = Date().addingTimeInterval(0.8)
+                proxy.scrollTo(session.index, anchor: .top); page = session.index
+                HGTrace.log("pager 回前台对齐 ep\(session.index + 1)")
             }
             .onChange(of: session.index) { _, i in if page != i { withAnimation(.easeInOut(duration: 0.3)) { page = i } } }
             // scrollPosition 的初值对 LazyVStack 不生效：首帧后显式滚到起始集
