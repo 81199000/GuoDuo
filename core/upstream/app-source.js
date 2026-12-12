@@ -277,7 +277,9 @@ function signedSearchRequest({ keyword, page = 1, cursor = null, identity } = {}
 // Catalogue cursors belong to one anonymous identity; keep it in memory for this process only.
 const metadataDevice = { ...DEVICE, version_code: '73532', version_name: '7.3.5.32', manifest_version_code: '73532',
     update_version_code: '73532', pv_player: '73532', iid: localId(), device_id: localId() };
-function signedMetadataRequest(apiPath, values = {}, payload = null) {
+// 新的匿名身份：video_detail 对部分随机身份恒报 110001/101000（同一身份一直失败、换一个就好），用来换号重试。
+const freshMetadataDevice = () => ({ ...metadataDevice, iid: localId(), device_id: localId() });
+function signedMetadataRequest(apiPath, values = {}, payload = null, device = metadataDevice) {
     if (!['/reading/distribution/category/landpage/v/', '/reading/bookapi/bookmall/cell/change/v', '/novel/player/video_detail/v1/', '/reading/bookapi/bookmall/tab/v1/', '/reading/bookapi/search/suggest/v1/', '/api/novel/origin/album/get_video_list/v1/', '/reading/ugc/novel_comment/book/v1/', '/reading/ugc/novel_comment/item/v1/'].includes(apiPath)) {
         throw new Error('不支持的 App 目录接口');
     }
@@ -286,7 +288,7 @@ function signedMetadataRequest(apiPath, values = {}, payload = null) {
     let query, url, requestTicket;
     for (let n = 0; n < 128; n += 1) {
         requestTicket = ticketBase + n;
-        query = pythonUrlEncode({ ...values, ...metadataDevice, ts: String(khronos), _rticket: String(requestTicket) });
+        query = pythonUrlEncode({ ...values, ...device, ts: String(khronos), _rticket: String(requestTicket) });
         url = `https://api5-normal-sinfonlineb.fqnovel.com${apiPath}?${query}`;
         if (branchOf(url, body, khronos) === 0) break;
         if (n === 127) throw new Error('无法生成 App 目录请求签名');
@@ -297,7 +299,7 @@ function signedMetadataRequest(apiPath, values = {}, payload = null) {
         'x-ss-req-ticket': String(requestTicket), 'x-khronos': String(khronos),
         'x-gorgon': xGorgon(query, body, khronos, Math.floor(Math.random() * 65536)),
         'x-ladon': be32(khronos).toString('base64'), 'x-argus': le32(khronos).toString('base64'),
-        'x-helios': helios(khronos), 'x-medusa': buildMedusa(url, body, khronos, metadataDevice), 'x-tt-dt': '',
+        'x-helios': helios(khronos), 'x-medusa': buildMedusa(url, body, khronos, device), 'x-tt-dt': '',
     };
     if (body) { headers['Content-Type'] = 'application/json; charset=utf-8'; headers['x-ss-stub'] = md5(body); }
     return { url, headers, body };
@@ -722,4 +724,4 @@ function parseAppPlayModel(info, vid, options, inline, requireEncryptionMetadata
         });
 }
 
-module.exports = { fetchAppPlayUrl, signedSearchRequest, signedMetadataRequest, signedAccountRequest, parseSearchInteger, preserveLargeJsonIntegers, requestJson, SEARCH_API, SEARCH_UA, signRaw: { buildMedusa, helios, xGorgon, branchOf, md5, pythonUrlEncode } };
+module.exports = { fetchAppPlayUrl, signedSearchRequest, signedMetadataRequest, freshMetadataDevice, signedAccountRequest, parseSearchInteger, preserveLargeJsonIntegers, requestJson, SEARCH_API, SEARCH_UA, signRaw: { buildMedusa, helios, xGorgon, branchOf, md5, pythonUrlEncode } };

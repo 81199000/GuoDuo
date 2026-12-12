@@ -1,7 +1,7 @@
 import { Buffer } from 'buffer/';
 import { browseList, catalogCover } from './upstream/hongguo-app-catalog.js';
 import { searchApp } from './upstream/hongguo-app-search.js';
-import { fetchAppPlayUrl, signedMetadataRequest, requestJson } from './upstream/app-source.js';
+import { fetchAppPlayUrl, signedMetadataRequest, freshMetadataDevice, requestJson } from './upstream/app-source.js';
 import { getPlaybackDevice, setIdentityStore } from './upstream/playback-device.js';
 import { website, parseDetail } from './upstream/public.js';
 import { parsePage, toSeconds, cleanControl, setDeviceIdentityFile, MAX_TEXT_LEN, BASE_URL, COMMENT_PATH, USER_AGENT } from './upstream/danmaku.js';
@@ -155,14 +155,35 @@ async function phoneDone(r) {
   return { state: done?.signedIn ? 'ok' : 'cancelled' };
 }
 
-// App 详情接口的分集列表（全集）；同 stats() 用的接口
-async function appEpisodeList(sid) {
+// App 详情接口 video_detail/v1（stats 和全集列表共用）。
+// 这个接口按匿名身份（iid/device_id）认人：部分随机身份每次都报 110001「未知异常」/101000，换个身份立刻好。
+// 所以失败就换新身份重试（最多 6 个），并记住能用的那个，后面的请求直接用。
+let detailDevice;
+async function appVideoDetail(sid) {
   const body = { series_id: String(sid), biz_param: { caller_scene: 'single_col', detail_page_version: 0, from_video_id: '',
     need_all_video_definition: false, need_mp4_align: false, source: 4, video_id_type: 1 } };
-  const s = signedMetadataRequest('/novel/player/video_detail/v1/', {}, body);
-  const j = await requestJson(s.url, { method: 'POST', headers: s.headers, data: s.body }, Date.now() + 10000);
-  if (!j || Number(j.code) !== 0) throw Object.assign(new Error('App 剧集详情不可用'), { code: 'APP_DETAIL' });
-  const vd = j.data?.video_data || {};
+  const deadline = Date.now() + 15000;
+  let last = '';
+  for (let n = 0; n < 6 && Date.now() < deadline; n += 1) {
+    const s = signedMetadataRequest('/novel/player/video_detail/v1/', {}, body, detailDevice);
+    let j = null;
+    try { j = await requestJson(s.url, { method: 'POST', headers: s.headers, data: s.body }, Math.min(deadline, Date.now() + 8000)); }
+    catch (err) { last = String(err?.code || err?.message || '网络错误').slice(0, 40); continue; }   // 网络问题不换身份
+    if (j && Number(j.code) === 0 && j.data?.video_data) {
+      const v0 = j.data.video_data.video_list?.[0];
+      Native.log(`video_detail ok 第${n + 1}次 ep1赞=${v0?.digged_count ?? '-'} 评=${v0?.comment_count ?? '-'}`);
+      return j.data.video_data;
+    }
+    last = String(j?.code ?? j?.Code ?? '空响应');
+    detailDevice = freshMetadataDevice();
+  }
+  Native.log(`video_detail 失败 code=${last}`);
+  throw Object.assign(new Error('App 剧集详情不可用'), { code: 'APP_DETAIL' });
+}
+
+// App 详情接口的分集列表（全集）；同 stats() 用的接口
+async function appEpisodeList(sid) {
+  const vd = await appVideoDetail(sid);
   if (String(vd.series_id_str || vd.series_id || sid) !== String(sid)) throw new Error('App 剧集详情不匹配');
   const list = (vd.video_list || []).filter(e => /^\d{1,30}$/.test(String(e.vid)));
   if (!list.length) throw Object.assign(new Error('App 分集列表为空'), { code: 'APP_DETAIL' });
@@ -339,12 +360,7 @@ globalThis.HG = {
   },
   // App 剧集详情：每集评论数 / 点赞数，整剧追剧数 / 播放量（官网第 6 集以后不公开，只能走 App 签名接口）。
   stats(callId, sid) { wrap(callId, async () => {
-    const body = { series_id: String(sid), biz_param: { caller_scene: 'single_col', detail_page_version: 0, from_video_id: '',
-      need_all_video_definition: false, need_mp4_align: false, source: 4, video_id_type: 1 } };
-    const s = signedMetadataRequest('/novel/player/video_detail/v1/', {}, body);
-    const j = await requestJson(s.url, { method: 'POST', headers: s.headers, data: s.body }, Date.now() + 10000);
-    if (!j || Number(j.code) !== 0) throw new Error('剧集统计不可用');
-    const vd = j.data?.video_data || {};
+    const vd = await appVideoDetail(sid);
     if (String(vd.series_id_str || vd.series_id || sid) !== String(sid)) throw new Error('剧集统计不匹配');
     const n = v => Number.isFinite(Number(v)) ? Number(v) : null;
     return { follows: n(vd.followed_cnt), plays: n(vd.series_play_cnt),
