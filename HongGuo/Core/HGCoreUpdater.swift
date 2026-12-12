@@ -28,6 +28,9 @@ enum HGCoreUpdater {
     private static var metaFile: URL { dir.appendingPathComponent("manifest.json") }
 
     static var appBuild: Int { Int((Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0") ?? 0 }
+    /// App 自带核心已经包含到第几版热更（打包时 project.yml 的 HGCoreHotBase，publish_core.py 发热更时自动 +1）。
+    /// 热更版本 ≤ 它 = 比自带的旧，不用——否则 12-02 的 v2（maxBuild 空）会一直压着之后所有版本自带的新核心。
+    static var bundledBase: Int { Int((Bundle.main.infoDictionary?["HGCoreHotBase"] as? String) ?? "0") ?? 0 }
 
     struct Manifest: Codable {
         let version: Int
@@ -38,7 +41,7 @@ enum HGCoreUpdater {
         let sig: String
         var notes: String?
 
-        func fits(build: Int) -> Bool { build >= minBuild && (maxBuild.map { build <= $0 } ?? true) }
+        func fits(build: Int) -> Bool { version > HGCoreUpdater.bundledBase && build >= minBuild && (maxBuild.map { build <= $0 } ?? true) }
     }
 
     /// 当前生效的热更版本；0 = 用 App 自带核心

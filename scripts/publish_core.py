@@ -87,6 +87,13 @@ def main():
     with urllib.request.urlopen(req, timeout=20) as r:
         got = json.loads(r.read())
     print("✅ 线上清单 v%s" % got["version"] if got["version"] == version else f"❌ 线上还是 v{got['version']}")
+    if got["version"] == version:
+        # 这份源码打进下一个 App 后，自带核心就已经含到 v{version}：写进 project.yml，App 不再用 ≤ 它的热更
+        yml = ROOT / "project.yml"
+        text, n = re.subn(r'(HGCoreHotBase:\s*)"\d+"', lambda m: f'{m.group(1)}"{version}"', yml.read_text())
+        if n:
+            yml.write_text(text)
+            print(f"project.yml HGCoreHotBase → {version}（记得提交）")
 
 
 if __name__ == "__main__":

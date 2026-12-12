@@ -53,6 +53,8 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # 自带核心已含到第几版热更（scripts/publish_core.py 发布后自动写成新版本号）；热更版本 ≤ 它就用自带的
+        HGCoreHotBase: "2"
         UIBackgroundModes: [audio]
         CADisableMinimumFrameDurationOnPhone: true
         NSBonjourServices: ["_adb._tcp", "_guoduo._tcp", "_airplay._tcp"]
