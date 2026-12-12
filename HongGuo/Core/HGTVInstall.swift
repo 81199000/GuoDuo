@@ -195,16 +195,10 @@ enum HGTVPackage {
             return d.count > 100_000
         }
         if let d = try? Data(contentsOf: cache), ok(d) { progress(1); return d }
-        let (bytes, resp) = try await URLSession.shared.bytes(from: m.url)
+        // 整块落盘下载，进度走任务自带的 Progress；逐字节迭代 bytes 会把速度拖到原来的几十分之一
+        let (file, resp) = try await URLSession.shared.download(for: URLRequest(url: m.url), delegate: ProgressWatcher(progress))
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw HGAdbError.failed("下载电视版安装包失败") }
-        let total = Double(resp.expectedContentLength > 0 ? resp.expectedContentLength : Int64(m.size ?? 0))
-        var data = Data(); data.reserveCapacity(Int(total))
-        var buf = [UInt8](); buf.reserveCapacity(65536)
-        for try await b in bytes {
-            buf.append(b)
-            if buf.count == 65536 { data.append(contentsOf: buf); buf.removeAll(keepingCapacity: true); if total > 0 { progress(min(1, Double(data.count) / total)) } }
-        }
-        data.append(contentsOf: buf)
+        let data = try Data(contentsOf: file, options: .mappedIfSafe)
         guard ok(data) else { throw HGAdbError.failed("安装包校验没通过，请重试") }
         try? data.write(to: cache, options: .atomic)
         progress(1)
