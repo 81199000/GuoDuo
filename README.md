@@ -15,6 +15,7 @@
 - **[音多 YinDuo](https://github.com/81199000/YinDuo)**：音乐本无门户：多平台音乐聚合播放器，Metal 鱼池和歌词落水，iPhone 专用，适配折叠屏。
 - **[DouDuo](https://github.com/81199000/DouDuo)**：第三方抖音客户端，原生 SwiftUI，适配折叠屏内屏 / iPad，推荐、评论、私信、直播都能用。
 - **[GuoDuo](https://github.com/81199000/GuoDuo)**（本项目）：红果短剧第三方客户端，原生播放，适配折叠屏 / iPad，和 GuoDuo TV 联动。
+- **[GuoDuo 安卓版](https://github.com/81199000/GuoDuo-Android)**：GuoDuo 的安卓手机版，一个安装包适配直板机 / 折叠屏 / 平板，能投到 GuoDuo TV 接着看。
 - **[GuoDuo TV](https://github.com/81199000/GuoDuo-TV)**：GuoDuo 的安卓电视 / 投影仪版：遥控器刷剧，手机扫码当遥控器，和手机版互相接着看。
 - **[一键签 OneDuo](https://github.com/81199000/OneDuo)**：Windows / Mac 装机工具，用自己的 Apple ID 免费把上面这些 App 签名装到手机，到期自动续签、有新版自动更新。
 - 官网 **[oneduo.app](https://oneduo.app)**：所有项目的统一下载入口。
@@ -133,6 +134,10 @@
 在源里点果多 → 下载 → **资源 → App** 里点它 → **签名** → **安装**。以后有新版，在源里下拉刷新再装一次，会覆盖旧版，观看记录和收藏保留。
 
 > ⚠️ 买来的证书可能被苹果吊销（「掉签」），掉签后 App 打不开，只能换证书重签。买之前问清楚掉签补不补。不要用网上流传的免费 / 共享证书。
+
+### 安卓手机版
+
+安卓手机 / 折叠屏 / 平板用的版本，项目主页 **[GuoDuo 安卓版](https://github.com/81199000/GuoDuo-Android)**。手机浏览器打开 [oneduo.app/android](https://oneduo.app/android) 下载 APK 直接安装，App 里能检查更新。
 
 ### 电视版果多 TV
 
