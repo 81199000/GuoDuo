@@ -75,6 +75,7 @@ struct HGPlayerScreen: View {
 
     @State private var clean = false               // 沉浸式（原「全屏」）：只留画面
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
+    @AppStorage(HGCameraCutout.key) private var cameraRing = true
     @State private var immersive = HGImmersive.shared
     @State private var cleanTask: Task<Void, Never>?
     /// 首次进视频：双指左滑进全集的动画提示（只出一次，几秒后自动消失）
@@ -294,6 +295,10 @@ struct HGPlayerScreen: View {
         }
         .modifier(DYHingeStateRoot())
         .ignoresSafeArea()
+        // 沉浸式（菜单藏起、状态栏也藏）：进度画成一圈套在灵动岛 / 外屏前摄外面；半折叠触控板有自己的进度条，不画
+        .overlay {
+            if cameraRing && clean && !consoleShown { HGCameraRing(session: session) }
+        }
         .statusBarHidden(clean)
         .persistentSystemOverlays(clean ? .hidden : .automatic)
         .overlay(alignment: .top) { toastView }

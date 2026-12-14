@@ -789,6 +789,7 @@ struct HGMineSettings: View {
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
+    @AppStorage(HGCameraCutout.key) private var cameraRing = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
     @ObservedObject private var notices = ODNoticeStore.shared
@@ -853,6 +854,11 @@ struct HGMineSettings: View {
                         .accessibilityIdentifier("hg.settings.autoImmersive")
                 }
                 .onChange(of: autoImmersive) { _, _ in HGImmersive.shared.override = nil }
+                HGSettingRow(icon: "circle.dashed", tint: HGTheme.settingOrange, title: "灵动岛进度圈",
+                             subtitle: "沉浸式播放时，进度绕着灵动岛 / 前摄画一圈") {
+                    Toggle("灵动岛进度圈", isOn: $cameraRing).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.cameraRing")
+                }
             } header: { Text("播放") } footer: {
                 Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。")
             }
