@@ -1,8 +1,8 @@
 {
-  "name": "果多官方源（国内）",
+  "name": "果多官方源",
   "identifier": "me.rrmm.guoduo.source",
-  "sourceURL": "https://gitee.com/remon8/guoduo/raw/main/docs/source/guoduo.json",
-  "sourceicon": "https://gitee.com/remon8/guoduo/raw/main/docs/brand/app-icon.png",
+  "sourceURL": "https://dl.oneduo.app/guoduo/guoduo.json",
+  "sourceicon": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
   "message": "果多官方软件源。安装包均来自官方仓库发行版（未签名），需要自备证书签名。\n开源免费，非红果官方，仅供个人学习交流。",
   "payURL": "",
   "unlockURL": "",
@@ -19,7 +19,7 @@
       "lock": "0",
       "downloadURL": "https://github.com/81199000/GuoDuo/releases/download/v1.3.1/GuoDuo-1.3.1-unsigned.ipa",
       "isLanZouCloud": "0",
-      "iconURL": "https://gitee.com/remon8/guoduo/raw/main/docs/brand/app-icon.png",
+      "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
       "tintColor": "EE3B45",
       "size": "11224717"
     },
@@ -35,7 +35,7 @@
       "lock": "0",
       "downloadURL": "https://github.com/81199000/GuoDuo/releases/download/v1.3.0/GuoDuo-1.3.0-unsigned.ipa",
       "isLanZouCloud": "0",
-      "iconURL": "https://gitee.com/remon8/guoduo/raw/main/docs/brand/app-icon.png",
+      "iconURL": "https://raw.githubusercontent.com/81199000/GuoDuo/main/docs/brand/app-icon.png",
       "tintColor": "EE3B45",
       "size": "11056223"
     }
