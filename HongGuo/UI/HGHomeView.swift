@@ -116,6 +116,12 @@ struct HGHomeView: View {
         // 外屏：logo 往下半个图标（logo 高 30 → 15pt）
         return width >= 600 ? 53 : safeTop + 15
     }
+    /// 海报宽：直板机竖屏一屏露 2 张半（左边距 16、间距 8），Duo 外屏和宽屏照旧
+    static func posterWidth(_ w: CGFloat) -> CGFloat {
+        if w >= 600 { return 132 }
+        guard !DYDuoMetrics.isDuoHardware else { return 110 }
+        return max(110, ((w - 16) / 2.5 - 8).rounded(.down))
+    }
     /// 往下滑分类药丸那行弹上去收起，往上滑弹回来（奈飞同款）
     @State private var chipsHidden = false
     @State private var lastY: CGFloat = 0
@@ -129,7 +135,7 @@ struct HGHomeView: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let posterW: CGFloat = w < 600 ? 110 : 132
+            let posterW = Self.posterWidth(w)
             let top = Self.topInset(width: w, safeTop: geo.safeAreaInsets.top)
           ZStack(alignment: .top) {
             ScrollView {

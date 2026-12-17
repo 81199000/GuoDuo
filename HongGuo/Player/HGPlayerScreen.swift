@@ -759,11 +759,34 @@ struct HGPlayerScreen: View {
                 .padding(.bottom, fit.bottom)
             }
             .padding(.horizontal, DDMedia.chromeSidePadding)
+            // 直板机横屏：灵动岛竖在左 / 右边，菜单栏和剧名让开它那一侧
+            .padding(.leading, islandDodge.leading)
+            .padding(.trailing, islandDodge.trailing)
             .padding(.bottom, max(safeBottom, 18) + 36)
             if !minimal { progressBar.padding(.bottom, max(safeBottom, 18) + 4) }
         }
         .foregroundStyle(.white)
         .animation(.easeOut(duration: 0.15), value: showInfo)
+    }
+
+    /// 直板机横屏时灵动岛在哪一侧，就让那一侧的菜单栏 / 剧名往里收：离灵动岛外沿再空 8pt。
+    /// 播放层整页忽略安全区，所以要自己躲；Duo（前摄是小圆、外屏不横放）和竖屏不动
+    private var islandDodge: (leading: CGFloat, trailing: CGFloat) {
+        guard !DYDuoMetrics.isDuoHardware, isLandscapeWindow,
+              let win = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow,
+              let island = HGCameraCutout.islandInWindow() else { return (0, 0) }
+        let w = win.bounds.width
+        // 菜单栏右沿 = 屏宽 − 12 + 栏自己的横向偏移（紧凑 −9；展开按系统右侧栏往右挪）
+        let xoff = DYDuoMetrics.actionRailHorizontalOffset(
+            isRegular: hSize == .regular, trailingInset: systemColumnInset,
+            columnWidth: DDMedia.actionColumnWidth, outerPadding: DDMedia.chromeSidePadding,
+            opticalLeadingInset: 6) - (hSize == .compact ? 9 : 0)
+        let railRight = w - DDMedia.chromeSidePadding + xoff
+        if island.midX > w / 2 {
+            return (0, max(0, railRight - (island.minX - 8)))
+        } else {
+            return (max(0, island.maxX + 8 - DDMedia.chromeSidePadding), 0)
+        }
     }
 
     /// 菜单栏顶边离屏幕上沿至少多少。Duo 外屏竖屏真机实测：窗口安全区顶读出来是 0，
