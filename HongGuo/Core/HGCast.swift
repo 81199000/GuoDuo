@@ -430,12 +430,31 @@ final class HGAirPlayVideo: @unchecked Sendable {
     private var waiter: CheckedContinuation<(Int, Data), Error>?
     private var buf = Data()
     private var token: UUID?
+    /// 当前连接已经被电视关了 / 失败了，不能再用
+    private var dead = false
+    /// 当前连接已经跑过请求（用来判断断开是不是「复用了旧连接」）
+    private var used = false
+
+    private func connect() {
+        conn?.cancel()
+        let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: UInt16(port))!, using: .tcp)
+        conn = c; dead = false; used = false
+        c.stateUpdateHandler = { [weak self] st in
+            self?.queue.async {
+                guard let self, self.conn === c else { return }
+                switch st {
+                case .failed(let e): self.dead = true; self.finish(.failure(e))
+                case .cancelled: self.dead = true
+                default: break
+                }
+            }
+        }
+        c.start(queue: queue)
+    }
 
     func play(_ url: URL, from: Double, on t: HGCastTarget) async throws {
         host = t.host; port = t.port
-        let c = NWConnection(host: NWEndpoint.Host(t.host), port: NWEndpoint.Port(rawValue: UInt16(t.port))!, using: .tcp)
-        conn = c
-        c.start(queue: queue)
+        queue.sync { connect() }
         let body = try PropertyListSerialization.data(fromPropertyList: ["Content-Location": url.absoluteString, "Start-Position": 0.0],
                                                       format: .binary, options: 0)
         let (code, _) = try await request("POST", "/play", body: body, type: "application/x-apple-binary-plist")
@@ -447,8 +466,12 @@ final class HGAirPlayVideo: @unchecked Sendable {
                 try await Task.sleep(for: .milliseconds(500))
                 if let info = try? await playbackInfo(), (info["duration"] as? Double ?? 0) > 0 { break }
             }
-            let (sc, _) = try await request("POST", "/scrub?position=\(String(format: "%.1f", from))")
-            HGTrace.log("cast airplay scrub \(Int(from))s HTTP \(sc)")
+            // 已经推送成功，跳转失败不算投屏失败
+            if let (sc, _) = try? await request("POST", "/scrub?position=\(String(format: "%.1f", from))") {
+                HGTrace.log("cast airplay scrub \(Int(from))s HTTP \(sc)")
+            } else {
+                HGTrace.log("cast airplay scrub 失败，从头播")
+            }
         }
     }
 
@@ -461,11 +484,28 @@ final class HGAirPlayVideo: @unchecked Sendable {
 
     func stop() async {
         _ = try? await request("POST", "/stop")
-        conn?.cancel(); conn = nil
+        queue.sync { conn?.cancel(); conn = nil }
     }
 
+    /// 电视可能在 /play 之后就把连接关了：复用旧连接失败时，换一条新连接再发一次
     private func request(_ method: String, _ path: String, body: Data = Data(), type: String? = nil) async throws -> (Int, Data) {
-        guard let c = conn else { throw HGError.message("没连上电视") }
+        do {
+            return try await requestOnce(method, path, body: body, type: type)
+        } catch {
+            let canRetry: Bool = queue.sync { conn != nil && used && (error as? HGError).map { $0.errorDescription != "电视没响应" } ?? true }
+            guard canRetry else { throw error }
+            HGTrace.log("cast airplay 连接已断，换新连接重发 \(method) \(path)")
+            queue.sync { connect() }
+            return try await requestOnce(method, path, body: body, type: type)
+        }
+    }
+
+    private func requestOnce(_ method: String, _ path: String, body: Data = Data(), type: String? = nil) async throws -> (Int, Data) {
+        let existing: NWConnection? = queue.sync {
+            if conn != nil && dead { connect() }
+            return conn
+        }
+        guard let c = existing else { throw HGError.message("没连上电视") }
         var h = "\(method) \(path) HTTP/1.1\r\nHost: \(host):\(port)\r\nUser-Agent: AirPlay/320.20\r\nX-Apple-Session-ID: \(session)\r\nContent-Length: \(body.count)\r\n"
         if let type { h += "Content-Type: \(type)\r\n" }
         var d = Data((h + "\r\n").utf8); d.append(body)
@@ -477,7 +517,7 @@ final class HGAirPlayVideo: @unchecked Sendable {
                 c.send(content: d, completion: .contentProcessed { err in
                     self.queue.async {
                         guard self.token == token else { return }
-                        if let err { self.finish(.failure(err)) } else { self.receive(c, token) }
+                        if let err { self.dead = true; self.finish(.failure(err)) } else { self.receive(c, token) }
                     }
                 })
                 self.queue.asyncAfter(deadline: .now() + 8) {
@@ -498,10 +538,12 @@ final class HGAirPlayVideo: @unchecked Sendable {
                     .flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
                 let bodyStart = end.upperBound
                 if self.buf.count - bodyStart >= len {
+                    self.used = true
+                    if head.lowercased().contains("connection: close") { self.dead = true }
                     self.finish(.success((code, Data(self.buf[bodyStart..<(bodyStart + len)])))); return
                 }
             }
-            if done || err != nil { self.finish(.failure(err ?? HGError.message("电视断开了"))); return }
+            if done || err != nil { self.dead = true; self.finish(.failure(err ?? HGError.message("电视断开了"))); return }
             self.receive(c, token)
         }
     }
