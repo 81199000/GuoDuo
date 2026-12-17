@@ -238,9 +238,33 @@ private struct HGDetailBody: View {
         guard series.source == .hongguo else { return }
         async let i = try? HGAPI.seriesInfo(series.series_id)
         async let r = try? HGAPI.reviews(series.series_id, offset: 0)
+        async let s = seasons.isEmpty ? Self.fetchSeasons(series.series_id) : []
         info = await i
         if let r = await r { reviews = r.items; reviewTotal = r.total }
-        if seasons.isEmpty, let album = info?.album, let s = try? await HGAPI.seasons(series.series_id, album: album) { seasons = s.results }
+        let list = await s
+        if seasons.isEmpty, list.count > 1 { seasons = list }
+    }
+
+    /// 选季不再依赖上面的补充信息：补充信息（JS 详情接口）偶尔连续失败，以前它一失败选季就整栏不出。
+    /// 先用原生核心查（跟电视版、安卓版同一套），没结果再用 JS 自己按剧集查系列，隔 2 秒重试共 3 次。
+    private static func fetchSeasons(_ sid: String) async -> [HGSeason] {
+        do {
+            let list: [HGSeason] = try await withCheckedThrowingContinuation { cont in
+                let once = HGOnce()
+                Task { do { let l = try await LVCore.shared.seasons(sid); if once.take() { cont.resume(returning: l) } }
+                       catch { if once.take() { cont.resume(throwing: error) } } }
+                Task { try? await Task.sleep(for: .seconds(8)); if once.take() { cont.resume(throwing: HGError.message("超时")) } }
+            }
+            let sorted = list.sorted { $0.season < $1.season }
+            if sorted.count > 1 { return sorted }
+        } catch { HGTrace.log("detail 选季：原生核心失败 \(error.localizedDescription)") }
+        for n in 0..<3 {
+            if Task.isCancelled { break }
+            if n > 0 { try? await Task.sleep(for: .seconds(2)) }
+            if let r = try? await HGAPI.seasons(sid, album: nil) { return r.results }
+        }
+        HGTrace.log("detail 选季：JS 查季失败 sid=\(sid.suffix(6))")
+        return []
     }
 
     @ViewBuilder private func badge(_ ep: HGEpisode) -> some View {
