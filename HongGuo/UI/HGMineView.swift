@@ -790,6 +790,7 @@ struct HGMineSettings: View {
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @AppStorage(HGCameraCutout.key) private var cameraRing = true
+    @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
     @ObservedObject private var notices = ODNoticeStore.shared
@@ -858,6 +859,11 @@ struct HGMineSettings: View {
                              subtitle: "沉浸式播放时，进度绕着灵动岛 / 前摄画一圈") {
                     Toggle("灵动岛进度圈", isOn: $cameraRing).labelsHidden().tint(HGTheme.toggleOn)
                         .accessibilityIdentifier("hg.settings.cameraRing")
+                }
+                HGSettingRow(icon: "bell.badge.fill", tint: HGTheme.settingOrange, title: "锁屏播放卡片",
+                             subtitle: "关闭后灵动岛、锁屏、通知中心不再显示正在播放，耳机按键也不控制播放") {
+                    Toggle("锁屏播放卡片", isOn: $nowPlayingCard).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.nowPlayingCard")
                 }
             } header: { Text("播放") } footer: {
                 Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。")
