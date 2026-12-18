@@ -33,6 +33,13 @@ struct HGPlayerRequest: Identifiable {
     }
 }
 
+/// 锁屏 / 控制中心 / 灵动岛的「正在播放」卡片开关（设置里可关，默认开）。
+/// 关掉后不再登记播放信息和远程按键，系统就不会把本 App 当成正在播放的媒体，灵动岛不弹播放图标。
+enum HGNowPlaying {
+    static let key = "hg.nowPlayingCard.v1"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+}
+
 /// 屏幕常亮（放视频时不能到了自动锁屏时间就息屏）：按「理由」计数，
 /// 有任何一个理由（在放视频 / 投屏中 / 装电视版）就不自动锁屏，全部撤掉才恢复系统息屏。
 /// 各处只登记自己的理由，不直接写 isIdleTimerDisabled——不然一处关掉会把别处的常亮一起关了。
@@ -524,6 +531,7 @@ final class HGPlaybackSession {
         for o in [bgObserver, resignObserver, activeObserver, fgObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(o) }
         bgObserver = nil; resignObserver = nil; activeObserver = nil; fgObserver = nil
         if !suspended {
+            remoteArmed = false
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             let c = MPRemoteCommandCenter.shared()
             [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.nextTrackCommand, c.previousTrackCommand, c.changePlaybackPositionCommand]
@@ -935,10 +943,19 @@ final class HGPlaybackSession {
 
     // MARK: 锁屏 / 控制中心
 
+    private var remoteArmed = false
+
     private func setupRemoteCommands() {
         let c = MPRemoteCommandCenter.shared()
-        [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.nextTrackCommand, c.previousTrackCommand, c.changePlaybackPositionCommand]
-            .forEach { $0.removeTarget(nil) }
+        let all = [c.playCommand, c.pauseCommand, c.togglePlayPauseCommand, c.nextTrackCommand, c.previousTrackCommand, c.changePlaybackPositionCommand]
+        all.forEach { $0.removeTarget(nil) }
+        guard HGNowPlaying.enabled else {
+            all.forEach { $0.isEnabled = false }
+            remoteArmed = false
+            return
+        }
+        all.forEach { $0.isEnabled = true }
+        remoteArmed = true
         c.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if self?.player.timeControlStatus == .paused { self?.togglePlay() } }; return .success }
         c.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { if self?.player.timeControlStatus != .paused { self?.togglePlay() } }; return .success }
         c.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.togglePlay() }; return .success }
@@ -955,6 +972,12 @@ final class HGPlaybackSession {
 
     private func updateNowPlaying() {
         guard !suspended else { return }   // 预热中的别改锁屏信息
+        guard HGNowPlaying.enabled else {
+            if remoteArmed { setupRemoteCommands() }
+            if MPNowPlayingInfoCenter.default().nowPlayingInfo != nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+            return
+        }
+        if !remoteArmed { setupRemoteCommands() }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: "第 \(episode.number) 集",
             MPMediaItemPropertyAlbumTitle: series.series_title,
