@@ -77,6 +77,13 @@ struct HGDiscoverView: View {
         .task(id: loadKey) {
             guard loadKey != loadedKey || items.isEmpty else { return }
             loadedKey = loadKey
+            // 刚看过的频道 / 分类：直接把上次的列表摆回来，不再转圈重拉（下拉刷新才重拉）
+            if let snap = HGDiscoverCache.get(loadKey) {
+                generation += 1
+                items = snap.items; offset = snap.offset; session = snap.session; page = snap.page
+                hasMore = snap.hasMore; error = nil; loading = false
+                return
+            }
             await reload()
         }
         .task(id: channel) { await loadChipsAndTop() }
@@ -346,12 +353,24 @@ struct HGDiscoverView: View {
             var fresh: [HGSeries] = []
             for s in results where !seen.contains(s.id) && !fresh.contains(where: { $0.id == s.id }) { fresh.append(s) }
             items += fresh
+            HGDiscoverCache.put(loadKey, .init(items: items, offset: offset, session: session, page: page, hasMore: hasMore))
         } catch {
             guard c == channel, chipNow == chip, gen == generation else { return }
             self.error = error.localizedDescription
             hasMore = false
         }
     }
+}
+
+/// 发现页各频道 / 分类已经拉到的列表（切走再切回来直接复用，10 分钟内有效）
+@MainActor enum HGDiscoverCache {
+    struct Snapshot { let items: [HGSeries]; let offset: Int; let session: String; let page: Int; let hasMore: Bool; var at = Date() }
+    private static var store: [String: Snapshot] = [:]
+    static func get(_ key: String) -> Snapshot? {
+        guard let s = store[key], Date().timeIntervalSince(s.at) < 600, !s.items.isEmpty else { return nil }
+        return s
+    }
+    static func put(_ key: String, _ snap: Snapshot) { store[key] = snap }
 }
 
 // MARK: - 两列瀑布流大卡（官方剧场同款）
