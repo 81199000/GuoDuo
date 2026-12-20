@@ -583,7 +583,13 @@ enum HGNavPlacement {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
     }
     /// 胶囊中线离贴靠那一侧窗口边的距离
+    /// 设置里「下胶囊离边」：在自动位置上再往里收多少（被右侧状态胶囊挡住时调）
+    static let insetKey = "hg.nav.extraInset"
     @MainActor static func centerFromEdge(left: Bool) -> CGFloat {
+        let extra = CGFloat(UserDefaults.standard.double(forKey: insetKey))
+        return autoCenter(left: left) + extra
+    }
+    @MainActor private static func autoCenter(left: Bool) -> CGFloat {
         let base = HGNavMetrics.edge + HGNavMetrics.width / 2
         let column = left ? windowInsets.left : windowInsets.right
         guard column > 20 else { return base }
@@ -597,6 +603,7 @@ enum HGNavPlacement {
 
 struct HGNavPlaced: ViewModifier {
     let onLeft: Bool
+    @AppStorage(HGNavPlacement.insetKey) private var extra = 0.0   // 设置一改就重排
     func body(content: Content) -> some View {
         content
             .padding(onLeft ? .leading : .trailing, HGNavPlacement.centerFromEdge(left: onLeft) - HGNavMetrics.width / 2)

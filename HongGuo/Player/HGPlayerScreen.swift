@@ -701,7 +701,8 @@ struct HGPlayerScreen: View {
         let fill = DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: img.size.width / max(img.size.height, 1),
                                            screenAspect: size.width / max(size.height, 1)) == .aspectFill
         HGTrace.once("poster \(ObjectIdentifier(img).hashValue % 10000) \(fill ? "FILL" : "FIT") img=\(Int(img.size.width))x\(Int(img.size.height)) page=\(Int(size.width))x\(Int(size.height))")
-        let left = !fill && DYDuoMetrics.isDuoHardware && img.size.width < img.size.height
+        let left = !fill && DYDuoMetrics.isDuoHardware && DYDuoMetrics.hingeClosedNow
+            && size.height > size.width && img.size.width < img.size.height
         return Image(uiImage: img).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
             .frame(width: size.width, height: size.height, alignment: left ? .leading : .center).clipped()
             .accessibilityIdentifier("hg.player.poster")
@@ -1698,6 +1699,16 @@ final class HGPlayerLayerView: UIView {
     required init?(coder: NSCoder) { fatalError() }
     deinit { bgObs.forEach(NotificationCenter.default.removeObserver) }
     override func layoutSubviews() { super.layoutSubviews(); applyGravity() }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // 铰链状态是异步报上来的：开合之后重新判一次要不要靠左
+        if window != nil, hingeObs == nil {
+            hingeObs = NotificationCenter.default.addObserver(forName: .dyHingeChanged, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.applyGravity() }
+            }
+        }
+    }
+    private var hingeObs: NSObjectProtocol?
 
     /// 已经按画面尺寸定好铺满方式的 item。没定好之前画面层不露（DouDuo：surface 首帧前隐藏，看不到中间态）：
     /// 真机日志——下一集刚备好就滑过去，画面层先按默认「完整画面」出了一帧，80ms 后尺寸到了才改成铺满 = 闪一下
@@ -1799,7 +1810,8 @@ final class HGPlayerLayerView: UIView {
         CATransaction.begin(); CATransaction.setDisableActions(true)   // 不要隐式动画（改 gravity 默认会动画过渡）
         // Duo 外屏：没铺满的竖屏视频靠最左放，右边空出来给竖胶囊 / 状态列
         let fitW = box.height * size.width / size.height
-        let dx: CGFloat = (g == .resizeAspect && DYDuoMetrics.isDuoHardware && size.width < size.height && fitW < box.width - 1)
+        let dx: CGFloat = (g == .resizeAspect && DYDuoMetrics.isDuoHardware && DYDuoMetrics.hingeClosedNow
+                               && box.height > box.width && size.width < size.height && fitW < box.width - 1)
             ? -(box.width - fitW) / 2 : 0
         if shift != dx { shift = dx; let f = onShift; DispatchQueue.main.async { f?(dx) } }
         if playerLayer.videoGravity != g {
@@ -1852,10 +1864,8 @@ final class HGPlayerLayerView: UIView {
     static func refresh(forcePortrait: Bool = false) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        if forcePortrait, scene.effectiveGeometry.interfaceOrientation.isLandscape,
-           UIDevice.current.userInterfaceIdiom == .phone, !DYDuoMetrics.isDuoHardware {
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
-        }
+        // 直板机首页也支持横屏了：离开播放页不再强制转回竖屏
+        _ = forcePortrait
     }
 }
 

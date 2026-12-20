@@ -13,6 +13,8 @@ extension EnvironmentValues {
 }
 
 enum DYDuoMetrics {
+    /// 铰链合上（Duo 外屏）：画面层（UIKit）读这个，环境值传不进去
+    nonisolated(unsafe) static var hingeClosedNow = false
     /// 合屏竖屏视频左贴边试验；展开内屏与横屏内容不移动。
     static func closedPortraitVideoOffset(viewport: CGSize, videoAspect: Double,
                                           fills: Bool, isDuo: Bool, isClosed: Bool) -> CGFloat {
@@ -421,6 +423,8 @@ struct DYHingeStateRoot: ViewModifier {
                 } action: { compactWindow = $0 }
                 .onHingeChange { _, context in
                     closed = context.hinge?.status == .closed
+                    DYDuoMetrics.hingeClosedNow = closed
+                    NotificationCenter.default.post(name: .dyHingeChanged, object: nil)
                     fullyOpen = context.hinge?.status == .fullyOpen
                     HGLog.log("DDHINGE root status=\(String(describing: context.hinge?.status))")
                 }
@@ -523,3 +527,7 @@ enum DYReservedNudge {
     }
 }
 
+
+extension Notification.Name {
+    static let dyHingeChanged = Notification.Name("dy.hinge.changed")
+}

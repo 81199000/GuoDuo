@@ -14,8 +14,8 @@ final class HGAppDelegate: NSObject, UIApplicationDelegate {
         // 普通 iPhone：播放页在屏上时跟重力感应横竖转，其他页面竖屏；iPad 不限制。
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
         // Duo 展开 / 半折时是大屏，横竖都跟系统转（DouDuo 一样）；普通 iPhone 竖屏为主
-        if DYDuoMetrics.isDuoHardware || HGOrientation.allowLandscape || HGOrientation.followsSensor { return [.portrait, .landscapeLeft, .landscapeRight] }
-        return .portrait
+        // 直板机也横竖都跟系统转（首页专辑架横着看更舒服）
+        return [.portrait, .landscapeLeft, .landscapeRight]
     }
 }
 

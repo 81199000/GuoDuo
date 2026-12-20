@@ -193,6 +193,8 @@ struct HGShelfHome: View {
     private let dockH: CGFloat = 66
     private let dockBottom: CGFloat = 14
     private let captionH: CGFloat = 116
+    private let headerH: CGFloat = 96
+    private let tallCaptionH: CGFloat = 46
 
     private var category: HGShelfCategory {
         if let c = HGShelfCategory.all.first(where: { $0.id == categoryID }) { return c }
@@ -247,8 +249,10 @@ struct HGShelfHome: View {
             // 左右安全区（Duo 右侧竖着的状态列）也算进来：专辑、片名、分类胶囊按整块屏幕居中
             let size = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                               height: geo.size.height + geo.safeAreaInsets.top)
-            let top = max(geo.safeAreaInsets.top, 20) + 20
-            let g = HGShelfGeometry(size: size, top: top, bottom: dockBottom + dockH + 14, captionH: captionH)
+            // 直板机竖屏（细长）：片名 + 热度挪到盒子上面填空白，盒子下面只放选季
+            let tall = size.height / max(size.width, 1) > 1.75
+            let top = max(geo.safeAreaInsets.top, 20) + 20 + (tall ? headerH : 0)
+            let g = HGShelfGeometry(size: size, top: top, bottom: dockBottom + dockH + 14, captionH: tall ? tallCaptionH : captionH)
             ZStack(alignment: .topLeading) {
                 if let items {
                     if items.isEmpty {
@@ -260,7 +264,7 @@ struct HGShelfHome: View {
                             .allowsHitTesting(false)
                             .id(category.id)
                             .transition(.opacity)
-                        caption(items, g: g)
+                        caption(items, g: g, tall: tall, headerTop: top - headerH)
                     }
                 } else {
                     ProgressView().tint(.white)
@@ -308,28 +312,60 @@ struct HGShelfHome: View {
 
     // MARK: 盒子下面：毛笔金字片名 / 热度·播放·在追 / 选季（排在倒影下面，不盖倒影）
 
-    @ViewBuilder private func caption(_ items: [HGShelfItem], g: HGShelfGeometry) -> some View {
+    @ViewBuilder private func caption(_ items: [HGShelfItem], g: HGShelfGeometry, tall: Bool, headerTop: CGFloat) -> some View {
         let it = items[selected]
         let info = infos[it.id]
         let list = seasons[it.id] ?? []
-        VStack(spacing: 9) {
-            Text(it.series.series_title)
-                .font(HGShelfFont.brush(31))
-                .foregroundStyle(HGShelfFont.gold)
-                .shadow(color: Color(red: 1, green: 0.86, blue: 0.6).opacity(0.55), radius: 9)
-                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
-                .lineLimit(1).minimumScaleFactor(0.55)
-            stats(it, info: info)
+        let colW = max(200, g.center.x * 2 - 2 * HGNavPlacement.reserve(left: capsuleLeft))
+        let colX = g.center.x - colW / 2
+        if tall {
+            // 上：片名 + 热度（填直板机上方空白）
+            VStack(spacing: 8) {
+                title(it)
+                stats(it, info: info)
+                if list.count <= 1, !it.subtitle.isEmpty {
+                    Text(it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                }
+            }
+            // 放在状态栏和盒顶之间的正中，不贴着状态栏也不压盒子
+            .frame(width: colW, height: headerH, alignment: .center)
+            .offset(x: colX, y: (headerTop - 20 + (g.center.y - g.h / 2)) / 2 - headerH / 2)
+            .animation(.easeOut(duration: 0.2), value: it.id)
+            // 下：选季，从最左排起
             if list.count > 1 {
                 seasonBar(list, current: it.id)
+                    .frame(width: colW, height: tallCaptionH, alignment: .topLeading)
+                    .offset(x: colX, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
+                    .animation(.easeOut(duration: 0.2), value: list.count)
+            }
+        } else {
+            wideCaption(it, info: info, list: list, g: g, colW: colW, colX: colX)
+        }
+    }
+
+    private func title(_ it: HGShelfItem) -> some View {
+        Text(it.series.series_title)
+            .font(HGShelfFont.brush(31))
+            .foregroundStyle(HGShelfFont.gold)
+            .shadow(color: Color(red: 1, green: 0.86, blue: 0.6).opacity(0.55), radius: 9)
+            .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+            .lineLimit(1).minimumScaleFactor(0.55)
+    }
+
+    @ViewBuilder private func wideCaption(_ it: HGShelfItem, info: HGSeriesInfo?, list: [HGSeason], g: HGShelfGeometry,
+                                          colW: CGFloat, colX: CGFloat) -> some View {
+        VStack(spacing: 9) {
+            title(it)
+            stats(it, info: info)
+            if list.count > 1 {
+                seasonBar(list, current: it.id).frame(maxWidth: .infinity, alignment: .leading)
             } else if !it.subtitle.isEmpty {
                 Text(it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             }
         }
-        // 两边各让出下胶囊那一列，季按钮不钻到胶囊底下
-        // 片名 / 季按钮也居中，两边对称让出胶囊列
-        .frame(width: max(200, g.center.x * 2 - 2 * HGNavPlacement.reserve(left: capsuleLeft)), height: captionH, alignment: .top)
-        .offset(x: g.center.x - max(200, g.center.x * 2 - 2 * HGNavPlacement.reserve(left: capsuleLeft)) / 2, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
+        // 片名居中；两边对称让出下胶囊列，季按钮从最左排、不钻到胶囊底下
+        .frame(width: colW, height: captionH, alignment: .top)
+        .offset(x: colX, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
         .animation(.easeOut(duration: 0.2), value: it.id)
         .animation(.easeOut(duration: 0.2), value: list.count)
     }
@@ -383,7 +419,6 @@ struct HGShelfHome: View {
         // 季按钮只在片名那一栏里滚，不伸到下胶囊底下
         .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
                                      .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
-        .fixedSize(horizontal: list.count <= 5, vertical: false)
     }
 
     private var emptyState: some View {

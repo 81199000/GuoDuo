@@ -791,6 +791,7 @@ struct HGMineSettings: View {
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @AppStorage(HGCameraCutout.key) private var cameraRing = true
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
+    @AppStorage(HGNavPlacement.insetKey) private var navExtraInset = 0.0
     @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
     @AppStorage(HGTwoFingerChoice.upKey) private var twoUp = HGTwoFingerChoice.upDefault.rawValue
     @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
@@ -891,6 +892,14 @@ struct HGMineSettings: View {
                     }
                     .pickerStyle(.segmented).frame(width: 120)
                     .accessibilityIdentifier("hg.settings.capsuleSide")
+                }
+                // 展开 / 直板机竖屏时右侧状态胶囊会压住下胶囊：往里收一点
+                HGSettingRow(icon: "arrow.left.to.line", tint: HGTheme.settingOrange, title: "下胶囊离边") {
+                    HStack(spacing: 8) {
+                        Slider(value: $navExtraInset, in: 0...60, step: 2).frame(width: 120)
+                        Text("\(Int(navExtraInset))").monospacedDigit().foregroundStyle(HGTheme.textSecondary).frame(width: 26, alignment: .trailing)
+                    }
+                    .accessibilityIdentifier("hg.settings.navInset")
                 }
                 HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: "双指上滑") {
                     Picker("双指上滑", selection: $twoUp) {
