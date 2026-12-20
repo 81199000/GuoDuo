@@ -809,13 +809,16 @@ struct HGMineSettings: View {
                     Picker("首页主题", selection: $homeStyle) {
                         Text("奈飞").tag(HGHomeStyle.netflix.rawValue)
                         Text("红果").tag(HGHomeStyle.classic.rawValue)
+                        Text("专辑").tag(HGHomeStyle.shelf.rawValue)
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 132)
+                    .frame(width: 180)
                     .accessibilityIdentifier("hg.home.style")
                 }
             } header: { Text("外观") } footer: {
-                Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。" : "奈飞：大海报 + 一行一个榜单，横着滑。")
+                Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
+                     : homeStyle == HGHomeStyle.shelf.rawValue ? "专辑：一排影碟盒左右翻，点中间那盒播放；底部胶囊切换继续观看 / 我的追剧 / 各榜单。"
+                     : "奈飞：大海报 + 一行一个榜单，横着滑。")
             }
             .listRowBackground(HGTheme.groupedRow)
 

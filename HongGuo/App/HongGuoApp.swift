@@ -358,7 +358,10 @@ struct HGRootView: View {
     @ViewBuilder private func page(_ t: HGRootTab) -> some View {
         switch t {
         case .feed: HGFeedView()
-        case .discover: if homeStyle == HGHomeStyle.classic.rawValue { HGDiscoverView() } else { HGHomeView() }
+        case .discover:
+            if homeStyle == HGHomeStyle.classic.rawValue { HGDiscoverView() }
+            else if homeStyle == HGHomeStyle.shelf.rawValue { HGShelfHome() }
+            else { HGHomeView() }
         case .search: HGSearchView(isTab: true)
         case .mine: HGMineView()
         }
