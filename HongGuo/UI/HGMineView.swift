@@ -790,6 +790,10 @@ struct HGMineSettings: View {
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @AppStorage(HGCameraCutout.key) private var cameraRing = true
+    @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
+    @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
+    @AppStorage(HGTwoFingerChoice.upKey) private var twoUp = HGTwoFingerChoice.upDefault.rawValue
+    @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
     @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
@@ -870,6 +874,40 @@ struct HGMineSettings: View {
                 }
             } header: { Text("播放") } footer: {
                 Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。")
+            }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                NavigationLink { DYNavTintScreen() } label: {
+                    HGSettingRow(icon: "paintpalette.fill", tint: HGTheme.settingOrange, title: "菜单胶囊颜色") {
+                        Text((DYNavTint(rawValue: navTintRaw) ?? .black).title).foregroundStyle(HGTheme.textSecondary)
+                    }
+                }
+                .accessibilityIdentifier("hg.settings.navTint")
+                HGSettingRow(icon: "sidebar.squares.right", tint: HGTheme.settingOrange, title: "菜单栏位置") {
+                    Picker("菜单栏位置", selection: $capsuleLeft) {
+                        Text("右下").tag(false)
+                        Text("左下").tag(true)
+                    }
+                    .pickerStyle(.segmented).frame(width: 120)
+                    .accessibilityIdentifier("hg.settings.capsuleSide")
+                }
+                HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: "双指上滑") {
+                    Picker("双指上滑", selection: $twoUp) {
+                        ForEach(HGTwoFingerChoice.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("hg.settings.twoUp")
+                }
+                HGSettingRow(icon: "hand.draw", tint: HGTheme.settingOrange, title: "双指下滑") {
+                    Picker("双指下滑", selection: $twoDown) {
+                        ForEach(HGTwoFingerChoice.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("hg.settings.twoDown")
+                }
+            } header: { Text("播放菜单") } footer: {
+                Text("菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。灵动岛开关在上面「灵动岛进度圈」。")
             }
             .listRowBackground(HGTheme.groupedRow)
 
