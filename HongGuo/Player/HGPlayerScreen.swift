@@ -747,6 +747,17 @@ struct HGPlayerScreen: View {
             .padding(.trailing, capsuleLeft ? DDMedia.chromeSidePadding : HGNavPlacement.reserve(left: false))
             .padding(.leading, islandDodge.leading)
             .padding(.bottom, max(safeBottom - 12, 12))
+            // 「更多」开着：点菜单以外任何地方都收起（这一下只收菜单，不传给视频）
+            if navMoreOpen {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .ignoresSafeArea()
+                    .onTapGesture { withAnimation(.easeIn(duration: 0.16)) { navMoreOpen = false } }
+                    .simultaneousGesture(DragGesture(minimumDistance: 8).onEnded { _ in
+                        withAnimation(.easeIn(duration: 0.16)) { navMoreOpen = false }
+                    })
+                    .accessibilityIdentifier("hg.nav.more.dismiss")
+            }
             // 胶囊：所有页面同一个固定位置
             navCapsule
         }
@@ -1808,7 +1819,9 @@ final class HGPlayerLayerView: UIView {
         let dx: CGFloat = (g == .resizeAspect && DYDuoMetrics.isDuoHardware && DYDuoMetrics.hingeClosedNow
                                && box.height > box.width && size.width < size.height && fitW < box.width - 1)
             ? -(box.width - fitW) / 2 : 0
-        if shift != dx { shift = dx; let f = onShift; DispatchQueue.main.async { f?(dx) } }
+        // 画面层会跨页面复用（推荐页预热 → 完整播放页挪同一个 view）：新页面的 leftShift 是空的，
+        // 只在 shift 变化时才报 = 复用过来的视频永远不靠左。要靠左时每次都报，接收方自己去重
+        if shift != dx || dx != 0 { shift = dx; let f = onShift; DispatchQueue.main.async { f?(dx) } }
         if playerLayer.videoGravity != g {
             HGTrace.log("gravity \(g == .resizeAspectFill ? "FILL" : "FIT") video=\(Int(size.width))x\(Int(size.height)) box=\(Int(box.width))x\(Int(box.height))")
             playerLayer.videoGravity = g
