@@ -27,6 +27,7 @@ struct HGPlayerRequest: Identifiable {
     /// 否则系统会把刚暂停的会话当成还在放，灵动岛闪一下播放图标
     static func releaseForBackground() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
         HGAudioKeepAlive.release()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         done = false
@@ -296,16 +297,26 @@ final class HGPlaybackSession {
             resignObserver = nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, !HGBackgroundPlayback.enabled, !self.pip.active, !self.pip.starting,
-                          !self.suspended, self.player.timeControlStatus != .paused else { return }
-                    self.player.pause()
-                    self.pausedOnResign = true
+                          !self.suspended else { return }
+                    if self.player.timeControlStatus != .paused {
+                        self.player.pause()
+                        self.pausedOnResign = true
+                    }
+                    // 退出就关：上滑那一刻就交还音频会话、撤掉「正在播放」，
+                    // 系统不会再把它当后台音频，灵动岛不闪播放标志
+                    self.player.rate = 0
+                    MPNowPlayingInfoCenter.default().playbackState = .stopped
+                    HGAudioSession.releaseForBackground()
                 }
             }
         }
         if activeObserver == nil {
             activeObserver = nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, self.pausedOnResign else { return }
+                    guard let self else { return }
+                    // 拉了控制中心 / 通知又回来：重新拿音频会话
+                    if !self.suspended { HGAudioSession.activate() }
+                    guard self.pausedOnResign else { return }
                     self.pausedOnResign = false
                     // 只是拉了控制中心 / 来了通知横幅又回来：接着放
                     if !self.suspended, self.isPlaying { self.player.playImmediately(atRate: self.effectiveRate) }

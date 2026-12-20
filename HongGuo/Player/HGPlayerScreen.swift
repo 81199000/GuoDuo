@@ -380,13 +380,8 @@ struct HGPlayerScreen: View {
             // 推荐页滑到下一部：上一部在沉浸式就直接接着沉浸
             if feed != nil, immersiveOn, immersive.lastClean { clean = true }
         }
-        .overlay {
-            if twoFingerHint {
-                HGTwoFingerHint(text: "双指左滑：剧集详情", lines: ["双指右滑：返回", "双击点赞　长按 2 倍速", "左右滑快进快退"])
-                    .transition(.opacity)
-            }
-        }
-        .task { await showTwoFingerHintOnce() }
+        // 新手势说明卡（DouDuo 同款）：第一次进播放页弹一次
+        .hgGestureGuide(eligible: !consoleShown)
         // 看视频的页面不跟白天模式：始终深色
         .environment(\.colorScheme, .dark)
         // 详情页回来（边缘右滑 / 返回键 / 详情里点了集数）：跟推荐页一样接着放

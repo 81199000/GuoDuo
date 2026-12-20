@@ -792,6 +792,7 @@ struct HGMineSettings: View {
     @AppStorage(HGCameraCutout.key) private var cameraRing = true
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @AppStorage(HGNavPlacement.insetKey) private var navExtraInset = 0.0
+    @State private var gestureGuide = false
     @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
     @AppStorage(HGTwoFingerChoice.upKey) private var twoUp = HGTwoFingerChoice.upDefault.rawValue
     @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
@@ -801,6 +802,18 @@ struct HGMineSettings: View {
     @ObservedObject private var notices = ODNoticeStore.shared
 
     var body: some View {
+        settingsList
+            .overlay {
+                if gestureGuide {
+                    HGGestureGuideCard(items: HGGestureGuide.items(up: HGTwoFingerChoice(rawValue: twoUp) ?? .more,
+                                                                   down: HGTwoFingerChoice(rawValue: twoDown) ?? .immersive),
+                                       onDone: { withAnimation(.easeOut(duration: 0.2)) { gestureGuide = false } })
+                        .transition(.opacity)
+                }
+            }
+    }
+
+    private var settingsList: some View {
         List {
             Section {
                 HGSettingRow(icon: "circle.lefthalf.filled", tint: HGTheme.settingGray, title: "外观") {
@@ -874,7 +887,7 @@ struct HGMineSettings: View {
                         .accessibilityIdentifier("hg.settings.nowPlayingCard")
                 }
             } header: { Text("播放") } footer: {
-                Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。")
+                Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回，双指上 / 下滑按上面设置。")
             }
             .listRowBackground(HGTheme.groupedRow)
 
@@ -901,6 +914,13 @@ struct HGMineSettings: View {
                     }
                     .accessibilityIdentifier("hg.settings.navInset")
                 }
+                Button { gestureGuide = true } label: {
+                    HGSettingRow(icon: "questionmark.circle", tint: HGTheme.settingOrange, title: "手势说明") {
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(HGTheme.textSecondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hg.settings.gestureGuide")
                 HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: "双指上滑") {
                     Picker("双指上滑", selection: $twoUp) {
                         ForEach(HGTwoFingerChoice.allCases) { Text($0.title).tag($0.rawValue) }
