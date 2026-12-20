@@ -103,6 +103,8 @@ struct HGSideTabRail: View {
     var player: HGPlayerRequest?
     /// 推荐页横屏返回键 → 切到发现
     var tabRequest: HGRootTab?
+    /// 下胶囊「更多」在普通页：打开设置
+    var settings = false
     func go(_ t: HGRootTab) { tabRequest = t }
 
     /// 扫一扫（「我的」右上 / 长按 App 图标）：全屏扫码，扫完按内容分流
@@ -164,6 +166,17 @@ extension EnvironmentValues {
     @Entry var hgFeedFront = false
 }
 
+extension HGRootTab {
+    /// 下胶囊上的顺序：首页 / 推荐 / 搜索 / 我的（后面再接「更多」）
+    static let navOrder: [HGRootTab] = [.discover, .feed, .search, .mine]
+    @MainActor var navTitle: String {
+        self == .discover && UserDefaults.standard.string(forKey: HGHomeStyle.key) != HGHomeStyle.classic.rawValue ? "首页" : rawValue
+    }
+    @MainActor var navIcon: String {
+        self == .discover && UserDefaults.standard.string(forKey: HGHomeStyle.key) != HGHomeStyle.classic.rawValue ? "house" : icon
+    }
+}
+
 enum HGRootTab: String, CaseIterable, Hashable {
     // 搜索并进发现页顶部的搜索框
     // 顺序同奈飞：首页 / 推荐（片段）/ 我的
@@ -190,6 +203,8 @@ struct HGRootView: View {
     @State private var launchUpdate: HGUpdate?
     /// 首页主题：奈飞（默认）/ 红果（旧发现页）（「我的 → 设置」切）
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.netflix.rawValue
+    @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
+    @State private var settingsSignedIn = false
     var body: some View {
         GeometryReader { geo in
             // 横屏大屏：系统标签栏换成右侧液态玻璃竖栏（图标 + 文字，宽度对齐右上信号栏），内容让出位置不被遮
@@ -208,7 +223,8 @@ struct HGRootView: View {
                             .toolbarBackgroundVisibility(t == .feed ? .hidden : .automatic, for: .tabBar)
                             .toolbarColorScheme(t == .feed || (t == .discover && homeStyle == HGHomeStyle.shelf.rawValue) ? .dark : nil, for: .tabBar)
                             // 推荐页横竖屏都不显示主菜单；靠视频上的返回键回发现
-                            .toolbarVisibility(sideRail || t == .feed ? .hidden : .automatic, for: .tabBar)
+                            // 系统标签栏全隐藏：换成右下 DouDuo 下胶囊（各页共用）
+                            .toolbarVisibility(.hidden, for: .tabBar)
                             // 胶囊让出位置：用安全区（各页按可见宽度排版，列数自适应）
                             .safeAreaPadding(.trailing, sideRail && t != .feed ? reserve : 0)
                     }
@@ -224,7 +240,7 @@ struct HGRootView: View {
             }
             .background(HGTabBarProbe().allowsHitTesting(false))
             // 推荐页（含竖屏半折叠）整个 TabView 层也压住系统标签栏，不只靠单个 Tab 内容上的修饰
-            .toolbarVisibility(tab == .feed ? .hidden : .automatic, for: .tabBar)
+            .toolbarVisibility(.hidden, for: .tabBar)
             // 系统会把上次选中的标签恢复回来（DouDuo 也踩过）：冷启动固定回发现页
             .task {
                 #if DEBUG
@@ -300,6 +316,33 @@ struct HGRootView: View {
                 NavigationStack { HGDetailView(series: s) }.presentationDetents([.large])
             }
             .alert(router.scanNote ?? "", isPresented: Binding(get: { router.scanNote != nil }, set: { if !$0 { router.scanNote = nil } })) { Button("好") {} }
+            // 下胶囊：推荐页由播放层自己画同一根（「更多」= 播放菜单），其它页这里画（「更多」= 设置）
+            .overlay(alignment: capsuleLeft ? .bottomLeading : .bottomTrailing) {
+                if tab != .feed {
+                    HGNavCapsule(entries: HGRootTab.navOrder.map { t in
+                                     HGNavEntry(id: "tab.\(t)", title: tabTitle(t), icon: tabIcon(t), selected: t == tab) { tab = t }
+                                 },
+                                 moreItems: [], moreOpen: .constant(false), onLeft: capsuleLeft,
+                                 onMore: { router.settings = true })
+                        .padding(.horizontal, DDMedia.chromeSidePadding)
+                        .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 6)
+                        .ignoresSafeArea(.container, edges: .bottom)
+                        .transition(.opacity)
+                }
+            }
+            .sheet(isPresented: $router.settings) {
+                NavigationStack {
+                    HGMineSettings(signedIn: settingsSignedIn, onLogout: {
+                        Task {
+                            HGLibrary.shared.switchAccount(nil)
+                            router.settings = false
+                            try? await HGAPI.logout()
+                        }
+                    })
+                }
+                .presentationDetents([.large])
+                .task { settingsSignedIn = (try? await HGAPI.accountStatus())?.signedIn == true }
+            }
             .overlay {
                 if sideRail && tab != .feed {
                     // 以屏幕物理右缘为基准（忽略安全区），中线对齐右上信号圈 / 链接键

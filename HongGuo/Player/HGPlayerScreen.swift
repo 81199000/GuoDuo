@@ -611,7 +611,6 @@ struct HGPlayerScreen: View {
                 HGVideoLayer(player: s.player, fillWidth: fillWidth, pip: session.pip, container: size,
                              isCurrent: i == session.index,
                              onReadyForDisplay: { [session, p = s.player] in session.setDisplayReady($0, for: p) })
-                    .scaleEffect(i == session.index ? userScale * pinchScale : 1)
                     .clipped()
             } else if let poster = session.posters[ep.vid], ambientLevel > 0, let seed = session.ambientSeeds[ep.vid] {
                 Image(uiImage: seed).resizable().scaledToFill()
@@ -654,10 +653,14 @@ struct HGPlayerScreen: View {
                     },
                     verticalFirst: true,
                     onPinchBegan: {},
-                    onPinchChanged: { pinchScale = $0 },
+                    // 捏合只切铺满 / 完整画面，画面不跟着手指放大（DouDuo 同款）
+                    onPinchChanged: { _ in },
                     onPinchEnded: { s in
-                        userScale = max(1, min(3, userScale * s)); pinchScale = 1
-                        if userScale < 1.05 { withAnimation(.spring(duration: 0.25)) { userScale = 1 } }
+                        let want: Bool? = s > 1.12 ? true : (s < 0.9 ? false : nil)
+                        guard let want, want != fillWidth else { return }
+                        withAnimation(.easeOut(duration: 0.25)) { fillWidth = want }
+                        userScale = 1
+                        flash(want ? "铺满全屏" : "完整画面")
                     },
                     onPinchCancelled: { pinchScale = 1 },
                     onTwoFingerSwipeLeft: { openAllEpisodes() },
@@ -988,7 +991,18 @@ struct HGPlayerScreen: View {
     /// DouDuo 同款右侧栏：玻璃胶囊（点赞 / 评论 / 收藏）+ 玻璃圆「更多」（铺满在更多里）
     // MARK: 下胶囊（DouDuo 概念模式）
 
+    /// 胶囊 5 格跟首页同一根：首页 / 推荐 / 搜索 / 我的 / 更多
     private var navEntries: [HGNavEntry] {
+        HGRootTab.navOrder.map { t in
+            HGNavEntry(id: "tab.\(t)", title: t.navTitle, icon: t.navIcon, selected: feed != nil && t == .feed) {
+                if feed != nil && t == .feed { return }
+                HGRootRouter.shared.go(t)
+                if feed == nil { dismiss() }
+            }
+        }
+    }
+
+    private var playerQuickEntries: [HGNavEntry] {
         var e: [HGNavEntry] = [
             HGNavEntry(id: "episodes", title: feed == nil ? "选集" : "看全集", icon: "list.number") { openAllEpisodes() },
             HGNavEntry(id: "immersive", title: "沉浸式",
@@ -1005,7 +1019,10 @@ struct HGPlayerScreen: View {
     }
 
     private var navMoreItems: [HGNavMoreItem] {
-        var m: [HGNavMoreItem] = [
+        var m: [HGNavMoreItem] = playerQuickEntries.map { e in
+            HGNavMoreItem(id: "hg.more.\(e.id)", title: e.title, icon: e.icon, isOn: e.id == "episodes" ? nil : e.selected, action: e.action)
+        }
+        m += [
             HGNavMoreItem(id: "hg.more.quality", title: quality == .auto ? "清晰度" : quality.title, icon: "sparkles.tv") { openMoreSheet(.quality) },
             HGNavMoreItem(id: "hg.more.rate", title: session.rate == 1 ? "倍速" : String(format: "%g×", session.rate),
                           icon: "gauge.with.dots.needle.33percent", isOn: session.rate != 1) { openMoreSheet(.rate) },
@@ -1027,7 +1044,7 @@ struct HGPlayerScreen: View {
                                icon: capsuleLeft ? "sidebar.right" : "sidebar.left") {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { capsuleLeft.toggle() }
         })
-        m.append(HGNavMoreItem(id: "hg.more.back", title: "返回", icon: "chevron.backward") { goBack() })
+        if feed == nil { m.append(HGNavMoreItem(id: "hg.more.back", title: "返回", icon: "chevron.backward") { goBack() }) }
         return m
     }
 

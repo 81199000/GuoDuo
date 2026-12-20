@@ -186,6 +186,7 @@ struct HGShelfHome: View {
     @State private var dockDrag: CGFloat = 0
     /// 盒面预览：出声 / 自动播放（记住用户选择）
     @AppStorage("hg.shelf.sound") private var sound = true
+    @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @AppStorage("hg.shelf.autoplay") private var autoplay = true
 
     /// 底部胶囊收起时的高度、离底的距离；盒子 / 片名整体按它往上排
@@ -275,7 +276,10 @@ struct HGShelfHome: View {
                         .transition(.opacity)
                 }
             }
-            .overlay(alignment: .bottom) { dock(size).padding(.bottom, dockBottom) }
+            .overlay(alignment: .bottom) {
+                dock(size).padding(.bottom, dockBottom)
+                    .offset(x: (capsuleLeft ? 1 : -1) * (HGNavMetrics.width + 10) / 2)
+            }
             .offset(y: -geo.safeAreaInsets.top)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             .background { HGShelfBackdrop(tint: tint) }
@@ -320,7 +324,8 @@ struct HGShelfHome: View {
                 Text(it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             }
         }
-        .frame(width: max(200, g.center.x * 2 - 40), height: captionH, alignment: .top)
+        // 两边各让出下胶囊那一列，季按钮不钻到胶囊底下
+        .frame(width: max(200, g.center.x * 2 - 40 - 2 * (HGNavMetrics.width + 14)), height: captionH, alignment: .top)
         .offset(x: 20, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
         .animation(.easeOut(duration: 0.2), value: it.id)
         .animation(.easeOut(duration: 0.2), value: list.count)
@@ -388,7 +393,8 @@ struct HGShelfHome: View {
     private func head(_ c: HGShelfCategory) -> HGShelfItem? { items(for: c)?.first }
 
     @ViewBuilder private func dock(_ size: CGSize) -> some View {
-        let w = min(size.width - 32, dockOpen ? 600 : 440)
+        // 右下（或左下）让出下胶囊那一列
+        let w = min(size.width - 32 - HGNavMetrics.width - 10, dockOpen ? 600 : 440)
         let rowsN = CGFloat((HGShelfCategory.all.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
         let openH = min(size.height * 0.62, dockH + 26 + rowsN * 56)
         VStack(spacing: 0) {

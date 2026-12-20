@@ -107,9 +107,15 @@ struct PlayerGestureView: UIViewRepresentable {
         // 双指竖滑要留给「沉浸 / 更多」：外层分页只认单指，两根手指不再翻集
         if onTwoFingerSwipeUp != nil || onTwoFingerSwipeDown != nil {
             DispatchQueue.main.async {
-                var a = uiView.superview
-                while let x = a, !(x is UIScrollView) { a = x.superview }
-                (a as? UIScrollView)?.panGestureRecognizer.maximumNumberOfTouches = 1
+                // 推荐流外层分页不一定在我们的父链上（SwiftUI 宿主分层）：整窗找竖向分页的滚动视图
+                func walk(_ x: UIView, _ d: Int) {
+                    guard d < 60 else { return }
+                    if let sv = x as? UIScrollView, sv.isPagingEnabled || sv.contentSize.height > sv.bounds.height * 1.5 {
+                        sv.panGestureRecognizer.maximumNumberOfTouches = 1
+                    }
+                    for s in x.subviews { walk(s, d + 1) }
+                }
+                if let w = uiView.window { walk(w, 0) }
             }
         }
     }
@@ -224,6 +230,23 @@ struct PlayerGestureView: UIViewRepresentable {
             case .began:
                 twoFingerFired = false
                 twoFingerSpan = span(g, in: v)
+                // DouDuo DYTwoFingerSwipeHost：两根手指一落下就不可能是翻页——
+                // 先把外层分页 / 单指拖动停掉（捏合留着），视频不被带着走
+                if let p = pan, p.state != .possible || true { p.isEnabled = false; p.isEnabled = true }
+                // DouDuo cancelCompetitors 同款：从两根手指下面的视图一路往上，所有拖动 / 分页都停
+                if let w = v.window {
+                    var seen = Set<ObjectIdentifier>()
+                    for i in 0..<g.numberOfTouches {
+                        var a = w.hitTest(g.location(ofTouch: i, in: w), with: nil)
+                        while let x = a {
+                            for r in x.gestureRecognizers ?? [] where r is UIPanGestureRecognizer && r !== g {
+                                guard seen.insert(ObjectIdentifier(r)).inserted else { continue }
+                                if r.state == .began || r.state == .changed || r.state == .possible { r.isEnabled = false; r.isEnabled = true }
+                            }
+                            a = x.superview
+                        }
+                    }
+                }
             case .changed, .ended:
                 defer { if g.state == .ended { releaseTwoFingerScroll() } }
                 guard !twoFingerFired else { return }

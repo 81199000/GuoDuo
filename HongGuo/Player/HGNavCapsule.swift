@@ -303,6 +303,8 @@ struct HGNavCapsule: View {
     @Binding var moreOpen: Bool
     var title: String = "更多"
     var onLeft = false
+    /// 设了就不弹面板：「更多」直接调它（首页等普通页 = 打开设置）
+    var onMore: (() -> Void)? = nil
     @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
     @AppStorage(DYNavTint.customKey) private var navTintCustom = DYNavTint.defaultCustom
     @GestureState private var touch: Touch?
@@ -310,7 +312,7 @@ struct HGNavCapsule: View {
 
     private var all: [HGNavEntry] {
         entries + [HGNavEntry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen,
-                              action: { set(!moreOpen) })]
+                              action: { if let onMore { onMore() } else { set(!moreOpen) } })]
     }
     private var navGlyph: Color {
         (DYNavTint(rawValue: navTintRaw) ?? .black).prefersDarkGlyph(custom: navTintCustom) ? .black : .white
