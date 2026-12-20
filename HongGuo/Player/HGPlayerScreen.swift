@@ -92,6 +92,8 @@ struct HGPlayerScreen: View {
     @State private var showMore = false
     /// 下胶囊「更多」对话框（DouDuo 概念模式）
     @State private var navMoreOpen = false
+    /// Duo 外屏竖屏没铺满时画面往左挪的量（按集）
+    @State private var leftShift: [String: CGFloat] = [:]
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @AppStorage(HGTwoFingerChoice.upKey) private var twoUp = HGTwoFingerChoice.upDefault.rawValue
     @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
@@ -610,7 +612,9 @@ struct HGPlayerScreen: View {
                 }
                 HGVideoLayer(player: s.player, fillWidth: fillWidth, pip: session.pip, container: size,
                              isCurrent: i == session.index,
-                             onReadyForDisplay: { [session, p = s.player] in session.setDisplayReady($0, for: p) })
+                             onReadyForDisplay: { [session, p = s.player] in session.setDisplayReady($0, for: p) },
+                             onShift: { dx in if leftShift[ep.vid] != dx { leftShift[ep.vid] = dx } })
+                    .offset(x: leftShift[ep.vid] ?? 0)
                     .clipped()
             } else if let poster = session.posters[ep.vid], ambientLevel > 0, let seed = session.ambientSeeds[ep.vid] {
                 Image(uiImage: seed).resizable().scaledToFill()
@@ -697,8 +701,9 @@ struct HGPlayerScreen: View {
         let fill = DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: img.size.width / max(img.size.height, 1),
                                            screenAspect: size.width / max(size.height, 1)) == .aspectFill
         HGTrace.once("poster \(ObjectIdentifier(img).hashValue % 10000) \(fill ? "FILL" : "FIT") img=\(Int(img.size.width))x\(Int(img.size.height)) page=\(Int(size.width))x\(Int(size.height))")
+        let left = !fill && DYDuoMetrics.isDuoHardware && img.size.width < img.size.height
         return Image(uiImage: img).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
-            .frame(width: size.width, height: size.height).clipped()
+            .frame(width: size.width, height: size.height, alignment: left ? .leading : .center).clipped()
             .accessibilityIdentifier("hg.player.poster")
     }
 
@@ -1611,6 +1616,7 @@ struct HGVideoLayer: UIViewRepresentable {
     /// 当前集那一页才接画中画（预备页的画面层不接）
     var isCurrent = true
     var onReadyForDisplay: ((Bool) -> Void)? = nil
+    var onShift: ((CGFloat) -> Void)? = nil
     /// 同一个 AVPlayer 复用同一块画面层：推荐页预热的下一部转正时，页面从「预热画面」换成完整播放页，
     /// 新建 AVPlayerLayer 会让解码管线重建（真机：起播 1.5 秒、播 1 秒跳回开头）。挪同一个 view 过去就不重建
     private static let views = NSMapTable<AVPlayer, HGPlayerLayerView>.weakToWeakObjects()
@@ -1621,6 +1627,7 @@ struct HGVideoLayer: UIViewRepresentable {
             v.container = container
             v.fillWidth = fillWidth
             v.onReadyForDisplay = onReadyForDisplay
+            v.onShift = onShift
             return v
         }
         let v = HGPlayerLayerView()
@@ -1630,6 +1637,7 @@ struct HGVideoLayer: UIViewRepresentable {
         v.container = container
         v.fillWidth = fillWidth
         v.onReadyForDisplay = onReadyForDisplay
+        v.onShift = onShift
         v.pip = pip
         if isCurrent { pip.prepareManual(layer: v.playerLayer) }   // 不建控制器：退出 App 不会自动画中画
         return v
@@ -1639,6 +1647,7 @@ struct HGVideoLayer: UIViewRepresentable {
         v.container = container
         v.fillWidth = fillWidth
         v.onReadyForDisplay = onReadyForDisplay
+        v.onShift = onShift
         if isCurrent { v.pip = pip; pip.prepareManual(layer: v.playerLayer) }
         v.applyGravity()
     }
@@ -1646,6 +1655,9 @@ struct HGVideoLayer: UIViewRepresentable {
 
 final class HGPlayerLayerView: UIView {
     var fillWidth = true
+    /// Duo 外屏竖屏没铺满：画面要往左挪多少（SwiftUI 那层 offset，UIView.transform 会被 SwiftUI 布局冲掉）
+    var onShift: ((CGFloat) -> Void)?
+    private var shift: CGFloat = 0
     var container: CGSize = .zero
     weak var pip: DYPictureInPicture?
     var onReadyForDisplay: ((Bool) -> Void)? { didSet { onReadyForDisplay?(playerLayer.isReadyForDisplay && resolved) } }
@@ -1785,6 +1797,11 @@ final class HGPlayerLayerView: UIView {
         let g: AVLayerVideoGravity = DYVideoFit.presentation(fillWidth: fillWidth, videoAspect: size.width / size.height,
                                                              screenAspect: box.width / box.height) == .aspectFill ? .resizeAspectFill : .resizeAspect
         CATransaction.begin(); CATransaction.setDisableActions(true)   // 不要隐式动画（改 gravity 默认会动画过渡）
+        // Duo 外屏：没铺满的竖屏视频靠最左放，右边空出来给竖胶囊 / 状态列
+        let fitW = box.height * size.width / size.height
+        let dx: CGFloat = (g == .resizeAspect && DYDuoMetrics.isDuoHardware && size.width < size.height && fitW < box.width - 1)
+            ? -(box.width - fitW) / 2 : 0
+        if shift != dx { shift = dx; let f = onShift; DispatchQueue.main.async { f?(dx) } }
         if playerLayer.videoGravity != g {
             HGTrace.log("gravity \(g == .resizeAspectFill ? "FILL" : "FIT") video=\(Int(size.width))x\(Int(size.height)) box=\(Int(box.width))x\(Int(box.height))")
             playerLayer.videoGravity = g

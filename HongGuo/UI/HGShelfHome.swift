@@ -244,7 +244,9 @@ struct HGShelfHome: View {
     var body: some View {
         GeometryReader { geo in
             // 顶部安全区让出来自己排（台面铺到状态栏底下）：坐标原点 = 屏幕顶
-            let size = CGSize(width: geo.size.width, height: geo.size.height + geo.safeAreaInsets.top)
+            // 左右安全区（Duo 右侧竖着的状态列）也算进来：专辑、片名、分类胶囊按整块屏幕居中
+            let size = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                              height: geo.size.height + geo.safeAreaInsets.top)
             let top = max(geo.safeAreaInsets.top, 20) + 20
             let g = HGShelfGeometry(size: size, top: top, bottom: dockBottom + dockH + 14, captionH: captionH)
             ZStack(alignment: .topLeading) {
@@ -277,11 +279,11 @@ struct HGShelfHome: View {
                 }
             }
             .overlay(alignment: .bottom) {
+                // 居中：左右各让出下胶囊那一列，宽度跟着屏宽走
                 dock(size).padding(.bottom, dockBottom)
-                    .offset(x: (capsuleLeft ? 1 : -1) * HGNavPlacement.reserve(left: capsuleLeft) / 2)
             }
-            .offset(y: -geo.safeAreaInsets.top)
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            .offset(x: -geo.safeAreaInsets.leading, y: -geo.safeAreaInsets.top)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .background { HGShelfBackdrop(tint: tint) }
         }
         .environment(\.colorScheme, .dark)
@@ -325,8 +327,9 @@ struct HGShelfHome: View {
             }
         }
         // 两边各让出下胶囊那一列，季按钮不钻到胶囊底下
-        .frame(width: max(200, g.center.x * 2 - 40 - HGNavPlacement.reserve(left: capsuleLeft)), height: captionH, alignment: .top)
-        .offset(x: 20, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
+        // 片名 / 季按钮也居中，两边对称让出胶囊列
+        .frame(width: max(200, g.center.x * 2 - 2 * HGNavPlacement.reserve(left: capsuleLeft)), height: captionH, alignment: .top)
+        .offset(x: g.center.x - max(200, g.center.x * 2 - 2 * HGNavPlacement.reserve(left: capsuleLeft)) / 2, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
         .animation(.easeOut(duration: 0.2), value: it.id)
         .animation(.easeOut(duration: 0.2), value: list.count)
     }
@@ -377,6 +380,9 @@ struct HGShelfHome: View {
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .frame(height: 30)
+        // 季按钮只在片名那一栏里滚，不伸到下胶囊底下
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
+                                     .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
         .fixedSize(horizontal: list.count <= 5, vertical: false)
     }
 
@@ -393,8 +399,9 @@ struct HGShelfHome: View {
     private func head(_ c: HGShelfCategory) -> HGShelfItem? { items(for: c)?.first }
 
     @ViewBuilder private func dock(_ size: CGSize) -> some View {
-        // 右下（或左下）让出下胶囊那一列
-        let w = min(size.width - 24 - HGNavPlacement.reserve(left: capsuleLeft), dockOpen ? 600 : 440)
+        // 屏幕居中、两边对称让出下胶囊那一列（胶囊外沿 + 8 缝），宽度随屏宽自适应
+        let w = max(220, min(size.width - 2 * HGNavPlacement.reserve(left: capsuleLeft), 720))
+        let narrow = w < 380
         let rowsN = CGFloat((HGShelfCategory.all.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
         let openH = min(size.height * 0.62, dockH + 26 + rowsN * 56)
         VStack(spacing: 0) {
@@ -402,7 +409,7 @@ struct HGShelfHome: View {
                 dockGrid(w: w).frame(height: openH - dockH).transition(.opacity)
                 Rectangle().fill(.white.opacity(0.12)).frame(height: 0.6).padding(.horizontal, 18)
             }
-            dockStrip
+            dockStrip(narrow: narrow)
                 .frame(height: dockH)
         }
         .frame(width: w)
@@ -428,17 +435,19 @@ struct HGShelfHome: View {
 
     /// 收起的那一条：左边 出声 / 自动播放 两颗圆钮，中间分类名（圆形小窗露头牌封面局部），右边第几个分类；
     /// 横拖跟手，过 70pt 或甩一下就换分类，点中间伸出全部分类
-    private var dockStrip: some View {
+    /// narrow：窄屏（外屏竖着，两边让出胶囊列只剩 ~330pt）圆钮缩小、去掉提示小字，分类名不被挤
+    private func dockStrip(narrow: Bool) -> some View {
         let c = category
         let first = head(c)
         let all = HGShelfCategory.all
-        return HStack(spacing: 10) {
-            dockButton(sound ? "speaker.wave.2.fill" : "speaker.slash.fill", on: sound, id: "hg.shelf.sound",
+        let btn: CGFloat = narrow ? 34 : 42
+        return HStack(spacing: narrow ? 6 : 10) {
+            dockButton(size: btn, sound ? "speaker.wave.2.fill" : "speaker.slash.fill", on: sound, id: "hg.shelf.sound",
                        label: sound ? "出声" : "静音") { sound.toggle() }
-            dockButton(autoplay ? "play.rectangle.fill" : "play.slash.fill", on: autoplay, id: "hg.shelf.autoplay",
+            dockButton(size: btn, autoplay ? "play.rectangle.fill" : "play.slash.fill", on: autoplay, id: "hg.shelf.autoplay",
                        label: autoplay ? "自动播放开" : "自动播放关") { autoplay.toggle() }
             Rectangle().fill(.white.opacity(0.14)).frame(width: 0.7, height: 28)
-            HStack(spacing: 10) {
+            HStack(spacing: narrow ? 8 : 10) {
                 // 圆窗：头牌封面的上半截局部
                 HGCachedImage(url: first?.series.coverURL) {
                     Circle().fill(.white.opacity(0.1))
@@ -453,9 +462,12 @@ struct HGShelfHome: View {
                         .offset(x: 3, y: 3)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(c.title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).lineLimit(1)
-                    Text(dockOpen ? "选择要看的分类" : "左右滑切换 · 点开全部")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                    Text(c.title).font(.system(size: narrow ? 15 : 17, weight: .bold)).foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    if !narrow {
+                        Text(dockOpen ? "选择要看的分类" : "左右滑切换 · 点开全部")
+                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 3) {
@@ -463,6 +475,7 @@ struct HGShelfHome: View {
                         .font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.7))
                     Text("\(categoryIndex + 1)/\(all.count)")
                         .font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+                        .fixedSize()
                 }
             }
             .offset(x: dockDrag * 0.5)
@@ -492,10 +505,10 @@ struct HGShelfHome: View {
             .accessibilityLabel("\(c.title), \(categoryIndex + 1)/\(all.count)")
             .accessibilityIdentifier("hg.shelf.category")
         }
-        .padding(.leading, 10).padding(.trailing, 18)
+        .padding(.leading, narrow ? 8 : 10).padding(.trailing, narrow ? 14 : 18)
     }
 
-    private func dockButton(_ icon: String, on: Bool, id: String, label: String, action: @escaping () -> Void) -> some View {
+    private func dockButton(size: CGFloat = 42, _ icon: String, on: Bool, id: String, label: String, action: @escaping () -> Void) -> some View {
         Button {
             HGShelfHaptics.shared.tick()
             action()
@@ -504,7 +517,7 @@ struct HGShelfHome: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(on ? AnyShapeStyle(HGShelfFont.gold) : AnyShapeStyle(Color.white.opacity(0.55)))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 42, height: 42)
+                .frame(width: size, height: size)
                 .background(Circle().fill(.white.opacity(on ? 0.12 : 0.05)))
                 .overlay(Circle().strokeBorder(.white.opacity(on ? 0.28 : 0.12), lineWidth: 0.6))
         }
