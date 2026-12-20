@@ -305,6 +305,9 @@ struct HGNavCapsule: View {
     var onLeft = false
     /// 设了就不弹面板：「更多」直接调它（首页等普通页 = 打开设置）
     var onMore: (() -> Void)? = nil
+    /// 播放页：进度画在胶囊玻璃边上（DouDuo 概念模式）
+    var progress: (() -> Double)? = nil
+    var seeking = false
     @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
     @AppStorage(DYNavTint.customKey) private var navTintCustom = DYNavTint.defaultCustom
     @GestureState private var touch: Touch?
@@ -351,6 +354,9 @@ struct HGNavCapsule: View {
         .frame(width: HGNavMetrics.width)
         .modifier(DYNavTintGlass())
         .environment(\.colorScheme, .dark)
+        .overlay {
+            if let progress { HGNavProgressOverlay(read: progress, seeking: seeking) }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .updating($touch) { v, state, _ in
@@ -563,5 +569,192 @@ struct DYTikTokBarButton: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel(name + "，" + text)
         .accessibilityIdentifier(id)
+    }
+}
+
+
+// MARK: - 固定位置（DouDuo DYConceptMetrics.edge / bottom + DYStatusColumnAlign）
+
+/// 下胶囊在所有页面同一个位置：贴窗口物理边（不认安全区），离底 34pt；
+/// 有竖着的系统状态列（Duo 灵动岛 / 时间信号那根竖胶囊）时，中线跟它对齐
+enum HGNavPlacement {
+    static let bottom: CGFloat = 34
+    @MainActor static var windowInsets: UIEdgeInsets {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
+    }
+    /// 胶囊中线离贴靠那一侧窗口边的距离
+    @MainActor static func centerFromEdge(left: Bool) -> CGFloat {
+        let base = HGNavMetrics.edge + HGNavMetrics.width / 2
+        let column = left ? windowInsets.left : windowInsets.right
+        guard column > 20 else { return base }
+        return min(max(base, column / 2 + 6), base + 120)
+    }
+    /// 内容要给胶囊让出的宽度（胶囊外沿 + 8pt 缝）
+    @MainActor static func reserve(left: Bool) -> CGFloat {
+        centerFromEdge(left: left) + HGNavMetrics.width / 2 + 8
+    }
+}
+
+struct HGNavPlaced: ViewModifier {
+    let onLeft: Bool
+    func body(content: Content) -> some View {
+        content
+            .padding(onLeft ? .leading : .trailing, HGNavPlacement.centerFromEdge(left: onLeft) - HGNavMetrics.width / 2)
+            .padding(.bottom, HGNavPlacement.bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: onLeft ? .bottomLeading : .bottomTrailing)
+            .ignoresSafeArea()
+    }
+}
+
+// MARK: - 胶囊边上的播放进度（DouDuo DYConceptProgressRing / DYRainbowCapsuleView）
+
+struct HGNavProgressRing: UIViewRepresentable {
+    let fraction: Double
+    var seeking = false
+    func makeUIView(context: Context) -> HGRainbowCapsuleView { HGRainbowCapsuleView() }
+    func updateUIView(_ v: HGRainbowCapsuleView, context: Context) {
+        v.setSeeking(seeking)
+        v.set(fraction)
+    }
+}
+
+/// 玻璃边彩虹反光进度：很细、很淡的角向彩虹，缓慢流转；从胶囊顶端正中出发顺时针一圈
+final class HGRainbowCapsuleView: UIView {
+    private let track = CAShapeLayer()
+    private let lineBox = CALayer(), lineGradient = CAGradientLayer(), lineMask = CAShapeLayer()
+    private let glowBox = CALayer(), glowGradient = CAGradientLayer(), glowMask = CAShapeLayer()
+    private var last: Double = -1
+    private var lineWidth: CGFloat = 1.2
+    private var progressScale: CGFloat = 1.5
+    private var lineOpacity: Float = 0.42
+    private var glowOpacity: Float = 0.12
+    private var baseWidth: CGFloat = 1.2
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+        backgroundColor = .clear
+        track.fillColor = UIColor.clear.cgColor
+        track.strokeColor = UIColor.white.withAlphaComponent(0.07).cgColor
+        layer.addSublayer(track)
+        let hues: [CGFloat] = [0.0, 0.08, 0.15, 0.33, 0.5, 0.6, 0.75, 0.88, 1.0]
+        let colors = hues.map { UIColor(hue: $0.truncatingRemainder(dividingBy: 1), saturation: 0.45, brightness: 1, alpha: 1).cgColor }
+        for (box, gradient, mask) in [(glowBox, glowGradient, glowMask), (lineBox, lineGradient, lineMask)] {
+            gradient.type = .conic
+            gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+            gradient.endPoint = CGPoint(x: 0.5, y: 0)
+            gradient.colors = colors
+            box.addSublayer(gradient)
+            mask.fillColor = UIColor.clear.cgColor
+            mask.strokeColor = UIColor.black.cgColor
+            mask.lineCap = .round
+            mask.strokeStart = 0
+            mask.strokeEnd = 0
+            box.mask = mask
+            layer.addSublayer(box)
+        }
+        lineBox.opacity = lineOpacity
+        glowBox.opacity = glowOpacity
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        spin()
+    }
+
+    private func spin() {
+        guard window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        for g in [lineGradient, glowGradient] where g.animation(forKey: "spin") == nil {
+            let a = CABasicAnimation(keyPath: "transform.rotation.z")
+            a.fromValue = 0
+            a.toValue = 2 * Double.pi
+            a.duration = 8
+            a.repeatCount = .infinity
+            a.isRemovedOnCompletion = false
+            g.add(a, forKey: "spin")
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let progressWidth = lineWidth * progressScale
+        let path = Self.capsulePath(bounds.insetBy(dx: progressWidth / 2, dy: progressWidth / 2))
+        let side = hypot(bounds.width, bounds.height) + 24
+        let square = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
+        track.frame = bounds; track.path = path; track.lineWidth = lineWidth
+        for (box, gradient, mask, width) in [(lineBox, lineGradient, lineMask, progressWidth), (glowBox, glowGradient, glowMask, lineWidth * 3.5)] {
+            box.frame = bounds
+            gradient.frame = square
+            mask.frame = bounds
+            mask.path = path
+            mask.lineWidth = width
+        }
+        CATransaction.commit()
+        spin()
+    }
+
+    static func capsulePath(_ r: CGRect) -> CGPath {
+        let radius = min(r.width, r.height) / 2
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: r.midX, y: r.minY))
+        if r.width > r.height {
+            p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+            p.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
+                     startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: true)
+            p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
+            p.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
+                     startAngle: .pi / 2, endAngle: 1.5 * .pi, clockwise: true)
+            p.close()
+            return p.cgPath
+        }
+        p.addArc(withCenter: CGPoint(x: r.midX, y: r.minY + radius), radius: radius,
+                 startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
+        p.addArc(withCenter: CGPoint(x: r.midX, y: r.maxY - radius), radius: radius,
+                 startAngle: 0, endAngle: .pi, clockwise: true)
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addArc(withCenter: CGPoint(x: r.midX, y: r.minY + radius), radius: radius,
+                 startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
+        return p.cgPath
+    }
+
+    func setSeeking(_ on: Bool) {
+        let w: CGFloat = on ? max(2.5, baseWidth + 1) : baseWidth
+        guard w != lineWidth else { return }
+        lineWidth = w
+        lineBox.opacity = on ? max(0.9, lineOpacity) : lineOpacity
+        glowBox.opacity = on ? max(0.35, glowOpacity) : glowOpacity
+        setNeedsLayout()
+    }
+
+    func set(_ f: Double) {
+        let v = CGFloat(max(0, min(1, f)))
+        guard Double(v) != last else { return }
+        let back = last >= 0 && Double(v) < last
+        last = Double(v)
+        CATransaction.begin()
+        if back { CATransaction.setDisableActions(true) }
+        else { CATransaction.setAnimationDuration(0.25); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear)) }
+        lineMask.strokeEnd = v
+        glowMask.strokeEnd = v
+        CATransaction.commit()
+    }
+}
+
+/// 单独一小块读播放进度：进度每 0.25s 变一次只重画这一圈，不连带整根胶囊
+private struct HGNavProgressOverlay: View {
+    let read: () -> Double
+    let seeking: Bool
+    var body: some View {
+        let f = read()
+        HGNavProgressRing(fraction: max(f, 0.004), seeking: seeking)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("hg.nav.progress")
+            .accessibilityValue("\(Int(f * 100))%")
     }
 }

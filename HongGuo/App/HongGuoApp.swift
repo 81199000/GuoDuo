@@ -317,16 +317,15 @@ struct HGRootView: View {
             }
             .alert(router.scanNote ?? "", isPresented: Binding(get: { router.scanNote != nil }, set: { if !$0 { router.scanNote = nil } })) { Button("好") {} }
             // 下胶囊：推荐页由播放层自己画同一根（「更多」= 播放菜单），其它页这里画（「更多」= 设置）
-            .overlay(alignment: capsuleLeft ? .bottomLeading : .bottomTrailing) {
+            .overlay {
                 if tab != .feed {
                     HGNavCapsule(entries: HGRootTab.navOrder.map { t in
                                      HGNavEntry(id: "tab.\(t)", title: tabTitle(t), icon: tabIcon(t), selected: t == tab) { tab = t }
                                  },
                                  moreItems: [], moreOpen: .constant(false), onLeft: capsuleLeft,
                                  onMore: { router.settings = true })
-                        .padding(.horizontal, DDMedia.chromeSidePadding)
-                        .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 6)
-                        .ignoresSafeArea(.container, edges: .bottom)
+                        // 跟播放页同一个固定位置（DouDuo：贴物理边 6pt、离底 34pt，有竖状态列就对齐它的中线）
+                        .modifier(HGNavPlaced(onLeft: capsuleLeft))
                         .transition(.opacity)
                 }
             }

@@ -278,7 +278,7 @@ struct HGShelfHome: View {
             }
             .overlay(alignment: .bottom) {
                 dock(size).padding(.bottom, dockBottom)
-                    .offset(x: (capsuleLeft ? 1 : -1) * (HGNavMetrics.width + 10) / 2)
+                    .offset(x: (capsuleLeft ? 1 : -1) * HGNavPlacement.reserve(left: capsuleLeft) / 2)
             }
             .offset(y: -geo.safeAreaInsets.top)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -325,7 +325,7 @@ struct HGShelfHome: View {
             }
         }
         // 两边各让出下胶囊那一列，季按钮不钻到胶囊底下
-        .frame(width: max(200, g.center.x * 2 - 40 - 2 * (HGNavMetrics.width + 14)), height: captionH, alignment: .top)
+        .frame(width: max(200, g.center.x * 2 - 40 - HGNavPlacement.reserve(left: capsuleLeft)), height: captionH, alignment: .top)
         .offset(x: 20, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
         .animation(.easeOut(duration: 0.2), value: it.id)
         .animation(.easeOut(duration: 0.2), value: list.count)
@@ -394,7 +394,7 @@ struct HGShelfHome: View {
 
     @ViewBuilder private func dock(_ size: CGSize) -> some View {
         // 右下（或左下）让出下胶囊那一列
-        let w = min(size.width - 32 - HGNavMetrics.width - 10, dockOpen ? 600 : 440)
+        let w = min(size.width - 24 - HGNavPlacement.reserve(left: capsuleLeft), dockOpen ? 600 : 440)
         let rowsN = CGFloat((HGShelfCategory.all.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
         let openH = min(size.height * 0.62, dockH + 26 + rowsN * 56)
         VStack(spacing: 0) {

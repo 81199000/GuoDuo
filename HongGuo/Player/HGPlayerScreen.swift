@@ -735,27 +735,19 @@ struct HGPlayerScreen: View {
                 .padding(.horizontal, DDMedia.chromeSidePadding).padding(.top, safeTop)
                 Spacer()
             }
-            // DouDuo 默认模式的数值：栏整体 offset(x: -9)（compact）、栏底 56、整行离底 max(安全区,18)+36；进度条在这 36 里
+            // DouDuo TikTok 概念版：剧名 + 底部一排撑到胶囊左边（只给胶囊让位：胶囊外沿 + 8 缝），
+            // 离底 max(安全区 − 12, 12)；没有底部进度条，进度画在胶囊玻璃边上
             VStack(alignment: .leading, spacing: DYTikTokBar.gapAboveBar) {
-            HStack(alignment: .bottom, spacing: 12) {
-                if capsuleLeft { navCapsule.zIndex(1) }
                 if showInfo { info(ep).transition(.opacity).accessibilityIdentifier("hg.player.info") }
-                Spacer(minLength: 0)
-                if !capsuleLeft { navCapsule.zIndex(1) }
+                tikTokBar
             }
-            // 点赞 / 评论 / 收藏 / 选集：TikTok 那样横排在底部
-            tikTokBar
-            }
-            .scaleEffect(fit.scale, anchor: .bottom)
-            .padding(.bottom, fit.bottom)
-            .padding(.horizontal, DDMedia.chromeSidePadding)
-            .offset(y: push)
-            .onChange(of: push, initial: true) { _, p in railPush = p }
-            // 直板机横屏：灵动岛竖在左 / 右边，菜单栏和剧名让开它那一侧
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, capsuleLeft ? HGNavPlacement.reserve(left: true) : DDMedia.chromeSidePadding)
+            .padding(.trailing, capsuleLeft ? DDMedia.chromeSidePadding : HGNavPlacement.reserve(left: false))
             .padding(.leading, islandDodge.leading)
-            .padding(.trailing, islandDodge.trailing)
-            .padding(.bottom, max(safeBottom, 18) + 20)
-            if !minimal { progressBar.padding(.bottom, max(safeBottom, 18) + 4) }
+            .padding(.bottom, max(safeBottom - 12, 12))
+            // 胶囊：所有页面同一个固定位置
+            navCapsule
         }
         .foregroundStyle(.white)
         .animation(.easeOut(duration: 0.15), value: showInfo)
@@ -1050,7 +1042,9 @@ struct HGPlayerScreen: View {
 
     private var navCapsule: some View {
         HGNavCapsule(entries: navEntries, moreItems: navMoreItems, moreOpen: $navMoreOpen,
-                     title: session.title, onLeft: capsuleLeft)
+                     title: session.title, onLeft: capsuleLeft,
+                     progress: { [session] in session.duration > 0 ? session.position / session.duration : 0 },
+                     seeking: seeking)
             .overlay(alignment: .topLeading) {
                 if commentTip {
                     commentTipBubble
@@ -1058,18 +1052,7 @@ struct HGPlayerScreen: View {
                         .offset(x: -10, y: -40)
                 }
             }
-            // 靠右时照旧对齐系统右侧栏列（横屏信号圈）
-            .offset(x: capsuleLeft ? 0 : DYDuoMetrics.actionRailHorizontalOffset(
-                isRegular: hSize == .regular, trailingInset: systemColumnInset,
-                columnWidth: HGNavMetrics.width, outerPadding: DDMedia.chromeSidePadding,
-                opticalLeadingInset: 6))
-            .background(GeometryReader { g in
-                Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, y in
-                    // 只记"没被推之前"的位置：减掉当前推量，避免推完再推的抖动
-                    let raw = y - railPush
-                    if abs(raw - railTopY) > 1 { railTopY = raw }
-                }
-            })
+            .modifier(HGNavPlaced(onLeft: capsuleLeft))
     }
 
     /// 底部 TikTok 一排：点赞 / 评论 / 收藏 / 选集
