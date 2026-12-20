@@ -102,6 +102,24 @@ struct HGShelfGeometry: Equatable {
         reach = max(2, Int(slots.rounded(.up)) + 2)
     }
 
+    /// 半折叠：盒底正好压在上半屏最底（折痕上沿），盒子撑满上半屏，倒影落到下半屏
+    init(width: CGFloat, top: CGFloat, boxBottom: CGFloat) {
+        h = max(120, min(boxBottom - top, width * 0.62 / 0.75))
+        w = h * 0.75
+        center = CGPoint(x: width / 2, y: boxBottom - h / 2)
+        let slots = (width / 2 / w - Self.firstGap) / Self.step
+        reach = max(2, Int(slots.rounded(.up)) + 2)
+    }
+
+    /// 横屏矮屏：盒子放左边一块（regionX…regionX+regionW 的正中），撑满屏高，右边留给信息栏
+    init(regionX: CGFloat, regionW: CGFloat, top: CGFloat, bottom: CGFloat, height: CGFloat) {
+        h = max(120, min((height - top - bottom) / (1 + Self.reflection * 0.4), regionW * 0.62 / 0.75))
+        w = h * 0.75
+        center = CGPoint(x: regionX + regionW / 2, y: top + h / 2)
+        let slots = (regionW / 2 / w - Self.firstGap) / Self.step
+        reach = max(2, Int(slots.rounded(.up)) + 2)
+    }
+
     var thickness: CGFloat { max(5, w * Self.depth) }
     /// 手指走多远挪一盒
     var pitch: CGFloat { max(40, w * 0.55) }
@@ -249,10 +267,20 @@ struct HGShelfHome: View {
             // 左右安全区（Duo 右侧竖着的状态列）也算进来：专辑、片名、分类胶囊按整块屏幕居中
             let size = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                               height: geo.size.height + geo.safeAreaInsets.top)
+            // 半折叠（桌面姿态）：上半屏只放专辑，下半屏放信息 + 分类胶囊
+            let crease = HGTabletop.crease(geo).map { (top: $0.top + geo.safeAreaInsets.top, bottom: $0.bottom + geo.safeAreaInsets.top) }
             // 直板机竖屏（细长）：片名 + 热度挪到盒子上面填空白，盒子下面只放选季
-            let tall = size.height / max(size.width, 1) > 1.75
+            let tall = crease == nil && size.height / max(size.width, 1) > 1.75
+            // 直板机横屏（矮屏）：左边大盒子、右边信息栏 + 分类胶囊
+            let wide = crease == nil && size.width / max(size.height, 1) > 1.6 && size.height < 520
+            let inL = geo.safeAreaInsets.leading
+            let shelfW = (size.width - inL) * 0.5
+            let infoX = inL + shelfW + 4
+            let infoW = size.width - infoX - (capsuleLeft ? 12 : HGNavPlacement.reserve(left: false))
             let top = max(geo.safeAreaInsets.top, 20) + 20 + (tall ? headerH : 0)
-            let g = HGShelfGeometry(size: size, top: top, bottom: dockBottom + dockH + 14, captionH: tall ? tallCaptionH : captionH)
+            let g = crease.map { c in
+                HGShelfGeometry(width: size.width, top: max(geo.safeAreaInsets.top, 20) + 8, boxBottom: c.top)
+            } ?? (wide ? HGShelfGeometry(regionX: inL, regionW: shelfW, top: 18, bottom: 14, height: size.height) : nil) ?? HGShelfGeometry(size: size, top: top, bottom: dockBottom + dockH + 14, captionH: tall ? tallCaptionH : captionH)
             ZStack(alignment: .topLeading) {
                 if let items {
                     if items.isEmpty {
@@ -262,9 +290,24 @@ struct HGShelfHome: View {
                                      video: preview.player, videoID: preview.id)
                             .frame(width: size.width, height: size.height, alignment: .topLeading)
                             .allowsHitTesting(false)
+                            // 横屏：两边的盒子只在左半块里，不钻到信息栏底下
+                            .mask(alignment: .leading) {
+                                if wide {
+                                    LinearGradient(stops: [.init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+                                                   startPoint: .leading, endPoint: .trailing)
+                                        .frame(width: inL + shelfW + 8)
+                                } else { Color.black }
+                            }
                             .id(category.id)
                             .transition(.opacity)
-                        caption(items, g: g, tall: tall, headerTop: top - headerH)
+                        if wide {
+                            widePanel(items, x: infoX, w: infoW, h: size.height - (dockBottom + dockH + 12))
+                        } else if let crease {
+                            // 下半屏信息从倒影的后半截开始（倒影越往下越淡，文字压在淡的那头）
+                            foldPanel(items, g: g, size: size, from: crease.bottom + g.h * HGShelfGeometry.reflection * 0.45)
+                        } else {
+                            caption(items, g: g, tall: tall, headerTop: top - headerH)
+                        }
                     }
                 } else {
                     ProgressView().tint(.white)
@@ -283,8 +326,13 @@ struct HGShelfHome: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                // 居中：左右各让出下胶囊那一列，宽度跟着屏宽走
-                dock(size).padding(.bottom, dockBottom)
+                // 在「屏幕边 → 竖胶囊内沿」这一段里居中（不是整屏居中），宽度跟着这一段走
+                // 原长度；在「屏幕边 → 竖胶囊内沿」这段里居中；底边跟竖胶囊底边对齐
+                let sb = geo.safeAreaInsets.bottom
+                dock(size, width: wide ? infoW : nil).padding(.bottom, max(0, HGNavPlacement.bottom - sb))
+                    .offset(x: wide ? infoX + infoW / 2 - size.width / 2
+                                    : (capsuleLeft ? 1 : -1) * (HGNavPlacement.reserve(left: capsuleLeft) - 8) / 2,
+                            y: max(0, sb - HGNavPlacement.bottom))
             }
             .offset(x: -geo.safeAreaInsets.leading, y: -geo.safeAreaInsets.top)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -310,6 +358,86 @@ struct HGShelfHome: View {
         .accessibilityIdentifier("hg.shelf")
     }
 
+    // MARK: 横屏右栏：片名（点了播放）/ 热度 / 标签 / 简介 / 选季，竖着居中；左右滑 = 翻专辑
+
+    @ViewBuilder private func widePanel(_ items: [HGShelfItem], x: CGFloat, w: CGFloat, h: CGFloat) -> some View {
+        let it = items[selected]
+        let info = infos[it.id]
+        let list = seasons[it.id] ?? []
+        VStack(alignment: .leading, spacing: 10) {
+            Spacer(minLength: 0)
+            Button { Task { await play(it) } } label: {
+                HStack(spacing: 8) {
+                    title(it)
+                    Image(systemName: "play.circle.fill").font(.system(size: 24)).foregroundStyle(HGShelfFont.gold)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("hg.shelf.wide.title")
+            stats(it, info: info)
+            if let tags = info?.tags, !tags.isEmpty {
+                Text(tags.prefix(3).joined(separator: " · ")).font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            }
+            if let d = it.series.description, !d.isEmpty {
+                Text(d).font(.system(size: 13)).foregroundStyle(.white.opacity(0.62)).lineLimit(4)
+            } else if !it.subtitle.isEmpty {
+                Text(it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+            }
+            if list.count > 1 { seasonBar(list, current: it.id, leading: true).frame(width: w) }
+            Spacer(minLength: 0)
+        }
+        .frame(width: w, height: h, alignment: .leading)
+        .contentShape(Rectangle())
+        .offset(x: x)
+        .animation(.easeOut(duration: 0.2), value: it.id)
+    }
+
+    // MARK: 半折叠下半屏：片名（点了播放）/ 热度 / 演员标签 / 简介 / 选季；整块左右滑 = 翻专辑
+
+    @ViewBuilder private func foldPanel(_ items: [HGShelfItem], g: HGShelfGeometry, size: CGSize, from y0: CGFloat) -> some View {
+        let it = items[selected]
+        let info = infos[it.id]
+        let list = seasons[it.id] ?? []
+        let segW = size.width - 8 - HGNavPlacement.reserve(left: capsuleLeft)
+        let h = size.height - y0 - (dockBottom + dockH + 12)
+        VStack(spacing: 10) {
+            Button { Task { await play(it) } } label: {
+                HStack(spacing: 8) {
+                    title(it)
+                    Image(systemName: "play.circle.fill").font(.system(size: 24))
+                        .foregroundStyle(HGShelfFont.gold)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("hg.shelf.fold.title")
+            stats(it, info: info)
+            let meta = [info?.tags?.prefix(3).joined(separator: " · "), info?.actors.map { "主演 \($0)" }]
+                .compactMap { $0 }.filter { !$0.isEmpty }
+            ForEach(meta, id: \.self) { m in
+                Text(m).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            }
+            if let d = it.series.description, !d.isEmpty {
+                Text(d).font(.system(size: 13)).foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(3).multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+            } else if !it.subtitle.isEmpty {
+                Text(it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+            }
+            if list.count > 1 {
+                seasonBar(list, current: it.id).frame(width: segW)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 4)
+        .frame(width: segW, height: max(80, h), alignment: .top)
+        .contentShape(Rectangle())
+        // 下半屏左右滑 = 翻专辑（跟上半屏同一个拖动）
+        .highPriorityGesture(drag(g))
+        .offset(x: capsuleLeft ? HGNavPlacement.reserve(left: true) : 8, y: y0)
+        .animation(.easeOut(duration: 0.2), value: it.id)
+    }
+
     // MARK: 盒子下面：毛笔金字片名 / 热度·播放·在追 / 选季（排在倒影下面，不盖倒影）
 
     @ViewBuilder private func caption(_ items: [HGShelfItem], g: HGShelfGeometry, tall: Bool, headerTop: CGFloat) -> some View {
@@ -333,9 +461,10 @@ struct HGShelfHome: View {
             .animation(.easeOut(duration: 0.2), value: it.id)
             // 下：选季，从最左排起
             if list.count > 1 {
+                let segW = g.center.x * 2 - 8 - HGNavPlacement.reserve(left: capsuleLeft)
                 seasonBar(list, current: it.id)
-                    .frame(width: colW, height: tallCaptionH, alignment: .topLeading)
-                    .offset(x: colX, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
+                    .frame(width: segW, height: tallCaptionH, alignment: .top)
+                    .offset(x: capsuleLeft ? HGNavPlacement.reserve(left: true) : 8, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
                     .animation(.easeOut(duration: 0.2), value: list.count)
             }
         } else {
@@ -354,11 +483,15 @@ struct HGShelfHome: View {
 
     @ViewBuilder private func wideCaption(_ it: HGShelfItem, info: HGSeriesInfo?, list: [HGSeason], g: HGShelfGeometry,
                                           colW: CGFloat, colX: CGFloat) -> some View {
+        let segW = g.center.x * 2 - 8 - HGNavPlacement.reserve(left: capsuleLeft)
         VStack(spacing: 9) {
             title(it)
             stats(it, info: info)
             if list.count > 1 {
-                seasonBar(list, current: it.id).frame(maxWidth: .infinity, alignment: .leading)
+                // 选季跟分类胶囊同一段：屏幕最左边 → 竖胶囊内沿
+                seasonBar(list, current: it.id)
+                    .frame(width: segW)
+                    .offset(x: (capsuleLeft ? 1 : -1) * (HGNavPlacement.reserve(left: capsuleLeft) - 8) / 2)
             } else if !it.subtitle.isEmpty {
                 Text(it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             }
@@ -393,32 +526,34 @@ struct HGShelfHome: View {
         .lineLimit(1).minimumScaleFactor(0.7)
     }
 
-    private func seasonBar(_ list: [HGSeason], current: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(list) { s in
-                    let on = s.series_id == current
-                    Button { preview.cancel(); openSeries = s.series } label: {
-                        Text("第\(s.season)季")
-                            .font(.system(size: 13, weight: on ? .bold : .medium))
-                            .foregroundStyle(on ? Color.black.opacity(0.85) : .white.opacity(0.85))
-                            .padding(.horizontal, 14).frame(height: 30)
-                            .background {
-                                if on { Capsule().fill(HGShelfFont.gold) }
-                                else { Capsule().fill(.white.opacity(0.08)).overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.6)) }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("hg.shelf.season")
+    /// 选季：放得下就居中一排（2 季就在中间），放不下从最左排起横滑
+    private func seasonBar(_ list: [HGSeason], current: String, leading: Bool = false) -> some View {
+        let row = HStack(spacing: 8) {
+            ForEach(list) { s in
+                let on = s.series_id == current
+                Button { preview.cancel(); openSeries = s.series } label: {
+                    Text("第\(s.season)季")
+                        .font(.system(size: 13, weight: on ? .bold : .medium))
+                        .foregroundStyle(on ? Color.black.opacity(0.85) : .white.opacity(0.85))
+                        .padding(.horizontal, 14).frame(height: 30)
+                        .background {
+                            if on { Capsule().fill(HGShelfFont.gold) }
+                            else { Capsule().fill(.white.opacity(0.08)).overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.6)) }
+                        }
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hg.shelf.season")
             }
-            .padding(.horizontal, 4)
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(.horizontal, 4)
+        return ViewThatFits(in: .horizontal) {
+            row.frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
+            ScrollView(.horizontal, showsIndicators: false) { row }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
+                                             .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+        }
         .frame(height: 30)
-        // 季按钮只在片名那一栏里滚，不伸到下胶囊底下
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
-                                     .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
     }
 
     private var emptyState: some View {
@@ -433,9 +568,10 @@ struct HGShelfHome: View {
 
     private func head(_ c: HGShelfCategory) -> HGShelfItem? { items(for: c)?.first }
 
-    @ViewBuilder private func dock(_ size: CGSize) -> some View {
+    @ViewBuilder private func dock(_ size: CGSize, width: CGFloat? = nil) -> some View {
         // 屏幕居中、两边对称让出下胶囊那一列（胶囊外沿 + 8 缝），宽度随屏宽自适应
-        let w = max(220, min(size.width - 2 * HGNavPlacement.reserve(left: capsuleLeft), 720))
+        // 可用段 = 屏幕边 8pt 起，到竖胶囊内沿前 8pt 止
+        let w = width ?? max(220, min(size.width - 2 * HGNavPlacement.reserve(left: capsuleLeft), 720))
         let narrow = w < 380
         let rowsN = CGFloat((HGShelfCategory.all.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
         let openH = min(size.height * 0.62, dockH + 26 + rowsN * 56)

@@ -593,6 +593,8 @@ enum HGNavPlacement {
         let base = HGNavMetrics.edge + HGNavMetrics.width / 2
         let column = left ? windowInsets.left : windowInsets.right
         guard column > 20 else { return base }
+        // 直板机横屏：这一侧的安全区是灵动岛 / 刘海，胶囊整根挪到安全区里面，别被岛挡住
+        if !DYDuoMetrics.isDuoHardware { return column + HGNavMetrics.edge + HGNavMetrics.width / 2 }
         return min(max(base, column / 2 + 6), base + 120)
     }
     /// 内容要给胶囊让出的宽度（胶囊外沿 + 8pt 缝）
