@@ -93,7 +93,7 @@ private struct HGDetailBody: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top, spacing: 14) {
-                    HGCover(url: resolvedSeries.coverURL).frame(width: 112)
+                    HGCover(url: offline.entry(series.id) != nil ? offline.coverURL(resolvedSeries) : resolvedSeries.coverURL).frame(width: 112)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(series.series_title).font(.title3.weight(.semibold)).foregroundStyle(HGTheme.textPrimary)
                         if let n = detail?.episodes.count ?? series.episode_count, n > 0 {
@@ -318,6 +318,7 @@ private struct HGDetailBody: View {
     private func load() async {
         error = nil
         do { detail = try await HGAPI.detail(series.series_id) }
+        catch where offline.detail(series.id) != nil { detail = offline.detail(series.id); return }   // 没网：用下载时存的集列表
         catch { self.error = error.localizedDescription }
     }
 }

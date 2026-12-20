@@ -96,6 +96,8 @@ struct HGOfflinePicker: View {
                 if e.failedCount > 0 { Button("重试失败的 \(e.failedCount) 集") { offline.retryFailed(series.id) }.font(.caption) }
                 Menu {
                     if e.pendingCount > 0 { Button("停止没下完的") { offline.cancelPending(series.id) } }
+                    let w = offline.watchedVids(e)
+                    if !w.isEmpty { Button("清理看过的 \(w.count) 集") { offline.delete(seriesID: series.id, vids: w) } }
                     Button("删除这部剧的离线视频", role: .destructive) { offline.delete(seriesID: series.id) }
                 } label: { Image(systemName: "ellipsis.circle").foregroundStyle(HGTheme.textSecondary) }
             }

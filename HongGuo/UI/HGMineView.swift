@@ -141,6 +141,11 @@ struct HGMineView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("hg.mine.offline")
+                NavigationLink { HGOfflineManager() } label: {
+                    quickLabel("下载", sub: offline.all.isEmpty ? "离线管理" : ByteCountFormatter.string(fromByteCount: offline.totalBytes, countStyle: .file))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hg.mine.downloads")
                 quick("追剧", sub: "\(mergedFavorites.count) 部") { shelf = .favorites }
                 quick("预约", sub: signedIn ? "\(reserved.filter { $0.upcoming == true }.count) 部待上线" : "登录后同步") { shelf = .reserve }
                 NavigationLink { DYStorageScreen() } label: { quickLabel("储存", sub: "清理缓存") }.buttonStyle(.plain)

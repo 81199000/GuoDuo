@@ -175,6 +175,7 @@ final class HGOffline {
         let target = file(seriesID, vid)
         try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         update(vid) { $0.state = .downloading(0) }
+        if let s = entry(seriesID)?.series { saveCover(s) }
         var lastError = "下载失败"
         for attempt in 0..<3 {
             if attempt > 0 { try? await Task.sleep(for: .seconds(Double(attempt) * 3)) }
@@ -217,15 +218,49 @@ final class HGOffline {
     private func coverFile(_ seriesID: String) -> URL { folder(seriesID).appendingPathComponent("cover.jpg") }
     private static func safe(_ s: String) -> String { s.replacingOccurrences(of: ":", with: "_").replacingOccurrences(of: "/", with: "_") }
 
+    /// 封面跟视频一起下到本机（离线专辑架、详情页没网也有图）；没下到的每下一集都再补一次
     private func saveCover(_ s: HGSeries) {
         guard let url = s.coverURL else { return }
         let target = coverFile(s.id)
         guard !FileManager.default.fileExists(atPath: target.path) else { return }
         Task.detached(priority: .utility) {
-            guard let d = await HGImageCache.shared.data(url) else { return }
+            var d = await HGImageCache.shared.data(url)
+            if d == nil || d!.isEmpty { d = try? await URLSession.shared.data(from: url).0 }
+            guard let d, !d.isEmpty else { return }
             try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? d.write(to: target, options: .atomic)
         }
+    }
+
+    func hasCover(_ seriesID: String) -> Bool { FileManager.default.fileExists(atPath: coverFile(seriesID).path) }
+
+    // MARK: 清理
+
+    /// 看过的集：断点那集之前的都算（断点那集正在看，留着）
+    func watchedVids(_ e: Series) -> Set<String> {
+        guard let p = HGLibrary.shared.progress(for: e.id) else { return [] }
+        let before = Set(e.episodes.prefix(max(0, p.episodeIndex)).map(\.vid))
+        return Set(e.items.filter { $0.state.isDone && before.contains($0.vid) }.map(\.vid))
+    }
+
+    var watchedBytes: Int64 {
+        all.reduce(0) { sum, e in let w = watchedVids(e); return sum + e.items.filter { w.contains($0.vid) }.reduce(0) { $0 + $1.bytes } }
+    }
+    var watchedCount: Int { all.reduce(0) { $0 + watchedVids($1).count } }
+    var totalBytes: Int64 { all.reduce(0) { $0 + $1.bytes } }
+
+    /// 一键清理已看过的集（每部剧断点之前的）
+    func cleanWatched() {
+        for e in all { let w = watchedVids(e); if !w.isEmpty { delete(seriesID: e.id, vids: w) } }
+    }
+
+    /// 全部清理：停掉下载、删光离线视频和封面
+    func cleanAll() {
+        worker?.cancel(); worker = nil
+        for e in all { delete(seriesID: e.id) }
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        all = []; save(); refreshIndex()
     }
 
     private func save() {
