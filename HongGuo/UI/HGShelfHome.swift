@@ -43,11 +43,38 @@ struct HGShelfCategory: Identifiable, Hashable {
     ]
 }
 
+/// 台面主色：首页算出来，根视图拿去把右侧竖向标签栏底下也铺成同一块台面（Duo 上内容区不含标签栏那一条）
+@MainActor @Observable
+final class HGShelfTint {
+    static let shared = HGShelfTint()
+    var color: Color = Color(white: 0.3)
+}
+
+/// 黑玻璃台面：近黑底 + 中间那盒封面主色当「玻璃里的光」，上沿极淡白光、底下压暗（音多听歌模式同款）
+struct HGShelfBackdrop: View {
+    let tint: Color
+    var body: some View {
+        GeometryReader { geo in
+            let r = max(geo.size.width, geo.size.height)
+            ZStack {
+                Color(white: 0.025)
+                RadialGradient(colors: [tint.opacity(0.55), tint.opacity(0.16), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.22), startRadius: 0, endRadius: r * 0.75)
+                RadialGradient(colors: [tint.opacity(0.2), .clear],
+                               center: UnitPoint(x: 0.5, y: 1.05), startRadius: 0, endRadius: r * 0.6)
+                LinearGradient(colors: [tint.opacity(0.12), .clear, tint.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.white.opacity(0.05), .clear, .black.opacity(0.3)], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
 // MARK: - 几何（竖长方形盒子版 CD 架）
 
 struct HGShelfGeometry: Equatable {
     static let sideAngle: Double = 60
-    static let firstGap: CGFloat = 0.86
+    static let firstGap: CGFloat = 0.82
     static let step: CGFloat = 0.27
     static let perspective: CGFloat = 0.22
     /// 盒子厚度（按盒宽算）
@@ -76,12 +103,14 @@ struct HGShelfGeometry: Equatable {
 
     func x(_ d: CGFloat) -> CGFloat {
         let near = min(1, max(-1, d))
-        return (near * Self.firstGap + (d - near) * Self.step) * w
+        // 离中间越近挪得越慢（1.3 次方）：盒子还没转过来时不往邻居身上撞，翻页全程互不相碰
+        let ease = CGFloat(pow(Double(abs(near)), 1.3)) * (near < 0 ? -1 : 1)
+        return (ease * Self.firstGap + (d - near) * Self.step) * w
     }
 
     func angle(_ d: CGFloat) -> Double {
         let near = min(1, max(-1, d))
-        let t = min(1, abs(near) / 0.62)
+        let t = min(1, abs(near) / 0.4)
         let ease = t * t * (3 - 2 * t)
         let centered = 1 - abs(near)
         // 中间那盒微微侧一点，露出一丝盒子厚度（不死板正对）
@@ -212,7 +241,7 @@ struct HGShelfHome: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location, g: g) })
             .overlay(alignment: .bottom) { categoryCapsule.padding(.bottom, 14) }
             .ignoresSafeArea(.container, edges: .top)
-            .background { backdrop(CGSize(width: size.width, height: size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)) }
+            .background { HGShelfBackdrop(tint: tint) }
         }
         .environment(\.colorScheme, .dark)
         .toolbarVisibility(.hidden, for: .navigationBar)
@@ -229,22 +258,6 @@ struct HGShelfHome: View {
     }
 
     // MARK: 台面
-
-    /// 黑玻璃台面：近黑底 + 中间那盒封面主色当「玻璃里的光」，上沿极淡白光、底下压暗（音多听歌模式同款）
-    private func backdrop(_ size: CGSize) -> some View {
-        let r = max(size.width, size.height)
-        return ZStack {
-            Color(white: 0.025)
-            RadialGradient(colors: [tint.opacity(0.55), tint.opacity(0.16), .clear],
-                           center: UnitPoint(x: 0.5, y: 0.22), startRadius: 0, endRadius: r * 0.75)
-            RadialGradient(colors: [tint.opacity(0.2), .clear],
-                           center: UnitPoint(x: 0.5, y: 1.05), startRadius: 0, endRadius: r * 0.6)
-            LinearGradient(colors: [tint.opacity(0.12), .clear, tint.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
-            LinearGradient(colors: [.white.opacity(0.05), .clear, .black.opacity(0.3)], startPoint: .top, endPoint: .bottom)
-        }
-        .frame(width: size.width, height: size.height)
-        .ignoresSafeArea()
-    }
 
     // MARK: 盒子下面：剧名 / 副标题 / 播放 + 详情
 
@@ -411,7 +424,7 @@ struct HGShelfHome: View {
         guard let items, items.indices.contains(selected), let url = items[selected].series.coverURL else { return }
         try? await Task.sleep(for: .milliseconds(120))   // 连翻时只取停下来那盒
         if let c = await HGHeroTint.color(url), !Task.isCancelled {
-            withAnimation(.easeInOut(duration: 0.6)) { tint = c }
+            withAnimation(.easeInOut(duration: 0.6)) { tint = c; HGShelfTint.shared.color = c }
         }
     }
 

@@ -206,7 +206,7 @@ struct HGRootView: View {
                             .environment(\.hgSideRail, sideRail && t != .feed)
                             .environment(\.hgFeedFront, tab == .feed)
                             .toolbarBackgroundVisibility(t == .feed ? .hidden : .automatic, for: .tabBar)
-                            .toolbarColorScheme(t == .feed ? .dark : nil, for: .tabBar)
+                            .toolbarColorScheme(t == .feed || (t == .discover && homeStyle == HGHomeStyle.shelf.rawValue) ? .dark : nil, for: .tabBar)
                             // 推荐页横竖屏都不显示主菜单；靠视频上的返回键回发现
                             .toolbarVisibility(sideRail || t == .feed ? .hidden : .automatic, for: .tabBar)
                             // 胶囊让出位置：用安全区（各页按可见宽度排版，列数自适应）
@@ -216,6 +216,12 @@ struct HGRootView: View {
             }
             // 标签栏选中项用主文字色（夜晚白 / 白天黑，奈飞同款）；各页内容在上面单独恢复主题红
             .tint(HGTheme.textPrimary)
+            // 专辑首页：台面铺到整个窗口（Duo 右侧竖向标签栏底下也是同一块黑玻璃，不露白底）
+            .background {
+                if tab == .discover && homeStyle == HGHomeStyle.shelf.rawValue {
+                    HGShelfBackdrop(tint: HGShelfTint.shared.color)
+                }
+            }
             .background(HGTabBarProbe().allowsHitTesting(false))
             // 推荐页（含竖屏半折叠）整个 TabView 层也压住系统标签栏，不只靠单个 Tab 内容上的修饰
             .toolbarVisibility(tab == .feed ? .hidden : .automatic, for: .tabBar)
