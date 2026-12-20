@@ -127,58 +127,55 @@ struct HGMineView: View {
         }
     }
 
-    // MARK: 快捷入口（我们能接的：追剧 / 预约 / 储存 / 设置）
+    // MARK: 快捷入口：一排图标，按屏宽均分（离线 / 下载 / 储存 / 设置）
 
     private var quickRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                // 离线播放：点一下切换，首页换成「离线影片」专辑架（坐飞机没网也能看）
-                Button {
-                    offlineMode.toggle()
-                    if offlineMode { HGRootRouter.shared.go(.discover) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Image(systemName: offlineMode ? "airplane.circle.fill" : "airplane.circle").font(.subheadline)
-                            Text("离线").font(.subheadline.weight(.semibold))
-                        }
-                        .foregroundStyle(offlineMode ? HGTheme.accent : HGTheme.textPrimary)
-                        Text(offlineMode ? "已开 · 点关闭" : "\(offline.playable.count) 部可看").font(.caption2).foregroundStyle(HGTheme.textSecondary).lineLimit(1)
-                    }
-                    .frame(width: 86, height: 50, alignment: .leading).padding(.leading, 12)
-                    .background(offlineMode ? HGTheme.accent.opacity(0.15) : HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radius + 2, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("hg.mine.offline")
-                NavigationLink { HGOfflineManager() } label: {
-                    quickLabel("下载", sub: offline.all.isEmpty ? "离线管理" : ByteCountFormatter.string(fromByteCount: offline.totalBytes, countStyle: .file))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("hg.mine.downloads")
-                NavigationLink { DYStorageScreen() } label: { quickLabel("储存", sub: "清理缓存") }.buttonStyle(.plain)
-                    .accessibilityIdentifier("hg.mine.storage")
-                quick("设置", sub: noticeStore.unread > 0 ? "有新通知" : feedbackStore.unreadCount > 0 ? "反馈有新进度" : "主题 / 缓存 / 更新") { showSettings = true }
-                    .accessibilityIdentifier("hg.mine.settings")
+        HStack(spacing: 0) {
+            // 离线播放：点一下切换，首页换成「离线影片」专辑架（坐飞机没网也能看）
+            Button {
+                offlineMode.toggle()
+                if offlineMode { HGRootRouter.shared.go(.discover) }
+            } label: {
+                quickTile(offlineMode ? "airplane.circle.fill" : "airplane", "离线",
+                          sub: offlineMode ? "已开启" : "\(offline.playable.count) 部可看", on: offlineMode)
             }
-            .padding(.horizontal, 16)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("hg.mine.offline")
+            NavigationLink { HGOfflineManager() } label: {
+                quickTile("arrow.down.circle", "下载",
+                          sub: offline.all.isEmpty ? "离线管理" : ByteCountFormatter.string(fromByteCount: offline.totalBytes, countStyle: .file))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("hg.mine.downloads")
+            NavigationLink { DYStorageScreen() } label: { quickTile("internaldrive", "储存", sub: "清理缓存") }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hg.mine.storage")
+            Button { showSettings = true } label: {
+                quickTile("gearshape", "设置", sub: noticeStore.unread > 0 ? "有新通知" : feedbackStore.unreadCount > 0 ? "反馈有进度" : "主题 / 更新",
+                          dot: noticeStore.unread > 0 || feedbackStore.unreadCount > 0)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("hg.mine.settings")
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // 横向滚动视图默认把内容画进安全区（右侧主菜单下面）：裁在自己的宽度里
+        .padding(.vertical, 12)
+        .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radius + 4, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+
+    /// 图标在上、名字、一行小字；四格均分整行宽
+    private func quickTile(_ icon: String, _ t: String, sub: String, on: Bool = false, dot: Bool = false) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 21, weight: .regular))
+                .frame(height: 26)
+                .foregroundStyle(on ? HGTheme.accent : HGTheme.textPrimary)
+                .overlay(alignment: .topTrailing) {
+                    if dot { Circle().fill(HGTheme.accent).frame(width: 7, height: 7).offset(x: 4, y: -1) }
+                }
+            Text(t).font(.footnote.weight(.medium)).foregroundStyle(on ? HGTheme.accent : HGTheme.textPrimary)
+            Text(sub).font(.caption2).foregroundStyle(HGTheme.textTertiary).lineLimit(1).minimumScaleFactor(0.8)
+        }
         .frame(maxWidth: .infinity)
-        .clipped()
-    }
-
-    private func quick(_ t: String, sub: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { quickLabel(t, sub: sub) }.buttonStyle(.plain).accessibilityIdentifier("hg.mine.quick.\(t)")
-    }
-
-    private func quickLabel(_ t: String, sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(HGTheme.textPrimary)
-            Text(sub).font(.caption2).foregroundStyle(HGTheme.textSecondary).lineLimit(1)
-        }
-        .frame(width: 86, height: 50, alignment: .leading).padding(.leading, 12)
-        .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radius + 2, style: .continuous))
+        .contentShape(Rectangle())
     }
 
     // MARK: 历史 / 收藏 / 点赞 / 预约
