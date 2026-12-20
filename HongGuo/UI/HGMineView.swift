@@ -17,6 +17,8 @@ struct HGMineView: View {
     @State private var showSettings = false
     @State private var resume: HGPlayerRequest?
     @AppStorage("hg.mine.shelf") private var shelf: Shelf = .history
+    @AppStorage(HGOffline.modeKey) private var offlineMode = false
+    @State private var offline = HGOffline.shared
     @State private var filter: Filter = .all
     @State private var managing = false
 
@@ -121,6 +123,24 @@ struct HGMineView: View {
     private var quickRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
+                // 离线播放：点一下切换，首页换成「离线影片」专辑架（坐飞机没网也能看）
+                Button {
+                    offlineMode.toggle()
+                    if offlineMode { HGRootRouter.shared.go(.discover) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Image(systemName: offlineMode ? "airplane.circle.fill" : "airplane.circle").font(.subheadline)
+                            Text("离线").font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(offlineMode ? HGTheme.accent : HGTheme.textPrimary)
+                        Text(offlineMode ? "已开 · 点关闭" : "\(offline.playable.count) 部可看").font(.caption2).foregroundStyle(HGTheme.textSecondary).lineLimit(1)
+                    }
+                    .frame(width: 86, height: 50, alignment: .leading).padding(.leading, 12)
+                    .background(offlineMode ? HGTheme.accent.opacity(0.15) : HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radius + 2, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hg.mine.offline")
                 quick("追剧", sub: "\(mergedFavorites.count) 部") { shelf = .favorites }
                 quick("预约", sub: signedIn ? "\(reserved.filter { $0.upcoming == true }.count) 部待上线" : "登录后同步") { shelf = .reserve }
                 NavigationLink { DYStorageScreen() } label: { quickLabel("储存", sub: "清理缓存") }.buttonStyle(.plain)

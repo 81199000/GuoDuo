@@ -121,6 +121,7 @@ actor HGMediaCache {
 
     /// 播放用：文件头一到就能开播，不等整集
     func stream(for vid: String, source: HGSource? = nil, progress: (@Sendable (Phase) -> Void)? = nil) async throws -> Playable {
+        if let offline = HGOffline.localFile(vid) { return .file(offline) }   // 离线下载过：直接放本地
         let target = dir.appendingPathComponent("\(vid).mp4")
         if FileManager.default.fileExists(atPath: target.path) {
             if isStale(vid) { HGTrace.log("cache \(vid) 缓存清晰度不符，按 \(HGQuality.current.title) 重下"); remove(vid) }
@@ -135,6 +136,7 @@ actor HGMediaCache {
 
     /// 等整集落地（预下、推荐存货、离线、海报）
     func file(for vid: String, source: HGSource? = nil, progress: (@Sendable (Phase) -> Void)? = nil) async throws -> URL {
+        if let offline = HGOffline.localFile(vid) { return offline }
         let target = dir.appendingPathComponent("\(vid).mp4")
         if FileManager.default.fileExists(atPath: target.path) {
             if isStale(vid) { remove(vid) } else { touch(vid); return target }

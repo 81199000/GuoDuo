@@ -35,6 +35,8 @@ private struct HGDetailBody: View {
     @State private var error: String?
     @State private var playing: HGPlayerRequest?
     @State private var library = HGLibrary.shared
+    @State private var offline = HGOffline.shared
+    @State private var showDownload = false
     @State private var info: HGSeriesInfo?
     @State private var seasons: [HGSeason] = []
     @State private var reviews: [HGSeriesReview] = []
@@ -73,6 +75,18 @@ private struct HGDetailBody: View {
         .task { if !seasonSeed.isEmpty { seasons = seasonSeed }; await loadExtras() }
 
         .hgPresentsPlayer($playing)
+        .sheet(isPresented: $showDownload) {
+            if let d = detail {
+                HGOfflinePicker(series: resolvedSeries, detail: d, watched: library.progress(for: series.id)?.episodeIndex)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    private var downloadTitle: String {
+        guard let e = offline.entry(series.id) else { return "下载" }
+        if e.pendingCount > 0 { return "下载中 \(e.doneCount)/\(e.items.count)" }
+        return "已下载 \(e.doneCount) 集"
     }
 
     private var regular: some View {
@@ -98,6 +112,14 @@ private struct HGDetailBody: View {
                                 Image(systemName: library.isFavorite(series.id) ? "heart.fill" : "heart")
                                     .font(.title3).foregroundStyle(library.isFavorite(series.id) ? HGTheme.accent : HGTheme.textSecondary)
                             }
+                            // 离线下载：全集 / 没看的 / 自选，坐飞机没网也能看
+                            Button { showDownload = true } label: {
+                                Image(systemName: offline.entry(series.id).map { $0.pendingCount > 0 ? "arrow.down.circle.dotted" : "arrow.down.circle.fill" } ?? "arrow.down.circle")
+                                    .font(.title3).foregroundStyle(offline.entry(series.id) != nil ? HGTheme.accent : HGTheme.textSecondary)
+                            }
+                            .disabled(detail == nil)
+                            .accessibilityLabel(downloadTitle)
+                            .accessibilityIdentifier("hg.detail.download")
                         }
                     }
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -272,6 +294,12 @@ private struct HGDetailBody: View {
     @ViewBuilder private func badge(_ ep: HGEpisode) -> some View {
         if ep.locked == true {
             Image(systemName: "lock.fill").font(.system(size: 8)).padding(4).foregroundStyle(HGTheme.textTertiary)
+        } else if let st = offline.state(ep.vid) {
+            switch st {
+            case .done: Image(systemName: "arrow.down.circle.fill").font(.system(size: 9)).padding(3).foregroundStyle(HGTheme.textSecondary)
+            case .downloading, .queued: Image(systemName: "arrow.down.circle").font(.system(size: 9)).padding(3).foregroundStyle(HGTheme.textTertiary)
+            case .failed: Image(systemName: "exclamationmark.circle").font(.system(size: 9)).padding(3).foregroundStyle(HGTheme.accent)
+            }
         }
     }
 

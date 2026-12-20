@@ -31,8 +31,8 @@ struct HongGuoApp: App {
         HGCore.startHotUpdate() // 取源核心热更新：dl.oneduo.app 有验签通过的新 hgcore.js 就换上，不用发新版
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
         DYStorageFiles.cleanLeftoversAtLaunch()
-        // 离线下载功能已下线：清掉老版本留下的离线视频和下载记录
-        DYStorageFiles.removeRetiredOfflineDownloads()
+        // 离线下载：上次没下完的接着下
+        _ = HGOffline.shared
         // 封面 / 头像的图片缓存上限：内存 32MB、磁盘 200MB（系统默认磁盘只有 ~20MB，翻多了会反复重下）
         URLCache.shared = URLCache(memoryCapacity: 32 << 20, diskCapacity: 200 << 20)
         // 封面 / 头像自己的磁盘缓存（HGImageCache）：超上限按最久没用的先删
@@ -202,7 +202,10 @@ struct HGRootView: View {
     /// 启动检查到的新版本（DouDuo 同款：关掉 / 去更新后这个版本不再自动弹）
     @State private var launchUpdate: HGUpdate?
     /// 首页主题：奈飞（默认）/ 红果（旧发现页）（「我的 → 设置」切）
-    @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.netflix.rawValue
+    @AppStorage(HGHomeStyle.key) private var homeStyleRaw = HGHomeStyle.netflix.rawValue
+    @AppStorage(HGOffline.modeKey) private var offlineMode = false
+    /// 离线播放模式：首页固定用专辑架（只放下载好的剧）
+    private var homeStyle: String { offlineMode ? HGHomeStyle.shelf.rawValue : homeStyleRaw }
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @State private var settingsSignedIn = false
     var body: some View {

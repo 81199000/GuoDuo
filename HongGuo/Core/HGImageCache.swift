@@ -41,6 +41,7 @@ final class HGImageCache: @unchecked Sendable {
 
     /// 原始字节（给取主色用）：磁盘 → 网络
     func data(_ url: URL) async -> Data? {
+        if url.isFileURL { return try? Data(contentsOf: url) }
         let k = key(url)
         let file = directory.appendingPathComponent(k)
         if let d = try? Data(contentsOf: file) { return d }
@@ -56,7 +57,7 @@ final class HGImageCache: @unchecked Sendable {
         if let t = inflight[k] { lock.unlock(); return await t.value }
         let task = Task.detached(priority: .userInitiated) { [self] () -> UIImage? in
             let file = directory.appendingPathComponent(k)
-            var bytes = try? Data(contentsOf: file)
+            var bytes = url.isFileURL ? try? Data(contentsOf: url) : try? Data(contentsOf: file)   // 离线封面直接读本地
             if bytes != nil {
                 // 摸一下修改时间，超限清理时按「最久没用」删
                 try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)

@@ -21,11 +21,14 @@ struct HGShelfItem: Identifiable, Equatable {
 
 /// 一个分类（底部胶囊里切换）
 struct HGShelfCategory: Identifiable, Hashable {
-    enum Kind: Hashable { case continueWatching, favorites, rank(zone: String, board: String) }
+    enum Kind: Hashable { case continueWatching, favorites, offline, rank(zone: String, board: String) }
     let id: String
     let title: String
     let icon: String
     let kind: Kind
+
+    /// 离线播放模式下首页只有这一架
+    static let offline = HGShelfCategory(id: "offline", title: "离线影片", icon: "arrow.down.circle", kind: .offline)
 
     static let all: [HGShelfCategory] = [
         .init(id: "continue", title: "继续观看", icon: "play.circle", kind: .continueWatching),
@@ -206,6 +209,10 @@ struct HGShelfHome: View {
     @AppStorage("hg.shelf.sound") private var sound = true
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @AppStorage("hg.shelf.autoplay") private var autoplay = true
+    /// 离线播放模式（「我的 → 离线」）：首页只放下载好的剧
+    @AppStorage(HGOffline.modeKey) private var offlineMode = false
+    @State private var offline = HGOffline.shared
+    private var categories: [HGShelfCategory] { offlineMode ? [.offline] : HGShelfCategory.all }
 
     /// 底部胶囊收起时的高度、离底的距离；盒子 / 片名整体按它往上排
     private let dockH: CGFloat = 66
@@ -215,11 +222,12 @@ struct HGShelfHome: View {
     private let tallCaptionH: CGFloat = 46
 
     private var category: HGShelfCategory {
+        if offlineMode { return .offline }
         if let c = HGShelfCategory.all.first(where: { $0.id == categoryID }) { return c }
         // 没选过：有观看记录先给继续观看，没有给今日热播
         return continueItems.isEmpty ? HGShelfCategory.all[2] : HGShelfCategory.all[0]
     }
-    private var categoryIndex: Int { HGShelfCategory.all.firstIndex(of: category) ?? 0 }
+    private var categoryIndex: Int { categories.firstIndex(of: category) ?? 0 }
 
     private var items: [HGShelfItem]? { items(for: category) }
 
@@ -231,6 +239,14 @@ struct HGShelfHome: View {
             return rows.map { r in
                 let ep = max(1, r.vid_index)
                 return HGShelfItem(series: r.series, subtitle: r.total.map { "看到第\(ep)集 / 共\($0)集" } ?? "看到第\(ep)集", resume: r)
+            }
+        case .offline:
+            return offline.playable.map { e in
+                var s = e.series
+                s.cover = offline.coverURL(e.series)?.absoluteString ?? s.cover
+                s.episode_count = e.episodes.count
+                let watched = HGLibrary.shared.progress(for: s.id).map { "看到第\($0.episodeIndex + 1)集 · " } ?? ""
+                return HGShelfItem(series: s, subtitle: "\(watched)已下载 \(e.doneCount)/\(e.episodes.count) 集", resume: nil)
             }
         case .favorites:
             var seen = Set<String>()
@@ -559,7 +575,8 @@ struct HGShelfHome: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: category.icon).font(.system(size: 34)).foregroundStyle(.white.opacity(0.5))
-            Text(category.kind == .continueWatching ? "还没有看过的剧" : category.kind == .favorites ? "还没有追的剧" : "这一架暂时是空的")
+            Text(category.kind == .offline ? "还没有下载的剧\n在剧集详情页点「下载」" : category.kind == .continueWatching ? "还没有看过的剧" : category.kind == .favorites ? "还没有追的剧" : "这一架暂时是空的")
+                .multilineTextAlignment(.center)
                 .font(.subheadline).foregroundStyle(.white.opacity(0.6))
         }
     }
@@ -573,7 +590,7 @@ struct HGShelfHome: View {
         // 可用段 = 屏幕边 8pt 起，到竖胶囊内沿前 8pt 止
         let w = width ?? max(220, min(size.width - 2 * HGNavPlacement.reserve(left: capsuleLeft), 720))
         let narrow = w < 380
-        let rowsN = CGFloat((HGShelfCategory.all.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
+        let rowsN = CGFloat((categories.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
         let openH = min(size.height * 0.62, dockH + 26 + rowsN * 56)
         VStack(spacing: 0) {
             if dockOpen {
@@ -610,7 +627,7 @@ struct HGShelfHome: View {
     private func dockStrip(narrow: Bool) -> some View {
         let c = category
         let first = head(c)
-        let all = HGShelfCategory.all
+        let all = categories
         let btn: CGFloat = narrow ? 34 : 42
         return HStack(spacing: narrow ? 6 : 10) {
             dockButton(size: btn, sound ? "speaker.wave.2.fill" : "speaker.slash.fill", on: sound, id: "hg.shelf.sound",
@@ -702,7 +719,7 @@ struct HGShelfHome: View {
         let cols = w > 420 ? 3 : 2
         return ScrollView(.vertical, showsIndicators: false) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 10) {
-                ForEach(HGShelfCategory.all) { c in
+                ForEach(categories) { c in
                     let on = c.id == category.id
                     Button {
                         HGShelfHaptics.shared.tick()
@@ -829,7 +846,7 @@ struct HGShelfHome: View {
 
     /// 胶囊要露头牌封面：当前分类左右两个（横拖马上看到），拉开时全部
     private func preloadHeads(all: Bool) {
-        let list = HGShelfCategory.all, n = list.count, i = categoryIndex
+        let list = categories, n = list.count, i = categoryIndex
         let pick = all ? list : [list[(i + 1) % n], list[(i + n - 1) % n]]
         for c in pick {
             if case let .rank(zone, board) = c.kind, model.rows["\(zone)|\(board)"] == nil {
@@ -854,7 +871,7 @@ struct HGShelfHome: View {
     }
 
     private func loadInfo() async {
-        guard let it = selectedItem, settledID != nil, it.series.source == .hongguo else { return }
+        guard !offlineMode, let it = selectedItem, settledID != nil, it.series.source == .hongguo else { return }
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         let sid = it.series.series_id
@@ -882,12 +899,17 @@ struct HGShelfHome: View {
         guard !busy, it.series.upcoming != true else { return }
         busy = true; defer { busy = false }
         preview.cancel()
-        guard let d = try? await HGAPI.detail(it.series.id), !d.episodes.isEmpty else { openSeries = it.series; return }
+        let local = offlineMode ? offline.detail(it.series.id) : nil
+        var fetched = local
+        if fetched == nil { fetched = try? await HGAPI.detail(it.series.id) }
+        guard let d = fetched, !d.episodes.isEmpty else { openSeries = it.series; return }
         var s = it.series
         s.episode_count = d.episodes.count
         if (s.cover ?? "").isEmpty { s.cover = d.cover }
         if (s.description ?? "").isEmpty { s.description = d.description }
-        let (idx, at) = HGShelfPreview.startPoint(it, detail: d)
+        var (idx, at) = HGShelfPreview.startPoint(it, detail: d)
+        // 离线：断点那集没下，就从它往后第一集下好的开始
+        if local != nil, let j = HGOffline.firstDownloaded(d.episodes, from: idx), j != idx { idx = j; at = 0 }
         playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at)
     }
 }
@@ -932,8 +954,12 @@ final class HGShelfPreview {
     func start(_ it: HGShelfItem, muted: Bool) async {
         cancel()
         let my = gen
-        guard let d = try? await HGAPI.detail(it.series.id), !d.episodes.isEmpty, my == gen, !Task.isCancelled else { return }
-        let (idx, at) = Self.startPoint(it, detail: d)
+        let local = UserDefaults.standard.bool(forKey: HGOffline.modeKey) ? HGOffline.shared.detail(it.series.id) : nil
+        var fetched = local
+        if fetched == nil { fetched = try? await HGAPI.detail(it.series.id) }
+        guard let d = fetched, !d.episodes.isEmpty, my == gen, !Task.isCancelled else { return }
+        var (idx, at) = Self.startPoint(it, detail: d)
+        if local != nil, let j = HGOffline.firstDownloaded(d.episodes, from: idx), j != idx { idx = j; at = 0 }
         guard let playable = try? await HGMediaCache.shared.stream(for: d.episodes[idx].vid), my == gen, !Task.isCancelled else { return }
         let asset: AVURLAsset
         switch playable {
