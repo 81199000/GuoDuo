@@ -88,6 +88,15 @@ struct HGMineView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                // 遥控果多 TV：跟扫一扫并排，不用钻进设置
+                NavigationLink { HGTVRemoteView() } label: {
+                    Image(systemName: "appletvremote.gen4").font(.system(size: 21, weight: .regular))
+                        .foregroundStyle(HGTheme.textPrimary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("遥控")
+                .accessibilityIdentifier("hg.mine.remote")
                 // 扫一扫放到「我的」右上，不用钻进设置
                 Button { HGRootRouter.shared.scan() } label: {
                     Image(systemName: "qrcode.viewfinder").font(.system(size: 22, weight: .regular))
@@ -146,8 +155,6 @@ struct HGMineView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("hg.mine.downloads")
-                quick("追剧", sub: "\(mergedFavorites.count) 部") { shelf = .favorites }
-                quick("预约", sub: signedIn ? "\(reserved.filter { $0.upcoming == true }.count) 部待上线" : "登录后同步") { shelf = .reserve }
                 NavigationLink { DYStorageScreen() } label: { quickLabel("储存", sub: "清理缓存") }.buttonStyle(.plain)
                     .accessibilityIdentifier("hg.mine.storage")
                 quick("设置", sub: noticeStore.unread > 0 ? "有新通知" : feedbackStore.unreadCount > 0 ? "反馈有新进度" : "主题 / 缓存 / 更新") { showSettings = true }
