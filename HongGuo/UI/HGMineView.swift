@@ -179,7 +179,7 @@ struct HGMineView: View {
     private var shelfTabs: some View {
         HStack(alignment: .firstTextBaseline, spacing: 22) {
             ForEach(Shelf.allCases, id: \.self) { t in
-                Button { shelf = t; managing = false } label: {
+                Button { shelf = t; managing = false; expanded = false } label: {
                     Text(t.rawValue).font(t == shelf ? .headline : .subheadline)
                         .foregroundStyle(t == shelf ? HGTheme.textPrimary : HGTheme.textSecondary)
                 }
@@ -235,8 +235,13 @@ struct HGMineView: View {
     /// 点过赞的剧（本机记录；红果账号的点赞列表没有公开接口）
     private var likedSeries: [HGSeries] { library.likedSeries }
 
+    /// 历史 / 收藏 / 点赞 / 预约：默认只露最近 6 部，其余折叠，点「展开」看全部
+    @State private var expanded = false
+    private static let foldLimit = 6
+
     @ViewBuilder private func grid(width: CGFloat) -> some View {
-        let list = cells
+        let full = cells
+        let list = expanded || managing ? full : Array(full.prefix(Self.foldLimit))
         if list.isEmpty {
             Text(emptyText).font(.footnote).foregroundStyle(HGTheme.textTertiary).frame(maxWidth: .infinity).padding(.vertical, 40)
         } else {
@@ -269,6 +274,20 @@ struct HGMineView: View {
                 }
             }
             .accessibilityIdentifier(shelf == .history ? "hg.shelf.history" : "hg.shelf.\(shelf)")
+            if full.count > Self.foldLimit && !managing {
+                Button { withAnimation(.snappy(duration: 0.25)) { expanded.toggle() } } label: {
+                    HStack(spacing: 4) {
+                        Text(expanded ? "收起" : "展开全部 \(full.count) 部")
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .font(.footnote).foregroundStyle(HGTheme.textSecondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radius, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 12)
+                .accessibilityIdentifier("hg.mine.fold")
+            }
         }
     }
 
