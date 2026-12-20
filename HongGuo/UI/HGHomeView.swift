@@ -31,6 +31,26 @@ struct HGHomeRow: Identifiable, Hashable {
     /// 西饭 / 河马的题材（browse 带回来），它们没有红果的榜单目录，首页按题材一行一行排
     var sourceGenres: [String: [HGGenre]] = [:]
     @ObservationIgnored private var inflight: Set<String> = []
+    /// 红果榜单翻页游标（专辑首页滑到架尾续加载用）
+    @ObservationIgnored private var cursors: [String: (next: Int, session: String, hasMore: Bool)] = [:]
+    @ObservationIgnored private var moreInflight: Set<String> = []
+
+    func hasMore(_ zone: String, _ board: String) -> Bool { cursors["\(zone)|\(board)"]?.hasMore ?? true }
+
+    /// 接着往后拉一页，去重后追加到这一行末尾
+    func loadMore(_ zone: String, _ board: String) async {
+        let k = "\(zone)|\(board)"
+        // 没有游标（行是别处 / 缓存填的）：按已有条数当偏移量接着拉
+        let c = cursors[k] ?? (rows[k]?.count ?? 0, "", true)
+        guard HGHomeView.otherSource(zone) == nil, c.hasMore, !moreInflight.contains(k) else { return }
+        moreInflight.insert(k); defer { moreInflight.remove(k) }
+        guard let r = try? await HGAPI.rank(zone: zone, board: board, offset: c.next, session: c.session) else { HGTrace.log("shelf more \(k) 失败"); return }
+        var seen = Set((rows[k] ?? []).map(\.id))
+        let fresh = r.results.filter { seen.insert($0.id).inserted }
+        HGTrace.log("shelf more \(k) offset=\(c.next) got=\(r.results.count) fresh=\(fresh.count) hasMore=\(r.hasMore)")
+        cursors[k] = (r.next, r.session, r.hasMore && !r.results.isEmpty)
+        if !fresh.isEmpty { rows[k, default: []] += fresh }
+    }
 
     func load(_ zone: String, _ board: String, force: Bool = false) async {
         let k = "\(zone)|\(board)"
@@ -48,6 +68,7 @@ struct HGHomeRow: Identifiable, Hashable {
             let r = try await HGAPI.rank(zone: zone, board: board, offset: 0, session: "")
             if let z = r.zones, !z.isEmpty { zones = z }
             rows[k] = r.results
+            cursors[k] = (r.next, r.session, r.hasMore)
             failed.remove(k)
         } catch {
             failed.insert(k)
