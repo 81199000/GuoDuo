@@ -1,3 +1,5 @@
+import AVFoundation
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -85,14 +87,17 @@ struct HGShelfGeometry: Equatable {
     let center: CGPoint
     let reach: Int
 
-    init(size: CGSize, top: CGFloat, below: CGFloat) {
-        // 盒子竖 3:4；高度先让出上下（字幕、按钮、分类胶囊），再按屏宽封顶
-        let fitH = size.height - top - below
-        h = max(120, min(fitH, size.height * 0.56, size.width * 0.56 / 0.75))
+    /// 倒影露出来的那截（按盒高算）：下面的片名一律排在它下面，不盖倒影
+    static let reflection: CGFloat = 0.3
+
+    /// 从底部胶囊往上排：胶囊 → 片名区 → 倒影 → 盒子。盒子高度 = 剩下的空间，再按屏宽 / 屏高封顶。
+    /// bottom = 片名区下沿到屏幕底的距离（胶囊位置 + 间距），captionH = 片名区高度
+    init(size: CGSize, top: CGFloat, bottom: CGFloat, captionH: CGFloat) {
+        let avail = size.height - top - bottom - captionH
+        h = max(120, min(avail / (1 + Self.reflection), size.height * 0.56, size.width * 0.56 / 0.75))
         w = h * 0.75
-        // 盒子 + 下面那块在可用高度里上下居中（屏高有富余时不全挤在上面）
-        let spare = max(0, fitH - h)
-        center = CGPoint(x: size.width / 2, y: top + spare * 0.45 + h / 2)
+        let boxBottom = size.height - bottom - captionH - h * Self.reflection
+        center = CGPoint(x: size.width / 2, y: boxBottom - h / 2)
         let slots = (size.width / 2 / w - Self.firstGap) / Self.step
         reach = max(2, Int(slots.rounded(.up)) + 2)
     }
@@ -162,6 +167,7 @@ struct HGShelfGeometry: Equatable {
 struct HGShelfHome: View {
     @State private var model = HGHomeModel.shared
     @State private var library = HGLibrary.shared
+    @State private var preview = HGShelfPreview.shared
     @AppStorage("hg.shelf.category") private var categoryID = ""
     @State private var cloud: [HGCloudHistoryRow] = []
     @State private var cloudFavorites: [HGSeries] = []
@@ -172,15 +178,29 @@ struct HGShelfHome: View {
     @State private var playing: HGPlayerRequest?
     @State private var openSeries: HGSeries?
     @State private var busy = false
+    /// 盒子下面的统计 / 选季（按剧缓存，翻回来不重拉）
+    @State private var infos: [String: HGSeriesInfo] = [:]
+    @State private var seasons: [String: [HGSeason]] = [:]
+    /// 底部分类胶囊：拉开 = 伸出所有分类；横拖 = 翻到上 / 下一个分类
+    @State private var dockOpen = false
+    @State private var dockDrag: CGFloat = 0
+
+    /// 底部胶囊收起时的高度、离底的距离；盒子 / 片名整体按它往上排
+    private let dockH: CGFloat = 66
+    private let dockBottom: CGFloat = 14
+    private let captionH: CGFloat = 116
 
     private var category: HGShelfCategory {
         if let c = HGShelfCategory.all.first(where: { $0.id == categoryID }) { return c }
         // 没选过：有观看记录先给继续观看，没有给今日热播
         return continueItems.isEmpty ? HGShelfCategory.all[2] : HGShelfCategory.all[0]
     }
+    private var categoryIndex: Int { HGShelfCategory.all.firstIndex(of: category) ?? 0 }
 
-    private var items: [HGShelfItem]? {
-        switch category.kind {
+    private var items: [HGShelfItem]? { items(for: category) }
+
+    private func items(for c: HGShelfCategory) -> [HGShelfItem]? {
+        switch c.kind {
         case .continueWatching:
             let rows = continueItems
             if rows.isEmpty && !accountLoaded { return nil }
@@ -200,7 +220,7 @@ struct HGShelfHome: View {
             guard let list = model.rows["\(zone)|\(board)"] else { return nil }
             return list.map { s in
                 let tags = (s.tags ?? []).prefix(2).joined(separator: " · ")
-                return HGShelfItem(series: s, subtitle: s.heat ?? (tags.isEmpty ? (s.episode_count.map { "共\($0)集" } ?? "") : tags))
+                return HGShelfItem(series: s, subtitle: tags.isEmpty ? (s.episode_count.map { "共\($0)集" } ?? "") : tags)
             }
         }
     }
@@ -210,20 +230,26 @@ struct HGShelfHome: View {
         guard n > 0 else { return 0 }
         return min(n - 1, max(0, Int(position.rounded())))
     }
+    private var selectedItem: HGShelfItem? {
+        guard let items, items.indices.contains(selected) else { return nil }
+        return items[selected]
+    }
+    /// 停稳才有值：拖动中 / 没数据 = nil（片段预览、统计都等停稳再拉）
+    private var settledID: String? { dragOrigin == nil ? selectedItem?.id : nil }
 
     var body: some View {
         GeometryReader { geo in
-            let size = geo.size
-            let top = max(geo.safeAreaInsets.top, 20) + 28
-            // 盒子下面：倒影 + 两行字 + 按钮 + 分类胶囊
-            let below: CGFloat = 40 + 60 + 54 + 62 + 16
-            let g = HGShelfGeometry(size: size, top: top, below: below)
-            ZStack(alignment: .top) {
+            // 顶部安全区让出来自己排（台面铺到状态栏底下）：坐标原点 = 屏幕顶
+            let size = CGSize(width: geo.size.width, height: geo.size.height + geo.safeAreaInsets.top)
+            let top = max(geo.safeAreaInsets.top, 20) + 20
+            let g = HGShelfGeometry(size: size, top: top, bottom: dockBottom + dockH + 14, captionH: captionH)
+            ZStack(alignment: .topLeading) {
                 if let items {
                     if items.isEmpty {
                         emptyState.frame(width: size.width, height: g.center.y + g.h / 2)
                     } else {
-                        HGShelfStage(position: position, items: items, geo: g)
+                        HGShelfStage(position: position, items: items, geo: g,
+                                     video: preview.player, videoID: preview.id)
                             .frame(width: size.width, height: size.height, alignment: .topLeading)
                             .allowsHitTesting(false)
                             .id(category.id)
@@ -235,12 +261,20 @@ struct HGShelfHome: View {
                         .frame(width: size.width, height: g.center.y + g.h / 2)
                 }
             }
-            .frame(width: size.width, height: size.height)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .gesture(drag(g))
             .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location, g: g) })
-            .overlay(alignment: .bottom) { categoryCapsule.padding(.bottom, 14) }
-            .ignoresSafeArea(.container, edges: .top)
+            .overlay {
+                if dockOpen {
+                    Color.black.opacity(0.35).contentShape(Rectangle())
+                        .onTapGesture { setDock(false) }
+                        .transition(.opacity)
+                }
+            }
+            .overlay(alignment: .bottom) { dock(size).padding(.bottom, dockBottom) }
+            .offset(y: -geo.safeAreaInsets.top)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             .background { HGShelfBackdrop(tint: tint) }
         }
         .environment(\.colorScheme, .dark)
@@ -250,52 +284,89 @@ struct HGShelfHome: View {
         .navigationTitle("首页")
         .task { await loadAccount() }
         .task(id: category.id) { await loadCategory() }
-        .task(id: items?.indices.contains(selected) == true ? items?[selected].id : nil) { await loadTint() }
+        .task(id: selectedItem?.id) { await loadTint() }
+        .task(id: settledID) { await loadInfo() }
+        .task(id: settledID) { await autoPreview() }
         .onChange(of: category.id) { _, _ in position = 0 }
+        .onDisappear { preview.cancel() }
         .navigationDestination(item: $openSeries) { HGDetailView(series: $0) }
         .hgPresentsPlayer($playing)
         .accessibilityIdentifier("hg.shelf")
     }
 
-    // MARK: 台面
-
-    // MARK: 盒子下面：剧名 / 副标题 / 播放 + 详情
+    // MARK: 盒子下面：毛笔金字片名 / 热度·播放·在追 / 选季（排在倒影下面，不盖倒影）
 
     @ViewBuilder private func caption(_ items: [HGShelfItem], g: HGShelfGeometry) -> some View {
         let it = items[selected]
-        VStack(spacing: 6) {
+        let info = infos[it.id]
+        let list = seasons[it.id] ?? []
+        VStack(spacing: 9) {
             Text(it.series.series_title)
-                .font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
-                .lineLimit(1)
-            Text(it.subtitle.isEmpty ? " " : it.subtitle)
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.62))
-                .lineLimit(1)
-            HStack(spacing: 12) {
-                Button { Task { await play(it) } } label: {
-                    Label(it.resume.map { "续播第\(max(1, $0.vid_index))集" } ?? "播放", systemImage: "play.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .padding(.horizontal, 20).frame(height: 42)
-                        .foregroundStyle(.black)
-                        .background(.white, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy || it.series.upcoming == true)
-                .opacity(it.series.upcoming == true ? 0.4 : 1)
-                .accessibilityIdentifier("hg.shelf.play")
-                Button { openSeries = it.series } label: {
-                    Label("详情", systemImage: "info.circle")
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 18).frame(height: 42)
-                        .ddGlassCapsule()
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("hg.shelf.detail")
+                .font(HGShelfFont.brush(31))
+                .foregroundStyle(HGShelfFont.gold)
+                .shadow(color: Color(red: 1, green: 0.86, blue: 0.6).opacity(0.55), radius: 9)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+                .lineLimit(1).minimumScaleFactor(0.55)
+            stats(it, info: info)
+            if list.count > 1 {
+                seasonBar(list, current: it.id)
+            } else if !it.subtitle.isEmpty {
+                Text(it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
             }
-            .padding(.top, 8)
         }
-        .frame(maxWidth: max(200, g.center.x * 2 - 48))
-        .padding(.top, g.center.y + g.h / 2 + 40)
-        .animation(.easeOut(duration: 0.18), value: it.id)
+        .frame(width: max(200, g.center.x * 2 - 40), height: captionH, alignment: .top)
+        .offset(x: 20, y: g.center.y + g.h / 2 + g.h * HGShelfGeometry.reflection)
+        .animation(.easeOut(duration: 0.2), value: it.id)
+        .animation(.easeOut(duration: 0.2), value: list.count)
+    }
+
+    private func stats(_ it: HGShelfItem, info: HGSeriesInfo?) -> some View {
+        let heat = info?.heat.map { "\(HGShelfFont.count($0))热度" } ?? it.series.heat
+        let plays = (info?.plays ?? it.series.plays).map { "\(HGShelfFont.count($0))播放" }
+        let follow = info?.followers.map { "\(HGShelfFont.count($0))人在追" }
+        let parts: [(String, String)] = [("flame.fill", heat), ("play.fill", plays), ("heart.fill", follow)]
+            .compactMap { icon, text in text.flatMap { $0.isEmpty ? nil : (icon, $0) } }
+        return HStack(spacing: 14) {
+            if parts.isEmpty {
+                Text(it.series.episode_count.map { "共\($0)集" } ?? " ")
+            }
+            ForEach(parts, id: \.0) { icon, text in
+                HStack(spacing: 4) {
+                    Image(systemName: icon).font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color(red: 0.95, green: 0.78, blue: 0.5))
+                    Text(text)
+                }
+            }
+        }
+        .font(.system(size: 13, weight: .medium).monospacedDigit())
+        .foregroundStyle(.white.opacity(0.72))
+        .lineLimit(1).minimumScaleFactor(0.7)
+    }
+
+    private func seasonBar(_ list: [HGSeason], current: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(list) { s in
+                    let on = s.series_id == current
+                    Button { preview.cancel(); openSeries = s.series } label: {
+                        Text("第\(s.season)季")
+                            .font(.system(size: 13, weight: on ? .bold : .medium))
+                            .foregroundStyle(on ? Color.black.opacity(0.85) : .white.opacity(0.85))
+                            .padding(.horizontal, 14).frame(height: 30)
+                            .background {
+                                if on { Capsule().fill(HGShelfFont.gold) }
+                                else { Capsule().fill(.white.opacity(0.08)).overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.6)) }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("hg.shelf.season")
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(height: 30)
+        .fixedSize(horizontal: list.count <= 5, vertical: false)
     }
 
     private var emptyState: some View {
@@ -306,32 +377,153 @@ struct HGShelfHome: View {
         }
     }
 
-    // MARK: 底部分类胶囊
+    // MARK: 底部分类胶囊（音多横屏「今天」翻页条的做法：横拖换分类，点一下伸出全部分类）
 
-    private var categoryCapsule: some View {
-        Menu {
-            ForEach(HGShelfCategory.all) { c in
-                Button { withAnimation(.easeInOut(duration: 0.25)) { categoryID = c.id } } label: {
-                    Label(c.title, systemImage: c.id == category.id ? "checkmark" : c.icon)
-                }
+    private func head(_ c: HGShelfCategory) -> HGShelfItem? { items(for: c)?.first }
+
+    @ViewBuilder private func dock(_ size: CGSize) -> some View {
+        let w = min(size.width - 32, dockOpen ? 600 : 440)
+        let openH = min(size.height * 0.62, 470)
+        VStack(spacing: 0) {
+            if dockOpen {
+                dockGrid(w: w).frame(height: openH - dockH).transition(.opacity)
+                Rectangle().fill(.white.opacity(0.12)).frame(height: 0.6).padding(.horizontal, 18)
             }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: category.icon).font(.system(size: 15, weight: .semibold))
-                Text(category.title).font(.system(size: 16, weight: .semibold))
-                if let n = items?.count, n > 0 {
-                    Text("\(selected + 1)/\(n)").font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 20).frame(height: 48)
-            .contentShape(Capsule())
-            .ddGlassCapsule()
+            dockStrip
+                .frame(height: dockH)
         }
+        .frame(width: w)
+        .background {
+            ZStack {
+                Color.clear.hgGlassPill(dockOpen ? 28 : dockH / 2)
+                // 顶沿一道高光 + 底下压一点暗：玻璃有厚度
+                RoundedRectangle(cornerRadius: dockOpen ? 28 : dockH / 2, style: .continuous)
+                    .fill(LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.18)], startPoint: .top, endPoint: .bottom))
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: dockOpen ? 28 : dockH / 2, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08), .white.opacity(0.2)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: dockOpen ? 28 : dockH / 2, style: .continuous))
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: dockOpen)
+    }
+
+    /// 收起的那一条：分类头牌封面 + 分类名 + 第一名剧名；横拖跟手，过 1/5 宽或甩一下就换分类
+    private var dockStrip: some View {
+        let c = category
+        let first = head(c)
+        let all = HGShelfCategory.all
+        return HStack(spacing: 12) {
+            ZStack(alignment: .topLeading) {
+                HGCachedImage(url: first?.series.coverURL) {
+                    RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.1))
+                        .overlay(Image(systemName: c.icon).font(.system(size: 15)).foregroundStyle(.white.opacity(0.5)))
+                }
+                .frame(width: 40, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Image(systemName: c.icon).font(.system(size: 12, weight: .bold)).foregroundStyle(HGShelfFont.gold)
+                    Text(c.title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                }
+                Text(first.map { "No.1 · \($0.series.series_title)" } ?? "加载中…")
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 4) {
+                Image(systemName: dockOpen ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+                Text("\(categoryIndex + 1)/\(all.count)")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .padding(.leading, 13).padding(.trailing, 20)
+        .offset(x: dockDrag * 0.55)
+        .opacity(1 - min(0.6, abs(dockDrag) / 260))
+        .id(c.id)
+        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
+        .contentShape(Rectangle())
+        .onTapGesture { setDock(!dockOpen) }
+        .gesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { v in
+                    guard !dockOpen, abs(v.translation.width) > abs(v.translation.height) else { return }
+                    dockDrag = v.translation.width
+                }
+                .onEnded { v in
+                    defer { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { dockDrag = 0 } }
+                    guard !dockOpen else { return }
+                    let dx = v.translation.width + (v.predictedEndTranslation.width - v.translation.width) * 0.4
+                    guard abs(dx) > 70 else { return }
+                    let n = all.count
+                    let next = (categoryIndex + (dx < 0 ? 1 : n - 1)) % n
+                    HGShelfHaptics.shared.tick()
+                    withAnimation(.easeInOut(duration: 0.28)) { categoryID = all[next].id }
+                }
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(c.title), \(categoryIndex + 1)/\(all.count)")
         .accessibilityIdentifier("hg.shelf.category")
+    }
+
+    /// 伸出来的那块：每个分类一格，格子封面 = 该分类第一名
+    private func dockGrid(w: CGFloat) -> some View {
+        let cols = max(3, Int((w - 24) / 104))
+        return ScrollView(.vertical, showsIndicators: false) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 14) {
+                ForEach(HGShelfCategory.all) { c in
+                    let on = c.id == category.id
+                    let first = head(c)
+                    Button {
+                        HGShelfHaptics.shared.tick()
+                        withAnimation(.easeInOut(duration: 0.28)) { categoryID = c.id }
+                        setDock(false)
+                    } label: {
+                        VStack(spacing: 6) {
+                            HGCachedImage(url: first?.series.coverURL) {
+                                Rectangle().fill(.white.opacity(0.08))
+                                    .overlay(Image(systemName: c.icon).font(.system(size: 20)).foregroundStyle(.white.opacity(0.45)))
+                            }
+                            .aspectRatio(3 / 4, contentMode: .fill)
+                            .frame(maxWidth: .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(alignment: .bottomLeading) {
+                                if first != nil {
+                                    Text("No.1").font(.system(size: 9, weight: .heavy)).foregroundStyle(.black.opacity(0.85))
+                                        .padding(.horizontal, 5).padding(.vertical, 2)
+                                        .background(HGShelfFont.gold, in: Capsule())
+                                        .padding(5)
+                                }
+                            }
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(on ? AnyShapeStyle(HGShelfFont.gold) : AnyShapeStyle(Color.white.opacity(0.18)), lineWidth: on ? 2 : 0.6))
+                            .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
+                            HStack(spacing: 4) {
+                                Image(systemName: c.icon).font(.system(size: 10, weight: .bold))
+                                Text(c.title).font(.system(size: 12, weight: on ? .bold : .medium)).lineLimit(1)
+                            }
+                            .foregroundStyle(on ? AnyShapeStyle(HGShelfFont.gold) : AnyShapeStyle(Color.white.opacity(0.85)))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("hg.shelf.pick.\(c.id)")
+                }
+            }
+            .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 10)
+        }
+    }
+
+    private func setDock(_ open: Bool) {
+        if open { preloadHeads(all: true) }
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { dockOpen = open }
     }
 
     // MARK: 手势
@@ -349,18 +541,18 @@ struct HGShelfHome: View {
             }
             .onEnded { v in
                 guard let origin = dragOrigin else { return }
-                dragOrigin = nil
                 let n = max(1, items?.count ?? 1)
                 // 预测落点只信一半，轻轻一甩不至于飞出去十几盒
                 let dx = v.translation.width + (v.predictedEndTranslation.width - v.translation.width) * 0.5
                 let target = min(CGFloat(n - 1), max(0, (origin - dx / g.pitch).rounded()))
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { position = target }
+                dragOrigin = nil
             }
     }
 
+    /// 点盒子 = 直接播这一部（两侧的也一样）
     private func tap(_ p: CGPoint, g: HGShelfGeometry) {
-        guard let items, !items.isEmpty else { return }
-        // 只认盒子那一条
+        guard !dockOpen, let items, !items.isEmpty else { return }
         guard abs(p.y - g.center.y) < g.h / 2 + 10 else { return }
         let base = CGFloat(selected)
         var best: (i: Int, dist: CGFloat)?
@@ -370,11 +562,10 @@ struct HGShelfHome: View {
             if best == nil || dist < best!.dist { best = (i, dist) }
         }
         guard let b = best else { return }
-        if b.i == selected {
-            Task { await play(items[b.i]) }
-        } else {
+        if b.i != selected {
             withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { position = CGFloat(b.i) }
         }
+        Task { await play(items[b.i]) }
     }
 
     // MARK: 数据
@@ -418,35 +609,167 @@ struct HGShelfHome: View {
 
     private func loadCategory() async {
         if case let .rank(zone, board) = category.kind { await model.load(zone, board) }
+        preloadHeads(all: false)
+    }
+
+    /// 胶囊要露头牌封面：当前分类左右两个（横拖马上看到），拉开时全部
+    private func preloadHeads(all: Bool) {
+        let list = HGShelfCategory.all, n = list.count, i = categoryIndex
+        let pick = all ? list : [list[(i + 1) % n], list[(i + n - 1) % n]]
+        for c in pick {
+            if case let .rank(zone, board) = c.kind, model.rows["\(zone)|\(board)"] == nil {
+                Task { await model.load(zone, board) }
+            }
+        }
     }
 
     private func loadTint() async {
-        guard let items, items.indices.contains(selected), let url = items[selected].series.coverURL else { return }
+        guard let url = selectedItem?.series.coverURL else { return }
         try? await Task.sleep(for: .milliseconds(120))   // 连翻时只取停下来那盒
         if let c = await HGHeroTint.color(url), !Task.isCancelled {
             withAnimation(.easeInOut(duration: 0.6)) { tint = c; HGShelfTint.shared.color = c }
         }
     }
 
+    private func loadInfo() async {
+        guard let it = selectedItem, settledID != nil, it.series.source == .hongguo else { return }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let sid = it.series.series_id
+        async let i: HGSeriesInfo? = infos[sid] == nil ? (try? await HGAPI.seriesInfo(sid)) : nil
+        async let s: [HGSeason]? = seasons[sid] == nil ? await HGDetailView.seasons(sid) : nil
+        if let i = await i { infos[sid] = i }
+        if let s = await s {
+            // 同系列各季都记上，翻到别的季不用再查
+            let sorted = s.sorted { $0.season < $1.season }
+            seasons[sid] = sorted
+            for x in sorted where seasons[x.series_id] == nil { seasons[x.series_id] = sorted }
+        }
+    }
+
+    /// 停在一盒上 2 秒：盒面上静音放这部剧（续播的从断点放）
+    private func autoPreview() async {
+        preview.cancel()
+        guard let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen else { return }
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled, playing == nil else { return }
+        await preview.start(it)
+    }
+
     private func play(_ it: HGShelfItem) async {
-        guard !busy else { return }
+        guard !busy, it.series.upcoming != true else { return }
         busy = true; defer { busy = false }
+        preview.cancel()
         guard let d = try? await HGAPI.detail(it.series.id), !d.episodes.isEmpty else { openSeries = it.series; return }
         var s = it.series
         s.episode_count = d.episodes.count
         if (s.cover ?? "").isEmpty { s.cover = d.cover }
         if (s.description ?? "").isEmpty { s.description = d.description }
+        let (idx, at) = HGShelfPreview.startPoint(it, detail: d)
+        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at)
+    }
+}
+
+// MARK: - 停稳 2 秒的盒面片段
+
+@MainActor @Observable
+final class HGShelfPreview {
+    static let shared = HGShelfPreview()
+    private(set) var player: AVPlayer?
+    private(set) var id: String?
+    @ObservationIgnored private var loader: HGStreamLoader?
+    @ObservationIgnored private var loopObs: NSObjectProtocol?
+    @ObservationIgnored private var gen = 0
+
+    /// 从哪集哪秒放：继续观看按云端 / 本机断点；其余按本机进度，没有就第 1 集开头
+    static func startPoint(_ it: HGShelfItem, detail d: HGDetail) -> (Int, Double) {
         if let r = it.resume {
-            // 云端记录按分集编号定位；本机记录按集序号续进度
             let byVid = r.episode_id.isEmpty ? nil : d.episodes.firstIndex { $0.vid == r.episode_id }
             let idx = byVid ?? min(d.episodes.count - 1, max(0, r.vid_index - 1))
             let exact = byVid != nil || (r.episode_id.isEmpty && idx == r.vid_index - 1)
-            playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: exact ? r.currentTime : 0)
-            return
+            return (idx, exact ? r.currentTime : 0)
         }
-        let p = library.progress(for: s.id)
-        let i = min(d.episodes.count - 1, p?.episodeIndex ?? 0)
-        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: i, startAt: p?.position ?? 0)
+        let p = HGLibrary.shared.progress(for: it.series.id)
+        return (min(d.episodes.count - 1, p?.episodeIndex ?? 0), p?.position ?? 0)
+    }
+
+    func cancel() {
+        gen += 1
+        player?.pause()
+        if let o = loopObs { NotificationCenter.default.removeObserver(o) }
+        loopObs = nil
+        if player != nil || id != nil { withAnimation(.easeOut(duration: 0.25)) { player = nil; id = nil } }
+        loader = nil
+    }
+
+    func start(_ it: HGShelfItem) async {
+        cancel()
+        let my = gen
+        guard let d = try? await HGAPI.detail(it.series.id), !d.episodes.isEmpty, my == gen, !Task.isCancelled else { return }
+        let (idx, at) = Self.startPoint(it, detail: d)
+        guard let playable = try? await HGMediaCache.shared.stream(for: d.episodes[idx].vid), my == gen, !Task.isCancelled else { return }
+        let asset: AVURLAsset
+        switch playable {
+        case .file(let url): asset = AVURLAsset(url: url); loader = nil
+        case .stream(let job): let l = HGStreamLoader(job); loader = l; asset = l.makeAsset()
+        }
+        let item = AVPlayerItem(asset: asset)
+        let p = AVPlayer(playerItem: item)
+        p.isMuted = true
+        p.preventsDisplaySleepDuringVideoPlayback = false
+        if at > 3 { await p.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
+        guard my == gen, !Task.isCancelled else { return }
+        // 放完从头再来（盒面上一直有画面）
+        loopObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak p] _ in
+            p?.seek(to: .zero); p?.play()
+        }
+        p.play()
+        player = p; id = it.id
+    }
+}
+
+/// 盒面上的视频：首帧出来才淡入，没出来前露的还是封面
+struct HGShelfVideo: UIViewRepresentable {
+    let player: AVPlayer
+    func makeUIView(context: Context) -> PlayerView { let v = PlayerView(); v.attach(player); return v }
+    func updateUIView(_ v: PlayerView, context: Context) { v.attach(player) }
+
+    final class PlayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        private var ready: NSKeyValueObservation?
+        func attach(_ p: AVPlayer) {
+            guard playerLayer.player !== p else { return }
+            playerLayer.videoGravity = .resizeAspectFill
+            playerLayer.player = p
+            alpha = 0
+            ready = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] l, _ in
+                guard l.isReadyForDisplay else { return }
+                DispatchQueue.main.async { UIView.animate(withDuration: 0.6) { self?.alpha = 1 } }
+            }
+        }
+    }
+}
+
+/// 片名字体 / 金色（跟音多歌词同一套：马善政毛笔 + 暖金）
+enum HGShelfFont {
+    private static let registered: Bool = {
+        guard let url = Bundle.main.url(forResource: "MaShanZheng-Regular", withExtension: "ttf") else { return false }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return true
+    }()
+    static func brush(_ size: CGFloat) -> Font {
+        _ = registered
+        return .custom("MaShanZheng-Regular", size: size)
+    }
+    static let gold = LinearGradient(colors: [Color(red: 1, green: 0.92, blue: 0.72), Color(red: 1, green: 0.86, blue: 0.6),
+                                              Color(red: 0.9, green: 0.72, blue: 0.42)],
+                                     startPoint: .top, endPoint: .bottom)
+    static func count(_ n: Int) -> String {
+        let d = Double(n)
+        if d >= 1e8 { return String(format: d >= 1e9 ? "%.0f亿" : "%.1f亿", d / 1e8).replacingOccurrences(of: ".0亿", with: "亿") }
+        if d >= 1e4 { return String(format: d >= 1e6 ? "%.0f万" : "%.1f万", d / 1e4).replacingOccurrences(of: ".0万", with: "万") }
+        return "\(n)"
     }
 }
 
@@ -456,6 +779,9 @@ struct HGShelfStage: View, Animatable {
     var position: CGFloat
     let items: [HGShelfItem]
     let geo: HGShelfGeometry
+    /// 停稳 2 秒后中间那盒上自动放的片段（只给这一盒）
+    var video: AVPlayer? = nil
+    var videoID: String? = nil
 
     var animatableData: CGFloat {
         get { position }
@@ -469,8 +795,9 @@ struct HGShelfStage: View, Animatable {
             ForEach(Array(g.visible(position, count: items.count)), id: \.self) { i in
                 let d = CGFloat(i) - position
                 let it = items[i]
+                let clip = it.id == videoID ? video : nil
                 ZStack(alignment: .topLeading) {
-                    HGShelfCover(url: it.series.coverURL, w: g.w, h: g.h, dim: g.dimming(d))
+                    HGShelfCover(url: it.series.coverURL, w: g.w, h: g.h, dim: g.dimming(d), video: clip)
                         .projectionEffect(ProjectionTransform(g.transform(d)))
                     if g.spineFacing(d) > 0.035 {
                         HGShelfSpine(url: it.series.coverURL, title: it.series.series_title, t: g.thickness, h: g.h)
@@ -481,15 +808,15 @@ struct HGShelfStage: View, Animatable {
                 .frame(width: g.w, height: g.h, alignment: .topLeading)
                 // 黑玻璃台面上的倒影：同样的变形上下翻过来贴在下沿，越往下越淡
                 .background(alignment: .bottom) {
-                    HGShelfCover(url: it.series.coverURL, w: g.w, h: g.h, dim: g.dimming(d))
+                    HGShelfCover(url: it.series.coverURL, w: g.w, h: g.h, dim: g.dimming(d), video: clip)
                         .projectionEffect(ProjectionTransform(g.transform(d)))
                         .frame(width: g.w, height: g.h, alignment: .topLeading)
                         .scaleEffect(x: 1, y: -1)
                         .mask(alignment: .top) {
                             LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0),
-                                                   .init(color: .black.opacity(0.22), location: 0.18),
-                                                   .init(color: .black.opacity(0.05), location: 0.4),
-                                                   .init(color: .clear, location: 0.6)],
+                                                   .init(color: .black.opacity(0.22), location: 0.12),
+                                                   .init(color: .black.opacity(0.06), location: 0.22),
+                                                   .init(color: .clear, location: HGShelfGeometry.reflection)],
                                            startPoint: .top, endPoint: .bottom)
                                 .frame(width: g.w * 8, height: g.h)
                         }
@@ -511,6 +838,7 @@ struct HGShelfCover: View {
     let w: CGFloat
     let h: CGFloat
     var dim: Double = 0
+    var video: AVPlayer? = nil
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -519,6 +847,10 @@ struct HGShelfCover: View {
             }
             .frame(width: w, height: h)
             .clipped()
+            // 片段：首帧出来才淡入，盖在封面上；盒子的铰链 / 覆膜反光照样压在视频上面
+            if let video {
+                HGShelfVideo(player: video).frame(width: w, height: h).clipped().allowsHitTesting(false)
+            }
             // 铰链条：盒子左边一道压暗 + 一条高光
             LinearGradient(colors: [.black.opacity(0.45), .white.opacity(0.10), .black.opacity(0.12), .clear],
                            startPoint: .leading, endPoint: .trailing)
@@ -575,18 +907,20 @@ struct HGShelfSpine: View {
 @MainActor
 final class HGShelfHaptics {
     static let shared = HGShelfHaptics()
-    private let tick = UIImpactFeedbackGenerator(style: .rigid)
+    private let gen = UIImpactFeedbackGenerator(style: .rigid)
+    /// 换分类时的一下
+    func tick() { gen.impactOccurred(intensity: 0.7) }
     private var last: Int?
     private var lastAt: CFTimeInterval = 0
 
     func pass(_ index: Int) {
-        guard let prev = last else { last = index; tick.prepare(); return }
+        guard let prev = last else { last = index; gen.prepare(); return }
         guard index != prev else { return }
         last = index
         let now = CACurrentMediaTime()
         guard now - lastAt > 0.033 else { return }
         lastAt = now
-        tick.impactOccurred(intensity: 0.9)
-        tick.prepare()
+        gen.impactOccurred(intensity: 0.9)
+        gen.prepare()
     }
 }

@@ -3,6 +3,8 @@ import SwiftUI
 /// 剧详情入口。选季在本页内原地切换，不再往导航栈里压新的详情：
 /// 栈里同时有「条件式」和「按值」两种去向时，每压一层前面的详情会被整个重建、重复请求，选季没反应还越点越卡
 struct HGDetailView: View {
+    /// 选季列表（专辑首页盒子下面也用）
+    static func seasons(_ sid: String) async -> [HGSeason] { await HGDetailBody.fetchSeasons(sid) }
     let series: HGSeries
     /// 从播放页打开时：点播放交回播放页自己切集，不再开一个新播放页
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
@@ -247,7 +249,7 @@ private struct HGDetailBody: View {
 
     /// 选季不再依赖上面的补充信息：补充信息（JS 详情接口）偶尔连续失败，以前它一失败选季就整栏不出。
     /// 先用原生核心查（跟电视版、安卓版同一套），没结果再用 JS 自己按剧集查系列，隔 2 秒重试共 3 次。
-    private static func fetchSeasons(_ sid: String) async -> [HGSeason] {
+    static func fetchSeasons(_ sid: String) async -> [HGSeason] {
         do {
             let list: [HGSeason] = try await withCheckedThrowingContinuation { cont in
                 let once = HGOnce()
