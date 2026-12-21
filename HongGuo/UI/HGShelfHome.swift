@@ -924,6 +924,30 @@ final class HGShelfPreview {
     @ObservationIgnored private var loader: HGStreamLoader?
     @ObservationIgnored private var loopObs: NSObjectProtocol?
     @ObservationIgnored private var gen = 0
+    @ObservationIgnored private var lifecycle: [NSObjectProtocol] = []
+
+    /// 退出 App（上滑回桌面 / 切 App / 锁屏）那一下立刻静音停住，不等系统把后台音频掐掉；回来接着放
+    private init() {
+        let nc = NotificationCenter.default
+        lifecycle = [
+            nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    guard let p = HGShelfPreview.shared.player else { return }
+                    HGShelfPreview.shared.wasMuted = p.isMuted
+                    p.isMuted = true
+                    p.pause()
+                }
+            },
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    guard let p = HGShelfPreview.shared.player else { return }
+                    p.isMuted = HGShelfPreview.shared.wasMuted
+                    p.play()
+                }
+            },
+        ]
+    }
+    @ObservationIgnored private var wasMuted = true
 
     /// 从哪集哪秒放：继续观看按云端 / 本机断点；其余按本机进度，没有就第 1 集开头
     static func startPoint(_ it: HGShelfItem, detail d: HGDetail) -> (Int, Double) {
@@ -947,6 +971,7 @@ final class HGShelfPreview {
     }
 
     func setMuted(_ m: Bool) {
+        wasMuted = m
         player?.isMuted = m
         if !m { HGAudioSession.activate() }
     }
@@ -969,10 +994,13 @@ final class HGShelfPreview {
         let item = AVPlayerItem(asset: asset)
         let p = AVPlayer(playerItem: item)
         p.isMuted = muted
+        wasMuted = muted
         if !muted { HGAudioSession.activate() }
         p.preventsDisplaySleepDuringVideoPlayback = false
         if at > 3 { await p.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         guard my == gen, !Task.isCancelled else { return }
+        // 加载途中已经退到后台：别在后台出声
+        guard UIApplication.shared.applicationState == .active else { return }
         // 放完从头再来（盒面上一直有画面）
         loopObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak p] _ in
             p?.seek(to: .zero); p?.play()
