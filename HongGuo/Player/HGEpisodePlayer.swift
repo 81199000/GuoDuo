@@ -11,6 +11,8 @@ struct HGPlayerRequest: Identifiable {
     let startAt: Double
     /// 专辑架盒面正在放的那台播放器：播放页直接接过来用（同一台播放器，不重新装片源），退出时还给专辑架
     var handoff: HGPlayerHandoff? = nil
+    /// 从专辑架点进来的：关掉时把播放器还给盒面接着放（盒面没在放、点进来是新起的也一样）
+    var fromShelf = false
 }
 
 /// 专辑架盒面 ↔ 播放页共用的一台播放器
@@ -271,6 +273,7 @@ final class HGPlaybackSession {
             h.player.isMuted = false
             returnsToShelf = true
         }
+        if !feedMode && r.fromShelf { returnsToShelf = true }
         player.automaticallyWaitsToMinimizeStalling = false
         player.allowsExternalPlayback = true
         externalObs = player.observe(\.isExternalPlaybackActive, options: [.new]) { p, _ in

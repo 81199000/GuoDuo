@@ -952,7 +952,9 @@ struct HGShelfHome: View {
         if local != nil, let j = HGOffline.firstDownloaded(d.episodes, from: idx), j != idx { idx = j; at = 0 }
         preview.cancel()   // 等详情期间盒面可能又起播了，进播放页前再停一次
         if shared != nil, local != nil, d.episodes[idx].vid != shared?.vid { shared = nil }
-        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared)
+        // 从这里起到播放器交回来，盒面都别自己另起一段（否则退出时先从旧断点放一下，再跳到播放页停下的地方）
+        preview.awaitingReturn = true
+        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared, fromShelf: true)
     }
 }
 
