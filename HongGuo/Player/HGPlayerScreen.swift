@@ -48,9 +48,6 @@ struct HGFeedChromeKey: PreferenceKey {
 
 struct HGPlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.hgClosePlayer) private var closePlayer
-    /// 关闭：专辑架放大出来的缩回盒子，其余照常收起弹出页
-    private func close() { if let closePlayer { closePlayer() } else { dismiss() } }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var session: HGPlaybackSession
@@ -215,7 +212,7 @@ struct HGPlayerScreen: View {
                                   creaseTop: layout.creaseInset, videoHeight: layout.videoSize.height,
                                   bottomInset: DYDuoMetrics.windowBottomInset,
                                   immersive: clean, fillWidth: fillWidth, castActive: cast.active,
-                                  onBack: { if let feed { feed.back() } else { close() } },
+                                  onBack: { if let feed { feed.back() } else { dismiss() } },
                                   onEpisodes: { if let feed { feed.openSeries(session.position) } else { showEpisodes = true } },
                                   onComments: {
                                       let locked = session.episode.number > HGCommentPolicy.publicEpisodes
@@ -658,7 +655,7 @@ struct HGPlayerScreen: View {
                     onSeekEnded: { if seeking { session.seek(to: seekPreview); seeking = false; session.endPreview() } },
                     onEdgeChanged: { if feed == nil { edgeOffset = $0 } },
                     onEdgeEnded: { dx, v, w in
-                        if feed == nil, dx > w * 0.3 || v > 800 { close() } else { withAnimation(.spring(duration: 0.25)) { edgeOffset = 0 } }
+                        if feed == nil, dx > w * 0.3 || v > 800 { dismiss() } else { withAnimation(.spring(duration: 0.25)) { edgeOffset = 0 } }
                     },
                     verticalFirst: true,
                     onPinchBegan: {},
@@ -879,7 +876,7 @@ struct HGPlayerScreen: View {
         }
     }
 
-    private func goBack() { if let feed { feed.back() } else { close() } }
+    private func goBack() { if let feed { feed.back() } else { dismiss() } }
 
     /// 极简返回键：DouDuo 极简入口同款——外圈是视频进度（环 50pt、线宽 3.2、底轨 22%，12 点顺时针，拖进度变粗）；
     /// 单击返回，按住显示标题、松手消失
@@ -951,7 +948,7 @@ struct HGPlayerScreen: View {
     /// 桌面姿态操作台右侧竖栏：返回键在上，下面就是视频上那根 DouDuo 菜单栏
     private var consoleColumn: some View {
         VStack(spacing: 12) {
-            Button { close() } label: {
+            Button { dismiss() } label: {
                 Image(systemName: "chevron.backward").font(.title2.weight(.medium)).foregroundStyle(.white)
                     .frame(width: 44, height: 44).contentShape(Circle()).ddMediaGlassCircle()
             }
@@ -966,7 +963,7 @@ struct HGPlayerScreen: View {
     private var paneChrome: some View {
         VStack {
             HStack {
-                Button { close() } label: {
+                Button { dismiss() } label: {
                     Image(systemName: "chevron.backward").font(.title2.weight(.medium)).foregroundStyle(.white)
                         .frame(width: 44, height: 44).contentShape(Circle()).ddMediaGlassCircle()
                 }
@@ -1011,7 +1008,7 @@ struct HGPlayerScreen: View {
             HGNavEntry(id: "tab.\(t)", title: t.navTitle, icon: t.navIcon, selected: feed != nil && t == .feed) {
                 if feed != nil && t == .feed { return }
                 HGRootRouter.shared.go(t)
-                if feed == nil { close() }
+                if feed == nil { dismiss() }
             }
         }
     }
