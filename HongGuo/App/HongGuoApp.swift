@@ -130,8 +130,12 @@ struct HGSideTabRail: View {
     func closeZoom() {
         guard var z = zoom, let r = player else { player = nil; zoom = nil; return }
         let s = HGPlaybackSession.session(for: r)
-        z.player = s.player
-        z.frame = HGZoom.grab(s.player, s.videoOutput) ?? z.frame
+        // 还是点进来那台（没换过集）：盖在上面那块的画面层一直挂着、早出过帧，直接亮出来就是活的画面。
+        // 换过集才要新挂画面层，底下先垫当前这一帧
+        if z.player !== s.player {
+            z.frame = HGZoom.grab(s.player, s.videoOutput) ?? z.frame
+            z.player = s.player
+        }
         z.from = boxRect
         z.cardShown = true
         zoom = z
@@ -140,7 +144,8 @@ struct HGSideTabRail: View {
         s.stop()   // stop 里把播放器交还专辑架（不等 0.6 秒、不暂停）
         DispatchQueue.main.async {
             withAnimation(.spring(duration: 0.38, bounce: 0)) { self.zoom?.expanded = false } completion: {
-                self.zoom = nil
+                // 缩到位后跟盒子交叉淡一下（盒子自己的透视跟这块不完全一样，硬切会跳）
+                withAnimation(.easeOut(duration: 0.16)) { self.zoom?.cardShown = false } completion: { self.zoom = nil }
             }
         }
     }

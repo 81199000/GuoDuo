@@ -44,15 +44,14 @@ struct HGZoomHost: View {
                             .frame(width: geo.size.width, height: geo.size.height)
                             .task(id: req.id) { await revealWhenReady(req) }
                     }
-                    if z.cardShown {
-                        card(z)
-                            .frame(width: max(r.width, 1), height: max(r.height, 1))
-                            .clipShape(RoundedRectangle(cornerRadius: z.expanded ? 0 : 3, style: .continuous))
-                            .rotation3DEffect(.degrees(z.expanded ? 0 : -12), axis: (0, 1, 0), perspective: 0.5)
-                            .position(x: r.midX, y: r.midY)
-                            .allowsHitTesting(router.player == nil)
-                            .transition(.opacity)
-                    }
+                    // 一直挂着（看不见时透明）：它的画面层早就出过帧，缩回时直接就是活的画面，不用等首帧
+                    card(z)
+                        .frame(width: max(r.width, 1), height: max(r.height, 1))
+                        .clipShape(RoundedRectangle(cornerRadius: z.expanded ? 0 : 3, style: .continuous))
+                        .rotation3DEffect(.degrees(z.expanded ? 0 : -12), axis: (0, 1, 0), perspective: 0.5)
+                        .position(x: r.midX, y: r.midY)
+                        .opacity(z.cardShown ? 1 : 0)
+                        .allowsHitTesting(z.cardShown && router.player == nil)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }

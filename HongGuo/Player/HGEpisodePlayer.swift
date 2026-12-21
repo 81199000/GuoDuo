@@ -553,7 +553,9 @@ final class HGPlaybackSession {
         save(force: true)
         loadTask?.cancel(); danmakuTask?.cancel(); aheadTask?.cancel()
         primeObs?.invalidate(); primeObs = nil
-        player.pause()
+        // 要交还专辑架的不停：停一下再放会顿一下（画面定格 + 声音断一截）
+        let handsBack = returnsToShelf && !pip.active && !pip.starting && player.currentItem != nil
+        if !handsBack { player.pause() }
         for s in [standby, prevSlot].compactMap({ $0 }) { s.player.pause(); s.player.replaceCurrentItem(with: nil) }
         standby = nil; prevSlot = nil
         if feedMode { player.replaceCurrentItem(with: nil) }
