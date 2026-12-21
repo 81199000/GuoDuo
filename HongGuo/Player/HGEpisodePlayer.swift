@@ -239,7 +239,11 @@ final class HGPlaybackSession {
     var displayReady: Bool { readyPlayers.contains(ObjectIdentifier(player)) }
     func setDisplayReady(_ r: Bool, for p: AVPlayer) {
         let id = ObjectIdentifier(p)
-        if r { if !readyPlayers.contains(id) { readyPlayers.insert(id) } }
+        if r {
+            if !readyPlayers.contains(id) { readyPlayers.insert(id) }
+            // 播放页这块出画面了：盒面那块可以撤了
+            if p === player { HGShelfPreview.shared.dropLinger(p) }
+        }
         else if readyPlayers.contains(id) { readyPlayers.remove(id) }
     }
     /// 后面几集的首帧（vid → 图）：滑动途中相邻页直接显示真画面，转正后第一帧解出来之前也先盖着它

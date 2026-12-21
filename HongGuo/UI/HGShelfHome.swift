@@ -316,7 +316,7 @@ struct HGShelfHome: View {
                         emptyState.frame(width: size.width, height: g.center.y + g.h / 2)
                     } else {
                         HGShelfStage(position: position, items: items, geo: g,
-                                     video: preview.player, videoID: preview.id)
+                                     video: preview.player ?? preview.linger, videoID: preview.id ?? preview.lingerID)
                             .frame(width: size.width, height: size.height, alignment: .topLeading)
 
                             .allowsHitTesting(false)
@@ -1046,6 +1046,12 @@ final class HGShelfPreview {
         HGTrace.log("shelf 交出播放器 t=\(String(format: "%.1f", t))")
         let h = HGPlayerHandoff(vid: v, player: p, item: item, output: out, asset: asset, loader: loader)
         release()
+        // 盒面这块画面先别拆：等播放页那块出了画面再撤（中间一直有一块挂着，播放器不会退回关键帧重解，不卡不往回跳）
+        linger = p; lingerID = seriesID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak p] in
+            guard let self, let p else { return }
+            self.dropLinger(p)
+        }
         return (h, t.isFinite && t > 0 ? t : 0)
     }
 
@@ -1081,6 +1087,14 @@ final class HGShelfPreview {
         if let o = loopObs { NotificationCenter.default.removeObserver(o) }
         loopObs = nil
         player = nil; id = nil; vid = nil; loader = nil; output = nil
+    }
+
+    /// 交给播放页后还挂在盒面上的那块画面（同一台播放器）
+    private(set) var linger: AVPlayer?
+    private(set) var lingerID: String?
+    func dropLinger(_ p: AVPlayer) {
+        guard linger === p else { return }
+        linger = nil; lingerID = nil
     }
 
     /// 盒面在放这部
