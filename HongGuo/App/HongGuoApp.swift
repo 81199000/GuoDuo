@@ -202,7 +202,7 @@ struct HGRootView: View {
     /// 启动检查到的新版本（DouDuo 同款：关掉 / 去更新后这个版本不再自动弹）
     @State private var launchUpdate: HGUpdate?
     /// 首页主题：奈飞（默认）/ 红果（旧发现页）（「我的 → 设置」切）
-    @AppStorage(HGHomeStyle.key) private var homeStyleRaw = HGHomeStyle.netflix.rawValue
+    @AppStorage(HGHomeStyle.key) private var homeStyleRaw = HGHomeStyle.shelf.rawValue
     @AppStorage(HGOffline.modeKey) private var offlineMode = false
     /// 离线播放模式：首页固定用专辑架（只放下载好的剧）
     private var homeStyle: String { offlineMode ? HGHomeStyle.shelf.rawValue : homeStyleRaw }
