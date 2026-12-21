@@ -106,6 +106,9 @@ struct HGSideTabRail: View {
     /// 下胶囊「更多」在普通页：打开设置
     var settings = false
     func go(_ t: HGRootTab) { tabRequest = t }
+    /// 当前底部页签（专辑架接回播放器前看一眼：已经切到别的页就不接）
+    var currentTab: HGRootTab = .discover
+    var onShelfTab: Bool { currentTab == .discover && (tabRequest == nil || tabRequest == .discover) }
 
     /// 扫一扫（「我的」右上 / 长按 App 图标）：全屏扫码，扫完按内容分流
     var scanning = false
@@ -292,7 +295,7 @@ struct HGRootView: View {
             // 统一通知：新通知打开 App 弹一次（屏幕上有更新提示 / 播放器时先不弹）
             .modifier(ODNoticeHost(accent: HGTheme.accent))
             .fullScreenCover(item: $router.player) { HGPlayerScreen(request: $0) }
-            .onChange(of: tab) { _, t in HGTrace.log("ui 切到 \(t.rawValue)") }
+            .onChange(of: tab) { _, t in router.currentTab = t; HGTrace.log("ui 切到 \(t.rawValue)") }
             .onChange(of: router.tabRequest) { _, t in
                 if let t { tab = t; router.tabRequest = nil }
             }

@@ -1,33 +1,5 @@
 import AVFoundation
 
-/// 排查用：播放位置突然往回跳 / 往前跳时记一笔（谁的播放器、跳了多少、当时状态）
-@MainActor
-enum HGJumpWatch {
-    private static var tokens: [ObjectIdentifier: (AVPlayer, Any)] = [:]
-    private static var last: [ObjectIdentifier: (t: Double, wall: CFTimeInterval)] = [:]
-
-    static func watch(_ p: AVPlayer, _ tag: String) {
-        let k = ObjectIdentifier(p)
-        if let (old, tok) = tokens[k] { old.removeTimeObserver(tok) }
-        last[k] = nil
-        let tok = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak p] t in
-            MainActor.assumeIsolated {
-                guard let p else { return }
-                let now = CACurrentMediaTime(), s = t.seconds
-                guard s.isFinite else { return }
-                if let l = last[k] {
-                    let expect = l.t + (now - l.wall) * Double(p.rate)
-                    if s < l.t - 0.25 || s > expect + 1.5 {
-                        HGTrace.log("jump[\(tag)] \(String(format: "%.2f→%.2f", l.t, s)) rate=\(p.rate) status=\(p.timeControlStatus.rawValue)")
-                    }
-                }
-                last[k] = (s, now)
-            }
-        }
-        tokens[k] = (p, tok)
-    }
-}
-
 /// 换画面层（盒面 ⇄ 播放页）后，播放器会退回上一个关键帧重解：盯 2 秒，落后就精确跳回该到的位置
 @MainActor
 enum HGRewindGuard {

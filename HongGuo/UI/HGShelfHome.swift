@@ -1043,7 +1043,6 @@ final class HGShelfPreview {
         guard id == seriesID, let p = player, let v = vid, let item = p.currentItem, let out = output,
               let asset = item.asset as? AVURLAsset else { return nil }
         let t = p.currentTime().seconds
-        HGTrace.log("shelf 交出播放器 t=\(String(format: "%.1f", t))")
         let h = HGPlayerHandoff(vid: v, player: p, item: item, output: out, asset: asset, loader: loader)
         release()
         // 盒面这块画面先别拆：等播放页那块出了画面再撤（中间一直有一块挂着，播放器不会退回关键帧重解，不卡不往回跳）
@@ -1059,7 +1058,10 @@ final class HGShelfPreview {
     func adopt(seriesID: String, _ h: HGPlayerHandoff) {
         // 播放页里换了别的剧（播放页还开着）：不接回来，直接收掉
         awaitingReturn = false
-        guard HGRootRouter.shared.player == nil else { h.player.pause(); h.player.replaceCurrentItem(with: nil); return }
+        // 播放页里换了别的剧，或从播放页胶囊切到了别的页：不接回来，直接收掉（免得看不见的页里接着出声）
+        guard HGRootRouter.shared.player == nil, HGRootRouter.shared.onShelfTab else {
+            h.player.pause(); h.player.replaceCurrentItem(with: nil); return
+        }
         cancel()
         let p = h.player
         p.isMuted = wasMuted
@@ -1069,16 +1071,8 @@ final class HGShelfPreview {
         }
         loader = h.loader; output = h.output; vid = h.vid
         player = p; id = seriesID
-        HGJumpWatch.watch(p, "盒面接回")
-        HGTrace.log("shelf 接回播放器 t=\(String(format: "%.1f", p.currentTime().seconds)) rate=\(p.rate)")
         if UIApplication.shared.applicationState == .active { p.play() }
         guardRewind(p)
-        for d in [0.3, 1.0, 2.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak p] in
-                guard let p else { return }
-                HGTrace.log("shelf 接回后 +\(d)s t=\(String(format: "%.1f", p.currentTime().seconds)) rate=\(p.rate)")
-            }
-        }
     }
 
     /// 放手但不停（播放器已交给播放页）
@@ -1143,7 +1137,6 @@ final class HGShelfPreview {
         wasMuted = muted
         if !muted { HGAudioSession.activate() }
         p.preventsDisplaySleepDuringVideoPlayback = false
-        HGTrace.log("shelf 盒面自己起播 ep\(idx + 1) at=\(Int(at)) awaiting=\(awaitingReturn)")
         if at > 3 { await p.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         guard my == gen, !Task.isCancelled else { return }
         // 加载途中已经退到后台：别在后台出声
@@ -1155,7 +1148,6 @@ final class HGShelfPreview {
             p?.seek(to: .zero); p?.play()
         }
         p.play()
-        HGJumpWatch.watch(p, "盒面")
         player = p; id = it.id; vid = d.episodes[idx].vid; output = out
     }
 }

@@ -464,7 +464,6 @@ final class HGPlaybackSession {
 
     func seek(to t: Double) {
         let target = max(0, min(duration, t))
-        HGTrace.log("player seek(to:) \(String(format: "%.2f→%.2f", player.currentTime().seconds, target))")
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         position = target
         clock.seek(target, playing: isPlaying, rate: Double(effectiveRate))
@@ -573,7 +572,6 @@ final class HGPlaybackSession {
         loadTask?.cancel(); danmakuTask?.cancel(); aheadTask?.cancel()
         primeObs?.invalidate(); primeObs = nil
         let handsBack = returnsToShelf && !pip.active && !pip.starting && player.currentItem != nil
-        HGTrace.log("player 交还盒面=\(handsBack) t=\(String(format: "%.1f", player.currentTime().seconds)) rate=\(player.rate)")
         if !handsBack { player.pause(); HGShelfPreview.shared.awaitingReturn = false }
         for s in [standby, prevSlot].compactMap({ $0 }) { s.player.pause(); s.player.replaceCurrentItem(with: nil) }
         standby = nil; prevSlot = nil
@@ -638,8 +636,6 @@ final class HGPlaybackSession {
             startAtForDanmaku = offset
             loadDanmaku(vid)
             swapIn(s, from: from)
-            HGTrace.log("full 转正时 t=\(String(format: "%.2f", player.currentTime().seconds)) offset=\(String(format: "%.2f", offset))")
-            HGJumpWatch.watch(player, "播放页")
             // 从专辑架接过来的：盒面画面拆掉、播放页画面挂上时播放器会退回关键帧，按接手这一刻的位置纠正
             let handT = player.currentTime().seconds
             let fromShelf = returnsToShelf && from == i && handT.isFinite && abs(handT - offset) < 1.5
