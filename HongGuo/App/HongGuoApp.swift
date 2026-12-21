@@ -101,6 +101,9 @@ struct HGSideTabRail: View {
     /// 播放页挂在根上，不挂在各个 tab 页上：外屏竖转横时系统把标签栏变竖栏、重建 tab 页，
     /// 挂在 tab 页上的播放页会被跟着拆掉重建（真机日志：一次转屏重建 4 遍 = 黑一下闪一下）
     var player: HGPlayerRequest?
+    /// 播放页从哪个盒子放大出来（专辑架停着的那盒）；nil = 普通从下往上弹
+    var zoomSource: String?
+    var zoomNS: Namespace.ID?
     /// 推荐页横屏返回键 → 切到发现
     var tabRequest: HGRootTab?
     /// 下胶囊「更多」在普通页：打开设置
@@ -197,6 +200,7 @@ struct HGRootView: View {
     /// 冷启动在发现页（推荐要等 10 部备好才能进；初值是 .feed 的话推荐页会先挂出来偷偷开播、自己往下滑）
     @State private var tab: HGRootTab = .discover
     @State private var router = HGRootRouter.shared
+    @Namespace private var zoomNS
     @State private var feed = HGFeedModel.shared
     @State private var storageDemo = false
     /// 启动检查到的新版本（DouDuo 同款：关掉 / 去更新后这个版本不再自动弹）
@@ -291,7 +295,15 @@ struct HGRootView: View {
             }
             // 统一通知：新通知打开 App 弹一次（屏幕上有更新提示 / 播放器时先不弹）
             .modifier(ODNoticeHost(accent: HGTheme.accent))
-            .fullScreenCover(item: $router.player) { HGPlayerScreen(request: $0) }
+            .fullScreenCover(item: $router.player, onDismiss: { router.zoomSource = nil }) { r in
+                // 专辑架点进来：从那个盒子放大出来，关掉时缩回盒子里（同一台播放器，画面不断）
+                if let src = router.zoomSource {
+                    HGPlayerScreen(request: r).navigationTransition(.zoom(sourceID: src, in: zoomNS))
+                } else {
+                    HGPlayerScreen(request: r)
+                }
+            }
+            .onAppear { router.zoomNS = zoomNS }
             .onChange(of: tab) { _, t in HGTrace.log("ui 切到 \(t.rawValue)") }
             .onChange(of: router.tabRequest) { _, t in
                 if let t { tab = t; router.tabRequest = nil }
