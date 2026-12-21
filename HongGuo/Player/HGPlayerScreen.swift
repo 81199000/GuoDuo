@@ -63,6 +63,8 @@ struct HGPlayerScreen: View {
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
     @AppStorage("hg.fillWidth") private var fillWidth = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
+    /// 环境光：本剧封面做的静止模糊图
+    @State private var coverArt: UIImage?
     /// 极简模式（DouDuo 同款）：不显示菜单栏和标题，只留右下一颗带进度外圈的返回圆键；
     /// 单击圆键弹菜单、按住看标题，点屏幕暂停时显示详情
     @AppStorage("hg.minimal") private var minimal = false
@@ -572,6 +574,11 @@ struct HGPlayerScreen: View {
             .onChange(of: session.index) { _, i in if page != i { withAnimation(.easeInOut(duration: 0.3)) { page = i } } }
             // scrollPosition 的初值对 LazyVStack 不生效：首帧后显式滚到起始集
             .onAppear { proxy.scrollTo(session.index, anchor: .top); page = session.index }
+            .task(id: session.series.cover) {
+                // 环境光：封面模糊一次，静止铺底
+                coverArt = DYCoverArt.cached(session.series.coverURL)
+                if coverArt == nil { coverArt = await DYCoverArt.load(session.series.coverURL) }
+            }
             #if DEBUG
             // 真机自动化：每集播到 N 秒就上滑（走和手滑一样的 page 路径）
             .task {
@@ -600,7 +607,7 @@ struct HGPlayerScreen: View {
                 if ambientLevel > 0 {
                     DYAmbientBackdrop(player: s.player, output: s.output, active: true,
                                       dim: Double(ambientLevel) / 100, fillWidth: fillWidth,
-                                      seed: session.ambientSeeds[ep.vid])
+                                      seed: coverArt ?? session.ambientSeeds[ep.vid])
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .accessibilityIdentifier(i == session.index ? "hg.player.ambient" : "hg.player.ambient.side")
@@ -611,7 +618,7 @@ struct HGPlayerScreen: View {
                              onShift: { dx in if leftShift[ep.vid] != dx { leftShift[ep.vid] = dx } })
                     .offset(x: leftShift[ep.vid] ?? 0)
                     .clipped()
-            } else if let poster = session.posters[ep.vid], ambientLevel > 0, let seed = session.ambientSeeds[ep.vid] {
+            } else if let poster = session.posters[ep.vid], ambientLevel > 0, let seed = coverArt ?? session.ambientSeeds[ep.vid] {
                 Image(uiImage: seed).resizable().scaledToFill()
                     .frame(width: size.width, height: size.height).clipped()
                     .overlay(Color.black.opacity(Double(ambientLevel) / 100))

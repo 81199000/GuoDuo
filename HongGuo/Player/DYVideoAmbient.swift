@@ -8,6 +8,30 @@ import UIKit
 /// 试过放弃的两条路（2026-11 Duo 真机实测）：
 /// - 同一个 AVPlayer 再挂第二个 AVPlayerLayer：第二层一直不出帧（isReadyForDisplay=false）。
 /// - 系统 UIBackgroundExtensionView：是把画面边缘镜像拉伸出去，出竖条色带，不是环境光。
+/// 环境光 = 封面模糊静态铺底（DouDuo 同款）：每部剧只处理一次封面小图，之后不取帧、不换图
+@MainActor
+enum DYCoverArt {
+    private static let cache: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.countLimit = 120; return c }()
+    static func cached(_ url: URL?) -> UIImage? { url.flatMap { cache.object(forKey: $0 as NSURL) } }
+    static func load(_ url: URL?) async -> UIImage? {
+        guard let url else { return nil }
+        if let hit = cached(url) { return hit }
+        guard let img = await HGImageCache.shared.image(url), let cg = img.cgImage else { return nil }
+        let out = await Task.detached(priority: .utility) { () -> UIImage? in
+            let src = CIImage(cgImage: cg)
+            let k = 48 / max(src.extent.width, 1)
+            let small = src.transformed(by: CGAffineTransform(scaleX: k, y: k))
+            let ext = small.extent
+            let blurred = small.clampedToExtent().applyingGaussianBlur(sigma: 6).cropped(to: ext)
+                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.85])
+            guard let c = CIContext(options: [.cacheIntermediates: false]).createCGImage(blurred, from: ext) else { return nil }
+            return UIImage(cgImage: c)
+        }.value
+        if let out { cache.setObject(out, forKey: url as NSURL) }
+        return out
+    }
+}
+
 enum DYVideoAmbient {
     static let key = "douyin_ambient_dim_v1"
     /// 0 = 关（退回模糊封面）；其余数值 = 压暗百分比
@@ -94,7 +118,7 @@ final class DYAmbientFrameView: UIView {
 
     /// 预备页先用海报做的光；已经换成实时帧就不动
     func setSeed(_ seed: UIImage?) {
-        guard let seed, !live, imageView.image !== seed else { return }
+        guard let seed, imageView.image !== seed else { return }
         imageView.image = seed
         imageView.alpha = 1; dimView.alpha = 1
     }
@@ -134,44 +158,19 @@ final class DYAmbientFrameView: UIView {
     }
 
     fileprivate func tick() {
-        // 画面铺满时背景看不见，但桌面姿态的评论区还在等投光，照样取帧
-        guard !covered || DYDeskLightHub.wanted, let output, let item = player.currentItem, item.outputs.contains(output) else { return }
+        // 背景是静止的封面模糊图（DouDuo 同款），不再逐帧取画面；只有桌面姿态的评论区等投光时才取帧
+        guard DYDeskLightHub.wanted, let output, let item = player.currentItem, item.outputs.contains(output) else { return }
         let t = output.itemTime(forHostTime: CACurrentMediaTime())
         guard !working, output.hasNewPixelBuffer(forItemTime: t),
               let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) else { return }
-        // 缩图 + 模糊 + 生成图片放后台队列，主线程只换图（DouDuo 同款）
         working = true
-        let desk = DYDeskLightHub.wanted
         Self.queue.async { [weak self] in
             let src = CIImage(cvPixelBuffer: pb)
-            let scale = 48 / max(src.extent.width, 1)
-            let small = src.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            let blurred = small.clampedToExtent().applyingGaussianBlur(sigma: 3).cropped(to: small.extent)
-                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.85])
-            let cg = Self.ci.createCGImage(blurred, from: small.extent)
-            // 桌面投影（只有投影视图在屏幕上时才算）
-            let proj = desk ? DYDeskProjection.render(src, ci: Self.ci) : nil
+            let proj = DYDeskProjection.render(src, ci: Self.ci)
             let aspect = src.extent.width / max(src.extent.height, 1)
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.working = false
-                if let cg {
-                    let img = UIImage(cgImage: cg)
-                    // 新一集的第一帧：从上一集的光渐变过去，不硬切
-                    if self.imageView.image != nil, !self.live, self.imageView.alpha == 1 {
-                        UIView.transition(with: self.imageView, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) {
-                            self.imageView.image = img
-                        }
-                    } else {
-                        self.imageView.image = img
-                    }
-                    Self.lastImage = img
-                    self.live = true
-                }
+                self?.working = false
                 if let proj { DYDeskLightHub.publish(proj.image, glow: proj.glow, aspect: aspect) }
-                if self.imageView.alpha == 0, cg != nil {
-                    UIView.animate(withDuration: 0.25) { self.imageView.alpha = 1; self.dimView.alpha = 1 }
-                }
             }
         }
     }
