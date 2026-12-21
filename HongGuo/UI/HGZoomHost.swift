@@ -15,6 +15,9 @@ struct HGZoom {
     /// 放大的画面还盖在播放页上面（播放页自己的画面出来就撤掉）
     var cardShown = true
     var readyAfter: Date
+    /// 退出：整页往下收走（跟原来弹出页关掉一样）
+    var closing = false
+    var dropped = false
 
     private static let ci = CIContext(options: [.cacheIntermediates: false])
     static func grab(_ p: AVPlayer?, _ out: AVPlayerItemVideoOutput?) -> UIImage? {
@@ -54,6 +57,8 @@ struct HGZoomHost: View {
                         .allowsHitTesting(z.cardShown && router.player == nil)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .offset(y: z.dropped ? geo.size.height + 40 : 0)
+                .allowsHitTesting(!z.closing)
             }
         }
         .ignoresSafeArea()

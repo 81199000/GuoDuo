@@ -126,27 +126,18 @@ struct HGSideTabRail: View {
         }
     }
 
-    /// 播放页关掉：同一台播放器立刻交回盒面接着放，画面跟着缩回盒子里
+    /// 播放页关掉：跟原来弹出页一样整页往下收走，露出专辑架；收完把播放器交还盒面接着放
     func closeZoom() {
-        guard var z = zoom, let r = player else { player = nil; zoom = nil; return }
-        let s = HGPlaybackSession.session(for: r)
-        // 还是点进来那台（没换过集）：盖在上面那块的画面层一直挂着、早出过帧，直接亮出来就是活的画面。
-        // 换过集才要新挂画面层，底下先垫当前这一帧
-        if z.player !== s.player {
-            z.frame = HGZoom.grab(s.player, s.videoOutput) ?? z.frame
-            z.player = s.player
-        }
-        z.from = boxRect
-        z.cardShown = true
-        zoom = z
-        player = nil
-        s.returnsToShelf = true
-        s.stop()   // stop 里把播放器交还专辑架（不等 0.6 秒、不暂停）
-        DispatchQueue.main.async {
-            withAnimation(.spring(duration: 0.38, bounce: 0)) { self.zoom?.expanded = false } completion: {
-                // 缩到位后跟盒子交叉淡一下（盒子自己的透视跟这块不完全一样，硬切会跳）
-                withAnimation(.easeOut(duration: 0.16)) { self.zoom?.cardShown = false } completion: { self.zoom = nil }
-            }
+        guard zoom != nil, let r = player else { player = nil; zoom = nil; return }
+        guard zoom?.closing != true else { return }
+        zoom?.closing = true
+        zoom?.cardShown = false
+        withAnimation(.easeIn(duration: 0.3)) { self.zoom?.dropped = true } completion: {
+            let s = HGPlaybackSession.session(for: r)
+            self.player = nil
+            self.zoom = nil
+            s.returnsToShelf = true
+            s.stop()   // stop 里把播放器交还专辑架
         }
     }
     /// 推荐页横屏返回键 → 切到发现
@@ -376,7 +367,8 @@ struct HGRootView: View {
             .alert(router.scanNote ?? "", isPresented: Binding(get: { router.scanNote != nil }, set: { if !$0 { router.scanNote = nil } })) { Button("好") {} }
             // 下胶囊：推荐页由播放层自己画同一根（「更多」= 播放菜单），其它页这里画（「更多」= 设置）
             .overlay {
-                if tab != .feed {
+                // 专辑架放大出来的播放页开着：用播放页自己那根胶囊（点首页 = 退出视频）
+                if tab != .feed && router.zoom == nil {
                     HGNavCapsule(entries: HGRootTab.navOrder.map { t in
                                      HGNavEntry(id: "tab.\(t)", title: tabTitle(t), icon: tabIcon(t), selected: t == tab) { tab = t }
                                  },
