@@ -27,6 +27,11 @@ struct HongGuoApp: App {
         #if DEBUG
         if let a = ProcessInfo.processInfo.environment["HG_APPEARANCE"] { UserDefaults.standard.set(a, forKey: HGAppearance.key) }
         #endif
+        // 2.0：所有人首页统一切到专辑（只切一次，之后用户自己改的照旧）
+        if !UserDefaults.standard.bool(forKey: "hg.home.style.migrated.v2") {
+            UserDefaults.standard.set(HGHomeStyle.shelf.rawValue, forKey: HGHomeStyle.key)
+            UserDefaults.standard.set(true, forKey: "hg.home.style.migrated.v2")
+        }
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
         HGCore.startHotUpdate() // 取源核心热更新：dl.oneduo.app 有验签通过的新 hgcore.js 就换上，不用发新版
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
