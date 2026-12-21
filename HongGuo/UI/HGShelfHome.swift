@@ -919,7 +919,7 @@ struct HGShelfHome: View {
     private func autoPreview() async {
         guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
         // 从播放页退回来：盒面已经接回了那台播放器在放，别重来
-        if preview.isPlaying(it.id) { return }
+        if preview.isPlaying(it.id) || preview.awaitingReturn { return }
         preview.cancel()
         guard !Task.isCancelled, playing == nil, HGRootRouter.shared.player == nil, autoplay else { return }
         await preview.start(it, muted: !sound)
@@ -1008,6 +1008,8 @@ final class HGShelfPreview {
     }
 
     @ObservationIgnored private var output: AVPlayerItemVideoOutput?
+    /// 播放页刚关、播放器还在交回来的路上：盒面别自己另起一段（会从旧断点放，看着往回跳）
+    var awaitingReturn = false
 
     /// 盒面正在放这部：把这台播放器整个交给播放页（不停、不换片源），盒面这边放手
     func handoff(for seriesID: String) -> (HGPlayerHandoff, time: Double)? {
@@ -1022,6 +1024,7 @@ final class HGShelfPreview {
     /// 播放页关了：把它那台播放器接回盒面，从播放页停下的地方接着放
     func adopt(seriesID: String, _ h: HGPlayerHandoff) {
         // 播放页里换了别的剧（播放页还开着）：不接回来，直接收掉
+        awaitingReturn = false
         guard HGRootRouter.shared.player == nil else { h.player.pause(); h.player.replaceCurrentItem(with: nil); return }
         cancel()
         let p = h.player
@@ -1120,7 +1123,12 @@ struct HGShelfVideo: UIViewRepresentable {
             alpha = 0
             ready = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] l, _ in
                 guard l.isReadyForDisplay else { return }
-                DispatchQueue.main.async { UIView.animate(withDuration: 0.6) { self?.alpha = 1 } }
+                // 从播放页接回来正在放的：直接显示，不慢慢淡入
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let quick = l.player?.timeControlStatus == .playing
+                    UIView.animate(withDuration: quick ? 0.1 : 0.6) { self.alpha = 1 }
+                }
             }
         }
     }

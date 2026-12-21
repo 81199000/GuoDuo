@@ -365,7 +365,12 @@ final class HGPlaybackSession {
     /// 播放页消失：可能只是横竖屏切换时重建（马上又出现），先停声音，0.6 秒内没回来才真正停掉
     func hide() {
         playingBeforeHide = isPlaying
-        player.pause()
+        // 要交还专辑架的：不暂停（停一下再接着放会顿、会回退一截），盒面先别自己起播，等 0.6 秒后接手这台
+        if returnsToShelf && !pip.active && !pip.starting {
+            HGShelfPreview.shared.awaitingReturn = true
+        } else {
+            player.pause()
+        }
         pendingStop?.cancel()
         pendingStop = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
@@ -379,6 +384,7 @@ final class HGPlaybackSession {
         // 刚 hide 又回来（横竖屏切换重建播放页）：接着放，不重新装片源、不回到起点
         if let p = pendingStop {
             p.cancel(); pendingStop = nil
+            HGShelfPreview.shared.awaitingReturn = false
             HGTrace.log("player 重新出现 ep\(index + 1) pos=\(Int(position))，接着放")
             if playingBeforeHide { player.playImmediately(atRate: effectiveRate); isPlaying = true }
             return
@@ -551,7 +557,8 @@ final class HGPlaybackSession {
         save(force: true)
         loadTask?.cancel(); danmakuTask?.cancel(); aheadTask?.cancel()
         primeObs?.invalidate(); primeObs = nil
-        player.pause()
+        let handsBack = returnsToShelf && !pip.active && !pip.starting && player.currentItem != nil
+        if !handsBack { player.pause(); HGShelfPreview.shared.awaitingReturn = false }
         for s in [standby, prevSlot].compactMap({ $0 }) { s.player.pause(); s.player.replaceCurrentItem(with: nil) }
         standby = nil; prevSlot = nil
         if feedMode { player.replaceCurrentItem(with: nil) }
@@ -563,6 +570,9 @@ final class HGPlaybackSession {
             HGShelfPreview.shared.adopt(seriesID: series.id,
                                         HGPlayerHandoff(vid: episode.vid, player: player, item: item, output: out,
                                                         asset: asset, loader: streamLoader))
+        } else if handsBack {
+            // 本该交还却没交成：别让它在后台继续出声
+            player.pause(); HGShelfPreview.shared.awaitingReturn = false
         }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let stallObserver { NotificationCenter.default.removeObserver(stallObserver) }
