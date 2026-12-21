@@ -9,6 +9,18 @@ struct HGPlayerRequest: Identifiable {
     let episodes: [HGEpisode]
     let index: Int
     let startAt: Double
+    /// 专辑架盒面正在放的那台播放器：播放页直接接过来用（同一台播放器，不重新装片源），退出时还给专辑架
+    var handoff: HGPlayerHandoff? = nil
+}
+
+/// 专辑架盒面 ↔ 播放页共用的一台播放器
+struct HGPlayerHandoff {
+    let vid: String
+    let player: AVPlayer
+    let item: AVPlayerItem
+    let output: AVPlayerItemVideoOutput
+    let asset: AVURLAsset
+    let loader: HGStreamLoader?
 }
 
 /// 一部剧的播放会话：当前集、预载、断点、倍速、弹幕、锁屏信息。
@@ -252,6 +264,13 @@ final class HGPlaybackSession {
         requestID = feedMode ? nil : r.id
         self.feedMode = feedMode
         series = r.series; episodes = r.episodes; index = r.index; startAt = r.startAt
+        // 从专辑架点进来：盒面那台播放器当作「预备好的当前集」，start 时直接转正接着放
+        if !feedMode, let h = r.handoff, r.episodes.indices.contains(r.index), r.episodes[r.index].vid == h.vid {
+            standby = Slot(vid: h.vid, player: h.player, item: h.item, output: h.output, asset: h.asset, loader: h.loader)
+            h.player.automaticallyWaitsToMinimizeStalling = false
+            h.player.isMuted = false
+            returnsToShelf = true
+        }
         player.automaticallyWaitsToMinimizeStalling = false
         player.allowsExternalPlayback = true
         externalObs = player.observe(\.isExternalPlaybackActive, options: [.new]) { p, _ in
@@ -337,6 +356,8 @@ final class HGPlaybackSession {
     var effectiveRate: Float { boosting || lockedBoost ? 2 : library.rate }
 
     private var started = false
+    /// 播放器是从专辑架接过来的：关掉播放页时把当前这台还给专辑架接着放
+    private var returnsToShelf = false
     private(set) var stopped = false
     private var pendingStop: Task<Void, Never>?
     private var playingBeforeHide = false
@@ -536,6 +557,13 @@ final class HGPlaybackSession {
         if feedMode { player.replaceCurrentItem(with: nil) }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
+        if returnsToShelf, !pip.active, !pip.starting, let item = player.currentItem,
+           let out = videoOutput, let asset = item.asset as? AVURLAsset {
+            returnsToShelf = false
+            HGShelfPreview.shared.adopt(seriesID: series.id,
+                                        HGPlayerHandoff(vid: episode.vid, player: player, item: item, output: out,
+                                                        asset: asset, loader: streamLoader))
+        }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         if let stallObserver { NotificationCenter.default.removeObserver(stallObserver) }
         stallObserver = nil; stallTask?.cancel(); stallTask = nil
@@ -856,7 +884,11 @@ final class HGPlaybackSession {
                 }
             }
         }
-        if offset > 1 { player.seek(to: CMTime(seconds: offset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+        // 接过来的播放器已经在这个位置附近了：不再 seek（seek 会卡一下）
+        let now = player.currentTime().seconds
+        if offset > 1, !(now.isFinite && abs(now - offset) < 1.5) {
+            player.seek(to: CMTime(seconds: offset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         status = nil
         if suspended {
             isPlaying = false

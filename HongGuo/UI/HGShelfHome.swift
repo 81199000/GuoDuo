@@ -199,6 +199,8 @@ struct HGShelfHome: View {
     @State private var playing: HGPlayerRequest?
     @State private var openSeries: HGSeries?
     @State private var busy = false
+    /// 当前停着的那部（按剧认，不按位置）：列表重排（继续观看里刚看的那部挪到最前）后照样停在它上面
+    @State private var anchorID: String?
     /// 盒子下面的统计 / 选季（按剧缓存，翻回来不重拉）
     @State private var infos: [String: HGSeriesInfo] = [:]
     @State private var seasons: [String: [HGSeason]] = [:]
@@ -364,7 +366,13 @@ struct HGShelfHome: View {
         .task(id: selectedItem?.id) { await loadTint() }
         .task(id: settledID) { await loadInfo() }
         .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.player == nil)") { await autoPreview() }
-        .onChange(of: category.id) { _, _ in position = 0 }
+        .onChange(of: category.id) { _, _ in position = 0; anchorID = nil }
+        .onChange(of: settledID) { _, id in if let id { anchorID = id } }
+        .onChange(of: items?.map(\.id) ?? []) { _, ids in
+            // 从播放页退回来，继续观看重新排序：别让盒子跳到别的剧，回到刚才那部
+            guard dragOrigin == nil, let a = anchorID, let j = ids.firstIndex(of: a), j != selected else { return }
+            position = CGFloat(j)
+        }
         .onChange(of: selected) { _, i in loadMoreIfNeeded(at: i) }
         .onChange(of: sound) { _, on in preview.setMuted(!on) }
         .onChange(of: autoplay) { _, on in if !on { preview.cancel() } }
@@ -888,8 +896,10 @@ struct HGShelfHome: View {
 
     /// 停在一盒上就开始放（不再额外等：取详情、片源、缓冲本身就要时间）；续播的从断点放
     private func autoPreview() async {
+        guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
+        // 从播放页退回来：盒面已经接回了那台播放器在放，别重来
+        if preview.isPlaying(it.id) { return }
         preview.cancel()
-        guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen else { return }
         guard !Task.isCancelled, playing == nil, HGRootRouter.shared.player == nil, autoplay else { return }
         await preview.start(it, muted: !sound)
     }
@@ -899,21 +909,29 @@ struct HGShelfHome: View {
         busy = true; defer { busy = false }
         // 盒面正在放这部：记下放到哪一集哪一秒，点进去接着放，不从头来
         let handoff = preview.handoff(for: it.id)
-        preview.cancel()
+        if handoff == nil { preview.cancel() }
         let local = offlineMode ? offline.detail(it.series.id) : nil
         var fetched = local
         if fetched == nil { fetched = try? await HGAPI.detail(it.series.id) }
-        guard let d = fetched, !d.episodes.isEmpty else { openSeries = it.series; return }
+        guard let d = fetched, !d.episodes.isEmpty else {
+            if let h = handoff { h.0.player.pause(); h.0.player.replaceCurrentItem(with: nil) }
+            openSeries = it.series; return
+        }
         var s = it.series
         s.episode_count = d.episodes.count
         if (s.cover ?? "").isEmpty { s.cover = d.cover }
         if (s.description ?? "").isEmpty { s.description = d.description }
         var (idx, at) = HGShelfPreview.startPoint(it, detail: d)
-        if let h = handoff, let j = d.episodes.firstIndex(where: { $0.vid == h.vid }) { idx = j; at = h.time }
+        var shared: HGPlayerHandoff?
+        if let h = handoff, let j = d.episodes.firstIndex(where: { $0.vid == h.0.vid }) {
+            idx = j; at = h.time; shared = h.0
+            at = max(at, h.0.player.currentTime().seconds.isFinite ? h.0.player.currentTime().seconds : at)
+        } else if let h = handoff { h.0.player.pause(); h.0.player.replaceCurrentItem(with: nil) }
         // 离线：断点那集没下，就从它往后第一集下好的开始
         if local != nil, let j = HGOffline.firstDownloaded(d.episodes, from: idx), j != idx { idx = j; at = 0 }
         preview.cancel()   // 等详情期间盒面可能又起播了，进播放页前再停一次
-        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at)
+        if shared != nil, local != nil, d.episodes[idx].vid != shared?.vid { shared = nil }
+        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared)
     }
 }
 
@@ -968,12 +986,44 @@ final class HGShelfPreview {
         return (min(d.episodes.count - 1, p?.episodeIndex ?? 0), p?.position ?? 0)
     }
 
-    /// 盒面正在放这部：返回放到的那一集和秒数（交给播放页接着放）
-    func handoff(for seriesID: String) -> (vid: String, time: Double)? {
-        guard id == seriesID, let p = player, let v = vid else { return nil }
+    @ObservationIgnored private var output: AVPlayerItemVideoOutput?
+
+    /// 盒面正在放这部：把这台播放器整个交给播放页（不停、不换片源），盒面这边放手
+    func handoff(for seriesID: String) -> (HGPlayerHandoff, time: Double)? {
+        guard id == seriesID, let p = player, let v = vid, let item = p.currentItem, let out = output,
+              let asset = item.asset as? AVURLAsset else { return nil }
         let t = p.currentTime().seconds
-        return (v, t.isFinite && t > 0 ? t : 0)
+        let h = HGPlayerHandoff(vid: v, player: p, item: item, output: out, asset: asset, loader: loader)
+        release()
+        return (h, t.isFinite && t > 0 ? t : 0)
     }
+
+    /// 播放页关了：把它那台播放器接回盒面，从播放页停下的地方接着放
+    func adopt(seriesID: String, _ h: HGPlayerHandoff) {
+        // 播放页里换了别的剧（播放页还开着）：不接回来，直接收掉
+        guard HGRootRouter.shared.player == nil else { h.player.pause(); h.player.replaceCurrentItem(with: nil); return }
+        cancel()
+        let p = h.player
+        p.isMuted = wasMuted
+        p.preventsDisplaySleepDuringVideoPlayback = false
+        loopObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: h.item, queue: .main) { [weak p] _ in
+            p?.seek(to: .zero); p?.play()
+        }
+        loader = h.loader; output = h.output; vid = h.vid
+        player = p; id = seriesID
+        if UIApplication.shared.applicationState == .active { p.play() }
+    }
+
+    /// 放手但不停（播放器已交给播放页）
+    private func release() {
+        gen += 1
+        if let o = loopObs { NotificationCenter.default.removeObserver(o) }
+        loopObs = nil
+        player = nil; id = nil; vid = nil; loader = nil; output = nil
+    }
+
+    /// 盒面在放这部
+    func isPlaying(_ seriesID: String) -> Bool { id == seriesID && player != nil }
 
     func cancel() {
         gen += 1
@@ -981,7 +1031,7 @@ final class HGShelfPreview {
         player?.replaceCurrentItem(with: nil)
         if let o = loopObs { NotificationCenter.default.removeObserver(o) }
         loopObs = nil
-        vid = nil
+        vid = nil; output = nil
         if player != nil || id != nil { withAnimation(.easeOut(duration: 0.25)) { player = nil; id = nil } }
         loader = nil
     }
@@ -1008,6 +1058,10 @@ final class HGShelfPreview {
         case .stream(let job): let l = HGStreamLoader(job); loader = l; asset = l.makeAsset()
         }
         let item = AVPlayerItem(asset: asset)
+        // 和播放页同一套：挂好取帧输出，点进去时这台播放器原样交过去
+        let out = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        item.add(out)
+        item.audioTimePitchAlgorithm = .timeDomain
         let p = AVPlayer(playerItem: item)
         p.isMuted = muted
         wasMuted = muted
@@ -1024,7 +1078,7 @@ final class HGShelfPreview {
             p?.seek(to: .zero); p?.play()
         }
         p.play()
-        player = p; id = it.id; vid = d.episodes[idx].vid
+        player = p; id = it.id; vid = d.episodes[idx].vid; output = out
     }
 }
 
