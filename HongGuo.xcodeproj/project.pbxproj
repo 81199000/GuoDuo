@@ -21,6 +21,7 @@
 		1964E69C378C58EA3B68D0FA /* LVCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 896BCAA251B484C3B456C3CC /* LVCore.swift */; };
 		19FC9B42D5463244E12BAF0A /* HGRailMeasure.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1789A12B0088CFC69C1422 /* HGRailMeasure.swift */; };
 		1DE989258E72ED5BFD0C9F78 /* hgcore.js in Resources */ = {isa = PBXBuildFile; fileRef = 536D20075F82248682811BB9 /* hgcore.js */; };
+		1DEA42C47FF69CFF60EF8AFD /* HGZoomHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66AF4A23611093BA147C4ADE /* HGZoomHost.swift */; };
 		213C1C18EB8F4FFB719BFE8A /* HGPlayerSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA57406A67917BE80FEAD71 /* HGPlayerSheets.swift */; };
 		2C7AF9B5F466D880B5605510 /* HGUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D308219684BFBD084EDD00CB /* HGUpdateTests.swift */; };
 		2D49E6F524693C86D59B6FA2 /* HGQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD71E355A58B2B6C7E1060F /* HGQuality.swift */; };
@@ -164,6 +165,7 @@
 		609E80C9D6B93455E1199D05 /* HGUpdateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGUpdateViews.swift; sourceTree = "<group>"; };
 		60E079683201F11611AB8979 /* HGDiscoverBoardsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGDiscoverBoardsTests.swift; sourceTree = "<group>"; };
 		634625D78E8B78169B5EE211 /* HGTVInstallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGTVInstallView.swift; sourceTree = "<group>"; };
+		66AF4A23611093BA147C4ADE /* HGZoomHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGZoomHost.swift; sourceTree = "<group>"; };
 		6DD84CA46862BBFCAF7442B3 /* HGStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGStream.swift; sourceTree = "<group>"; };
 		6E3E44C02B343DF5B884F2B7 /* HGDiscoverColumnsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGDiscoverColumnsTests.swift; sourceTree = "<group>"; };
 		713E6EDFF2D60896235A2A32 /* DYDuoLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDuoLayout.swift; sourceTree = "<group>"; };
@@ -359,6 +361,7 @@
 				634625D78E8B78169B5EE211 /* HGTVInstallView.swift */,
 				183665EC0E204BCC466345E5 /* HGTVRemoteView.swift */,
 				609E80C9D6B93455E1199D05 /* HGUpdateViews.swift */,
+				66AF4A23611093BA147C4ADE /* HGZoomHost.swift */,
 				3651DA074C1BFAA94247149F /* ODDouyinAccount.swift */,
 				CBBD41277BED062D269542F7 /* ODNotices.swift */,
 			);
@@ -623,6 +626,7 @@
 				43812D0C967124C6477C695F /* HGTrace.swift in Sources */,
 				142E749D3D81D1304CC2CD02 /* HGUpdateChecker.swift in Sources */,
 				9BBD61815E1592F7C5DC00E1 /* HGUpdateViews.swift in Sources */,
+				1DEA42C47FF69CFF60EF8AFD /* HGZoomHost.swift in Sources */,
 				828EF0ACED39D4092D79971F /* HongGuoApp.swift in Sources */,
 				1964E69C378C58EA3B68D0FA /* LVCore.swift in Sources */,
 				4A2430BE3F86C206D3DC1068 /* ODDouyinAccount.swift in Sources */,
