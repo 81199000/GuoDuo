@@ -886,11 +886,10 @@ struct HGShelfHome: View {
         }
     }
 
-    /// 停在一盒上 0.5 秒：盒面上静音放这部剧（续播的从断点放）
+    /// 停在一盒上就开始放（不再额外等：取详情、片源、缓冲本身就要时间）；续播的从断点放
     private func autoPreview() async {
         preview.cancel()
         guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen else { return }
-        try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled, playing == nil, autoplay else { return }
         await preview.start(it, muted: !sound)
     }
@@ -914,7 +913,7 @@ struct HGShelfHome: View {
     }
 }
 
-// MARK: - 停稳 0.5 秒的盒面片段
+// MARK: - 停稳后的盒面片段
 
 @MainActor @Observable
 final class HGShelfPreview {
@@ -1061,7 +1060,7 @@ struct HGShelfStage: View, Animatable {
     var position: CGFloat
     let items: [HGShelfItem]
     let geo: HGShelfGeometry
-    /// 停稳 0.5 秒后中间那盒上自动放的片段（只给这一盒）
+    /// 停稳后中间那盒上自动放的片段（只给这一盒）
     var video: AVPlayer? = nil
     var videoID: String? = nil
 
