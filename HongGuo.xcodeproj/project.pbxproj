@@ -35,6 +35,7 @@
 		49FA5DA4AEF09A647279EEAC /* HGConsolePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13E90C0DB3E0CB3C06EBC423 /* HGConsolePane.swift */; };
 		4A2430BE3F86C206D3DC1068 /* ODDouyinAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3651DA074C1BFAA94247149F /* ODDouyinAccount.swift */; };
 		4C9B1D54475DA87F7A8B4D7F /* HGTVRemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 183665EC0E204BCC466345E5 /* HGTVRemoteView.swift */; };
+		50971625912CFDEB89749C89 /* HGJumpWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DDE1DF4A7AF2BA4C5BD4FCE /* HGJumpWatch.swift */; };
 		5775BD7AB5FD261DA6D52D5F /* HGMediaCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0090B4685D32319D9E2379CC /* HGMediaCache.swift */; };
 		590870D3CB81D98F8361458B /* HGCastPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3991D02E06DBE0C7195F45F5 /* HGCastPicker.swift */; };
 		64E467E5DCBC4B78E2361A43 /* HGTabletopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AE9622D9B7714A7764A4FA /* HGTabletopTests.swift */; };
@@ -150,6 +151,7 @@
 		47D031FBB3C9275059558A96 /* HGSwipeFlashRec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGSwipeFlashRec.swift; sourceTree = "<group>"; };
 		49BFA89D516CC5604083F9B0 /* HGImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGImageCache.swift; sourceTree = "<group>"; };
 		4DD71E355A58B2B6C7E1060F /* HGQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGQuality.swift; sourceTree = "<group>"; };
+		4DDE1DF4A7AF2BA4C5BD4FCE /* HGJumpWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGJumpWatch.swift; sourceTree = "<group>"; };
 		4E3580BD644DA26273751BCE /* HGLoginSheetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGLoginSheetTests.swift; sourceTree = "<group>"; };
 		4F5E7CA87A880A2C1D3EFEDF /* PlayerGestureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerGestureView.swift; sourceTree = "<group>"; };
 		4FB216E63F437213FB239626 /* HGNativeCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGNativeCrypto.swift; sourceTree = "<group>"; };
@@ -322,6 +324,7 @@
 				7A0B2924EF8146BCC3B5DD83 /* HGCore.swift */,
 				9199F2CEBA29364EFC412E47 /* HGCoreUpdater.swift */,
 				49BFA89D516CC5604083F9B0 /* HGImageCache.swift */,
+				4DDE1DF4A7AF2BA4C5BD4FCE /* HGJumpWatch.swift */,
 				8F6C93B035ABEAD2EB863C24 /* HGKeychain.swift */,
 				B9AC4AB06DBF295A0ED6F9E4 /* HGLibrary.swift */,
 				0090B4685D32319D9E2379CC /* HGMediaCache.swift */,
@@ -595,6 +598,7 @@
 				C4DB5312880D8005BEB16E19 /* HGGestureGuide.swift in Sources */,
 				BE1C38368E5AF2D863BB7093 /* HGHomeView.swift in Sources */,
 				CA0B3DA840DD40FB27A7AD21 /* HGImageCache.swift in Sources */,
+				50971625912CFDEB89749C89 /* HGJumpWatch.swift in Sources */,
 				492C9A670DB13F9C06B7F011 /* HGKeychain.swift in Sources */,
 				BAC747AB7AF77014EE49FD13 /* HGLibrary.swift in Sources */,
 				5775BD7AB5FD261DA6D52D5F /* HGMediaCache.swift in Sources */,

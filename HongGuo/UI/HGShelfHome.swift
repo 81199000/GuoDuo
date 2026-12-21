@@ -1012,12 +1012,38 @@ final class HGShelfPreview {
     @ObservationIgnored private var output: AVPlayerItemVideoOutput?
     /// 播放页刚关、播放器还在交回来的路上：盒面别自己另起一段（会从旧断点放，看着往回跳）
     var awaitingReturn = false
+    /// 播放页关掉那一刻放到的位置（和当时的钟点）：接回后播放器若退回了关键帧，按它纠正
+    @ObservationIgnored private var expected: (t: Double, wall: CFTimeInterval)?
+    func expect(_ t: Double) { expected = t.isFinite ? (t, CACurrentMediaTime()) : nil }
+    @ObservationIgnored private var fixTask: Task<Void, Never>?
+
+    /// 接回后 2 秒内盯着：位置比该到的地方落后就精确跳回去（画面层重挂会让播放器从前一个关键帧重解）
+    private func guardRewind(_ p: AVPlayer) {
+        fixTask?.cancel()
+        guard let e = expected else { return }
+        expected = nil
+        fixTask = Task { @MainActor [weak p] in
+            var fixes = 0
+            for _ in 0..<25 {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard let p, !Task.isCancelled, p.rate > 0, fixes < 2 else { return }
+                let should = e.t + (CACurrentMediaTime() - e.wall) * Double(p.rate)
+                let now = p.currentTime().seconds
+                if now.isFinite, now < should - 0.25 {
+                    fixes += 1
+                    HGTrace.log("shelf 接回纠正 \(String(format: "%.2f→%.2f", now, should))")
+                    await p.seek(to: CMTime(seconds: should, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                }
+            }
+        }
+    }
 
     /// 盒面正在放这部：把这台播放器整个交给播放页（不停、不换片源），盒面这边放手
     func handoff(for seriesID: String) -> (HGPlayerHandoff, time: Double)? {
         guard id == seriesID, let p = player, let v = vid, let item = p.currentItem, let out = output,
               let asset = item.asset as? AVURLAsset else { return nil }
         let t = p.currentTime().seconds
+        HGTrace.log("shelf 交出播放器 t=\(String(format: "%.1f", t))")
         let h = HGPlayerHandoff(vid: v, player: p, item: item, output: out, asset: asset, loader: loader)
         release()
         return (h, t.isFinite && t > 0 ? t : 0)
@@ -1037,7 +1063,16 @@ final class HGShelfPreview {
         }
         loader = h.loader; output = h.output; vid = h.vid
         player = p; id = seriesID
+        HGJumpWatch.watch(p, "盒面接回")
+        HGTrace.log("shelf 接回播放器 t=\(String(format: "%.1f", p.currentTime().seconds)) rate=\(p.rate)")
         if UIApplication.shared.applicationState == .active { p.play() }
+        guardRewind(p)
+        for d in [0.3, 1.0, 2.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak p] in
+                guard let p else { return }
+                HGTrace.log("shelf 接回后 +\(d)s t=\(String(format: "%.1f", p.currentTime().seconds)) rate=\(p.rate)")
+            }
+        }
     }
 
     /// 放手但不停（播放器已交给播放页）
@@ -1053,6 +1088,7 @@ final class HGShelfPreview {
 
     func cancel() {
         gen += 1
+        fixTask?.cancel(); fixTask = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         if let o = loopObs { NotificationCenter.default.removeObserver(o) }
@@ -1093,6 +1129,7 @@ final class HGShelfPreview {
         wasMuted = muted
         if !muted { HGAudioSession.activate() }
         p.preventsDisplaySleepDuringVideoPlayback = false
+        HGTrace.log("shelf 盒面自己起播 ep\(idx + 1) at=\(Int(at)) awaiting=\(awaitingReturn)")
         if at > 3 { await p.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         guard my == gen, !Task.isCancelled else { return }
         // 加载途中已经退到后台：别在后台出声
@@ -1104,6 +1141,7 @@ final class HGShelfPreview {
             p?.seek(to: .zero); p?.play()
         }
         p.play()
+        HGJumpWatch.watch(p, "盒面")
         player = p; id = it.id; vid = d.episodes[idx].vid; output = out
     }
 }

@@ -371,6 +371,13 @@ final class HGPlaybackSession {
         // 要交还专辑架的：不暂停（停一下再接着放会顿、会回退一截），盒面先别自己起播，等 0.6 秒后接手这台
         if returnsToShelf && !pip.active && !pip.starting {
             HGShelfPreview.shared.awaitingReturn = true
+            // 记下关的这一刻放到哪：画面层一拆一挂，播放器会退回上一个关键帧重解（实测退 0.3~1 秒），盒面接回后按这个时间纠正
+            HGShelfPreview.shared.expect(player.currentTime().seconds)
+            // 真关了（不是转屏重建）：不等 0.6 秒，立刻交还盒面，中间不留空档
+            if HGRootRouter.shared.player == nil {
+                stop()
+                return
+            }
         } else {
             player.pause()
         }
@@ -453,6 +460,7 @@ final class HGPlaybackSession {
 
     func seek(to t: Double) {
         let target = max(0, min(duration, t))
+        HGTrace.log("player seek(to:) \(String(format: "%.2f→%.2f", player.currentTime().seconds, target))")
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         position = target
         clock.seek(target, playing: isPlaying, rate: Double(effectiveRate))
@@ -561,6 +569,7 @@ final class HGPlaybackSession {
         loadTask?.cancel(); danmakuTask?.cancel(); aheadTask?.cancel()
         primeObs?.invalidate(); primeObs = nil
         let handsBack = returnsToShelf && !pip.active && !pip.starting && player.currentItem != nil
+        HGTrace.log("player 交还盒面=\(handsBack) t=\(String(format: "%.1f", player.currentTime().seconds)) rate=\(player.rate)")
         if !handsBack { player.pause(); HGShelfPreview.shared.awaitingReturn = false }
         for s in [standby, prevSlot].compactMap({ $0 }) { s.player.pause(); s.player.replaceCurrentItem(with: nil) }
         standby = nil; prevSlot = nil
@@ -625,7 +634,13 @@ final class HGPlaybackSession {
             startAtForDanmaku = offset
             loadDanmaku(vid)
             swapIn(s, from: from)
+            HGTrace.log("full 转正时 t=\(String(format: "%.2f", player.currentTime().seconds)) offset=\(String(format: "%.2f", offset))")
+            HGJumpWatch.watch(player, "播放页")
+            // 从专辑架接过来的：盒面画面拆掉、播放页画面挂上时播放器会退回关键帧，按接手这一刻的位置纠正
+            let handT = player.currentTime().seconds
+            let fromShelf = returnsToShelf && from == i && handT.isFinite && abs(handT - offset) < 1.5
             activate(item: s.item, output: s.output, asset: s.asset, offset: offset)
+            if fromShelf { HGRewindGuard.arm(player, from: handT, tag: "进播放页") }
             prefetchAhead(from: i)
             return
         }
