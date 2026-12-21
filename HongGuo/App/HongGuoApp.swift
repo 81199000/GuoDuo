@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 final class HGAppDelegate: NSObject, UIApplicationDelegate {
@@ -101,9 +102,48 @@ struct HGSideTabRail: View {
     /// 播放页挂在根上，不挂在各个 tab 页上：外屏竖转横时系统把标签栏变竖栏、重建 tab 页，
     /// 挂在 tab 页上的播放页会被跟着拆掉重建（真机日志：一次转屏重建 4 遍 = 黑一下闪一下）
     var player: HGPlayerRequest?
-    /// 播放页从哪个盒子放大出来（专辑架停着的那盒）；nil = 普通从下往上弹
-    var zoomSource: String?
-    var zoomNS: Namespace.ID?
+    /// 专辑架点进来：播放页不弹新页，直接把盒面那块画面放大出来（见 HGZoomHost）；关掉时缩回盒子
+    var zoom: HGZoom?
+    /// 专辑架中间那盒在屏幕上的位置（放大起点 / 缩回终点）
+    var boxRect: CGRect = .zero
+    /// 没有播放页、也没在放大缩小：专辑架盒面可以自己放片段
+    var idle: Bool { player == nil && zoom == nil }
+
+    func beginZoom(player p: AVPlayer?, output: AVPlayerItemVideoOutput?, cover: URL?) {
+        zoom = HGZoom(from: boxRect, player: p, frame: HGZoom.grab(p, output), cover: cover,
+                      readyAfter: Date().addingTimeInterval(0.42))
+        DispatchQueue.main.async {
+            withAnimation(.spring(duration: 0.42, bounce: 0.08)) { self.zoom?.expanded = true }
+        }
+    }
+
+    /// 还没进播放页就要收回（取详情失败）
+    func cancelZoom(then: @escaping () -> Void = {}) {
+        guard zoom != nil else { then(); return }
+        zoom?.from = boxRect
+        withAnimation(.spring(duration: 0.36, bounce: 0)) { zoom?.expanded = false } completion: {
+            self.zoom = nil; then()
+        }
+    }
+
+    /// 播放页关掉：同一台播放器立刻交回盒面接着放，画面跟着缩回盒子里
+    func closeZoom() {
+        guard var z = zoom, let r = player else { player = nil; zoom = nil; return }
+        let s = HGPlaybackSession.session(for: r)
+        z.player = s.player
+        z.frame = HGZoom.grab(s.player, s.videoOutput) ?? z.frame
+        z.from = boxRect
+        z.cardShown = true
+        zoom = z
+        player = nil
+        s.returnsToShelf = true
+        s.stop()   // stop 里把播放器交还专辑架（不等 0.6 秒、不暂停）
+        DispatchQueue.main.async {
+            withAnimation(.spring(duration: 0.38, bounce: 0)) { self.zoom?.expanded = false } completion: {
+                self.zoom = nil
+            }
+        }
+    }
     /// 推荐页横屏返回键 → 切到发现
     var tabRequest: HGRootTab?
     /// 下胶囊「更多」在普通页：打开设置
@@ -167,6 +207,8 @@ extension EnvironmentValues {
     @Entry var hgRailEnterAt: Date? = nil
     /// 推荐是不是当前选中的 tab（TabView 会把没选中的页也挂着，不能靠 onAppear 判断）
     @Entry var hgFeedFront = false
+    /// 播放页的关闭键：从专辑架放大出来的播放页不是弹出页，关闭 = 缩回盒子
+    @Entry var hgClosePlayer: (() -> Void)? = nil
 }
 
 extension HGRootTab {
@@ -200,7 +242,6 @@ struct HGRootView: View {
     /// 冷启动在发现页（推荐要等 10 部备好才能进；初值是 .feed 的话推荐页会先挂出来偷偷开播、自己往下滑）
     @State private var tab: HGRootTab = .discover
     @State private var router = HGRootRouter.shared
-    @Namespace private var zoomNS
     @State private var feed = HGFeedModel.shared
     @State private var storageDemo = false
     /// 启动检查到的新版本（DouDuo 同款：关掉 / 去更新后这个版本不再自动弹）
@@ -295,15 +336,12 @@ struct HGRootView: View {
             }
             // 统一通知：新通知打开 App 弹一次（屏幕上有更新提示 / 播放器时先不弹）
             .modifier(ODNoticeHost(accent: HGTheme.accent))
-            .fullScreenCover(item: $router.player, onDismiss: { router.zoomSource = nil }) { r in
-                // 专辑架点进来：从那个盒子放大出来，关掉时缩回盒子里（同一台播放器，画面不断）
-                if let src = router.zoomSource {
-                    HGPlayerScreen(request: r).navigationTransition(.zoom(sourceID: src, in: zoomNS))
-                } else {
-                    HGPlayerScreen(request: r)
-                }
+            // 专辑架点进来的不走这里：在 HGZoomHost 里从盒子放大出来
+            .overlay { HGZoomHost().allowsHitTesting(router.zoom != nil) }
+            .fullScreenCover(item: Binding(get: { router.zoom == nil ? router.player : nil },
+                                           set: { if $0 == nil, router.zoom == nil { router.player = nil } })) { r in
+                HGPlayerScreen(request: r)
             }
-            .onAppear { router.zoomNS = zoomNS }
             .onChange(of: tab) { _, t in HGTrace.log("ui 切到 \(t.rawValue)") }
             .onChange(of: router.tabRequest) { _, t in
                 if let t { tab = t; router.tabRequest = nil }

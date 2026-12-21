@@ -319,13 +319,11 @@ struct HGShelfHome: View {
                                      video: preview.player, videoID: preview.id)
                             .frame(width: size.width, height: size.height, alignment: .topLeading)
                             .overlay(alignment: .topLeading) {
-                                // 中间那盒 = 播放页放大的起点 / 缩回的终点
-                                if let ns = router.zoomNS, let it = selectedItem {
-                                    Color.clear.frame(width: g.w, height: g.h)
-                                        .matchedTransitionSource(id: it.id, in: ns) { $0.clipShape(RoundedRectangle(cornerRadius: 6)) }
-                                        .position(g.center)
-                                        .allowsHitTesting(false)
-                                }
+                                // 中间那盒在屏幕上的位置 = 播放页放大的起点 / 缩回的终点
+                                Color.clear.frame(width: g.w, height: g.h)
+                                    .position(g.center)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { router.boxRect = $0 }
+                                    .allowsHitTesting(false)
                             }
                             .allowsHitTesting(false)
                             // 横屏：两边的盒子只在左半块里，不钻到信息栏底下
@@ -385,7 +383,7 @@ struct HGShelfHome: View {
         .task(id: category.id) { await loadCategory() }
         .task(id: selectedItem?.id) { await loadTint() }
         .task(id: settledID) { await loadInfo() }
-        .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.player == nil)") { await autoPreview() }
+        .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.idle)") { await autoPreview() }
         .onChange(of: category.id) { _, _ in position = 0; anchorID = nil; frozenOrder = continueItems.map(\.series_id) }
         .onChange(of: continueItems.map(\.series_id)) { old, ids in
             // 冻结用变化前的顺序（变化后的已经把刚看的挪到最前了）
@@ -403,7 +401,7 @@ struct HGShelfHome: View {
         .onChange(of: autoplay) { _, on in if !on { preview.cancel() } }
         .onDisappear {
             // 只是盖上了播放页（专辑页还在底下）：盒面那台播放器已经交给播放页，顺序也别动
-            guard router.player == nil else { return }
+            guard router.idle else { return }
             preview.cancel(); frozenOrder = []
         }
         .navigationDestination(item: $openSeries) { HGDetailView(series: $0) }
@@ -929,7 +927,7 @@ struct HGShelfHome: View {
         // 从播放页退回来：盒面已经接回了那台播放器在放，别重来
         if preview.isPlaying(it.id) { return }
         preview.cancel()
-        guard !Task.isCancelled, playing == nil, HGRootRouter.shared.player == nil, autoplay else { return }
+        guard !Task.isCancelled, playing == nil, HGRootRouter.shared.idle, autoplay else { return }
         await preview.start(it, muted: !sound)
     }
 
@@ -939,11 +937,14 @@ struct HGShelfHome: View {
         // 盒面正在放这部：记下放到哪一集哪一秒，点进去接着放，不从头来
         let handoff = preview.handoff(for: it.id)
         if handoff == nil { preview.cancel() }
+        // 不等取详情：点下去这块画面立刻放大（还是那台播放器在放）
+        router.beginZoom(player: handoff?.0.player, output: handoff?.0.output, cover: it.series.coverURL)
         let local = offlineMode ? offline.detail(it.series.id) : nil
         var fetched = local
         if fetched == nil { fetched = try? await HGAPI.detail(it.series.id) }
         guard let d = fetched, !d.episodes.isEmpty else {
-            if let h = handoff { h.0.player.pause(); h.0.player.replaceCurrentItem(with: nil) }
+            let sid = it.id
+            router.cancelZoom { if let h = handoff { HGShelfPreview.shared.adopt(seriesID: sid, h.0) } }
             openSeries = it.series; return
         }
         var s = it.series
@@ -960,7 +961,7 @@ struct HGShelfHome: View {
         if local != nil, let j = HGOffline.firstDownloaded(d.episodes, from: idx), j != idx { idx = j; at = 0 }
         preview.cancel()   // 等详情期间盒面可能又起播了，进播放页前再停一次
         if shared != nil, local != nil, d.episodes[idx].vid != shared?.vid { shared = nil }
-        router.zoomSource = it.id
+        if shared == nil { router.zoom?.player = nil }
         playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared)
     }
 }
@@ -993,7 +994,7 @@ final class HGShelfPreview {
             },
             nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
-                    guard let p = HGShelfPreview.shared.player, HGRootRouter.shared.player == nil else { return }
+                    guard let p = HGShelfPreview.shared.player, HGRootRouter.shared.idle else { return }
                     p.isMuted = HGShelfPreview.shared.wasMuted
                     p.play()
                 }
@@ -1102,7 +1103,7 @@ final class HGShelfPreview {
         // 加载途中已经退到后台：别在后台出声
         guard UIApplication.shared.applicationState == .active else { return }
         // 已经点进播放页了：盒面别再出声
-        guard HGRootRouter.shared.player == nil else { return }
+        guard HGRootRouter.shared.idle else { return }
         // 放完从头再来（盒面上一直有画面）
         loopObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak p] _ in
             p?.seek(to: .zero); p?.play()
@@ -1115,13 +1116,16 @@ final class HGShelfPreview {
 /// 盒面上的视频：首帧出来才淡入，没出来前露的还是封面
 struct HGShelfVideo: UIViewRepresentable {
     let player: AVPlayer
-    func makeUIView(context: Context) -> PlayerView { let v = PlayerView(); v.isUserInteractionEnabled = false; v.attach(player); return v }
+    /// 放大 / 缩回那块：不淡入（底下垫着同一帧）
+    var fade = true
+    func makeUIView(context: Context) -> PlayerView { let v = PlayerView(); v.fade = fade; v.isUserInteractionEnabled = false; v.attach(player); return v }
     func updateUIView(_ v: PlayerView, context: Context) { v.attach(player) }
 
     final class PlayerView: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
         private var ready: NSKeyValueObservation?
+        var fade = true
         func attach(_ p: AVPlayer) {
             guard playerLayer.player !== p else { return }
             playerLayer.videoGravity = .resizeAspectFill
@@ -1129,7 +1133,12 @@ struct HGShelfVideo: UIViewRepresentable {
             alpha = 0
             ready = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] l, _ in
                 guard l.isReadyForDisplay else { return }
-                DispatchQueue.main.async { UIView.animate(withDuration: 0.6) { self?.alpha = 1 } }
+                // 正在放的（从播放页接回来）：直接显示，不慢慢淡入
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let quick = !self.fade || l.player?.timeControlStatus == .playing
+                    UIView.animate(withDuration: quick ? 0.1 : 0.6) { self.alpha = 1 }
+                }
             }
         }
     }

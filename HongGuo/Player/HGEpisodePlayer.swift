@@ -357,13 +357,15 @@ final class HGPlaybackSession {
 
     private var started = false
     /// 播放器是从专辑架接过来的：关掉播放页时把当前这台还给专辑架接着放
-    private var returnsToShelf = false
+    var returnsToShelf = false
     private(set) var stopped = false
     private var pendingStop: Task<Void, Never>?
     private var playingBeforeHide = false
 
     /// 播放页消失：可能只是横竖屏切换时重建（马上又出现），先停声音，0.6 秒内没回来才真正停掉
     func hide() {
+        // 已经停了（缩回专辑架时播放器已交还盒面）：别再去暂停它
+        guard !stopped else { return }
         playingBeforeHide = isPlaying
         player.pause()
         pendingStop?.cancel()
