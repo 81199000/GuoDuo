@@ -57,6 +57,10 @@ struct HGConsolePane: View {
     @State private var boostOn = false
     /// 上一下单击是不是切了播放（双击点赞时要撤回）
     @State private var tapToggled = false
+    @AppStorage(HGTapGuard.key) private var tapGuard = false
+    /// 防误触：单击后触控板中间的暂停键正露着
+    @State private var tapKey = false
+    @State private var tapKeyTask: Task<Void, Never>?
     @State private var hint = false
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     @AppStorage(DYDanmakuPolicy.densityKey) private var danmakuDensity = DYDanmakuPolicy.Density.standard.rawValue
@@ -65,7 +69,7 @@ struct HGConsolePane: View {
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
 
-    enum Sub { case quality, rate, danmaku }
+    enum Sub { case quality, rate, danmaku, sleep }
     enum Adjust { case brightness, volume }
 
     private static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
@@ -100,6 +104,14 @@ struct HGConsolePane: View {
                     if hint {
                         hintView.padding(.top, creaseTop + 12)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .transition(.opacity)
+                    }
+                    // 防误触：按钮放在触控板空白处正中，让开下面常驻的按钮；选项展开时先不出
+                    if tapGuard, sub == nil, session.failed == nil, tapKey || session.userPaused {
+                        HGPlayKey(paused: session.userPaused, background: .white.opacity(0.16)) { session.togglePlay(); hideTapKey() }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(.top, creaseTop)
+                            .padding(.bottom, showButtons ? bottomPad + 166 : 0)
                             .transition(.opacity)
                     }
                     VStack(spacing: 10) {
@@ -159,12 +171,13 @@ struct HGConsolePane: View {
                 if locked { showLockHint(); return }
                 if sub != nil { sub = nil; return }
                 guard !seeking else { return }
-                session.togglePlay(); tapToggled = true
+                if tapGuard { guardTap() } else { session.togglePlay() }
+                tapToggled = true
             },
             onDoubleTap: {
                 guard tapToggled, !locked else { return }
                 tapToggled = false
-                session.togglePlay()   // 撤回第一下的暂停
+                if tapGuard { hideTapKey() } else { session.togglePlay() }   // 撤回第一下的暂停
                 if !library.isLiked(session.episode.vid) { library.toggleLike(session.episode.vid, series: session.series) }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onLikeBurst()
@@ -248,6 +261,24 @@ struct HGConsolePane: View {
         .accessibilityValue("\(Int(session.position))")
     }
 
+    /// 等一下确认不是双击再出按钮：按钮就在正中，出早了双击的第二下会点到它
+    private func guardTap() {
+        guard !session.userPaused else { return }
+        let show = !tapKey
+        tapKeyTask?.cancel()
+        tapKeyTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.15)) { tapKey = show }
+            guard show else { return }
+            try? await Task.sleep(for: .seconds(HGTapGuard.hideSeconds))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { tapKey = false }
+        }
+    }
+
+    private func hideTapKey() { tapKeyTask?.cancel(); tapKey = false }
+
     private func beginSeek() {
         seeking = true; anchor = session.position; target = anchor; sub = nil
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -297,10 +328,16 @@ struct HGConsolePane: View {
                          on: sub == .rate, id: "hg.console.rate") { toggleSub(.rate) }
                     tile(danmakuOn ? "text.bubble" : "text.bubble.badge.xmark", danmakuOn ? "弹幕" : "弹幕关",
                          on: sub == .danmaku, id: "hg.console.danmakuButton") { toggleSub(.danmaku) }
+                    tile("timer", sleepTimer.title, on: sub == .sleep || sleepTimer.active, id: "hg.console.sleep") { toggleSub(.sleep) }
                     tile(fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
                          fillWidth ? "完整画面" : "铺满", id: "hg.console.fill") { onToggleFill() }
                     tile("arrow.up.left.and.arrow.down.right.rectangle", "沉浸式", on: immersive, id: "hg.console.immersive") {
                         onToggleImmersive()
+                    }
+                    tile("hand.raised.slash", "防误触", on: tapGuard, id: "hg.console.tapGuard") {
+                        hideTapKey()
+                        tapGuard.toggle()
+                        flash(tapGuard ? "防误触：单击出按钮，点按钮才暂停" : "已关闭防误触")
                     }
                     tile(deskLight ? "light.max" : "light.min", "环境光", on: deskLight, id: "hg.console.ambient") {
                         withAnimation(.easeOut(duration: 0.3)) { deskLight.toggle() }
@@ -353,6 +390,8 @@ struct HGConsolePane: View {
         .frame(height: 52)
     }
 
+    private var sleepTimer: HGSleepTimer { .shared }
+
     private func toggleSub(_ s: Sub) { sub = sub == s ? nil : s }
 
     @ViewBuilder private func subPanel(_ s: Sub) -> some View {
@@ -379,6 +418,23 @@ struct HGConsolePane: View {
                 HStack(spacing: 6) {
                     ForEach(Self.rates, id: \.self) { r in
                         choice(String(format: "%g×", r), on: r == session.rate, id: "hg.console.rate.\(r)") { session.setRate(r) }
+                    }
+                }
+            case .sleep:
+                HStack {
+                    Text("定时关闭").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    choice("不定时", on: !sleepTimer.active, id: "hg.console.sleep.off") { sleepTimer.set(.off) }
+                        .frame(width: 80)
+                }
+                optionRow("分钟后") {
+                    ForEach(HGSleepTimer.minuteOptions, id: \.self) { m in
+                        choice("\(m) 分", on: sleepTimer.mode == .minutes(m), id: "hg.console.sleep.m\(m)") { sleepTimer.set(.minutes(m)) }
+                    }
+                }
+                optionRow("看完") {
+                    ForEach(HGSleepTimer.episodeOptions, id: \.self) { n in
+                        choice(HGSleepTimer.episodeTitle(n), on: sleepTimer.mode == .episodes(n), id: "hg.console.sleep.e\(n)") { sleepTimer.set(.episodes(n)) }
                     }
                 }
             case .danmaku:
@@ -473,7 +529,7 @@ struct HGConsolePane: View {
                 Text("双指左滑：详情　双指右滑：返回")
                 Text("双指双击：铺满 / 完整画面")
                 Text("单指左边上下滑：亮度　右边：音量")
-                Text("单击暂停 / 继续　双击点赞　长按 2×")
+                Text(tapGuard ? "单击出暂停键　双击点赞　长按 2×" : "单击暂停 / 继续　双击点赞　长按 2×")
             }
             .font(.caption).foregroundStyle(.white.opacity(0.75))
         }

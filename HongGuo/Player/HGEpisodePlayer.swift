@@ -285,6 +285,7 @@ final class HGPlaybackSession {
         }
         watchAwake()
         attachObservers()
+        HGSleepTimer.shared.register(self)
     }
     private var bgObserver: NSObjectProtocol?
     private var resignObserver: NSObjectProtocol?
@@ -450,12 +451,32 @@ final class HGPlaybackSession {
         guard episodes.indices.contains(i), i != index else { return }
         save(force: true)
         lockedBoost = false
+        sleepHold = false
         load(i, at: 0)
     }
     func next() { if hasNext { go(to: index + 1) } }
     func previous() { if index > 0 { go(to: index - 1) } }
 
+    /// 定时关闭触发后按住不放：片源加载完也不自动起播；用户自己点播放 / 换集才解除
+    private var sleepHold = false
+    var soundingOrLoading: Bool {
+        // pausedOnResign：拉着控制中心时只是临时停住，回来会自动接着放
+        !suspended && !stopped && (player.timeControlStatus != .paused || (pausedOnResign && isPlaying) || (status != nil && !userPaused))
+    }
+
+    func holdForSleep() {
+        sleepHold = true
+        pausedOnResign = false
+        player.pause()
+        isPlaying = false
+        userPaused = true
+        clock.userToggle(position, playing: false, rate: Double(effectiveRate))
+        save(force: true)
+        updateNowPlaying()
+    }
+
     func togglePlay() {
+        sleepHold = false
         if player.timeControlStatus == .paused { player.playImmediately(atRate: effectiveRate) } else { player.pause() }
         isPlaying = player.timeControlStatus != .paused
         userPaused = !isPlaying
@@ -484,7 +505,7 @@ final class HGPlaybackSession {
         updateNowPlaying()
     }
 
-    func retry() { load(index, at: position) }
+    func retry() { sleepHold = false; load(index, at: position) }
 
     /// 换清晰度：记住设置，当前这集从原进度按新档位重新加载；预备好的下一集 / 上一集也作废重备
     func setQuality(_ q: HGQuality) {
@@ -542,6 +563,7 @@ final class HGPlaybackSession {
     func resumeIfSuspended() {
         guard suspended else { return }
         suspended = false
+        sleepHold = false
         setupRemoteCommands()   // 上一部 stop() 会清掉所有远程按键，前台这部重新挂上
         updateNowPlaying()
         guard player.currentItem != nil, failed == nil else { return }
@@ -660,7 +682,7 @@ final class HGPlaybackSession {
         setDisplayReady(false, for: player)
         if episodes[i].locked == true {
             status = nil; failed = "本集在来源平台需要解锁，暂不能播放"
-            if feedMode { onFeedEnd?() }
+            if feedMode && !sleepHold { onFeedEnd?() }
             return
         }
         startAtForDanmaku = offset
@@ -695,7 +717,7 @@ final class HGPlaybackSession {
                 self.status = nil
                 self.failed = error.localizedDescription
                 // 推荐流：放不了的（只有 ByteVC2、要解锁、取源失败）直接跳下一部，不停在报错页
-                if self.feedMode { self.onFeedEnd?() }
+                if self.feedMode && !self.sleepHold { self.onFeedEnd?() }
             }
         }
     }
@@ -882,6 +904,7 @@ final class HGPlaybackSession {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if HGSleepTimer.shared.episodeEnded() { self.stopAtEpisodeEnd(); return }
                 if self.feedMode { self.isPlaying = false; self.onFeedEnd?(); return }
                 if self.hasNext { self.next() } else {
                     self.save(force: true, finished: true); self.isPlaying = false
@@ -918,7 +941,12 @@ final class HGPlaybackSession {
             player.seek(to: CMTime(seconds: offset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         }
         status = nil
-        if suspended {
+        if !suspended && sleepHold {
+            player.pause()
+            isPlaying = false
+            userPaused = true
+            clock.seek(offset, playing: false, rate: Double(effectiveRate))
+        } else if suspended {
             isPlaying = false
             clock.seek(offset, playing: false, rate: Double(effectiveRate))
             prime(item)
@@ -929,6 +957,20 @@ final class HGPlaybackSession {
         }
         save(force: true)
         updateNowPlaying()
+    }
+
+    /// 看完指定集数：切到下一集停在开头（记录也落在下一集）；没有下一集就回到本集开头
+    private func stopAtEpisodeEnd() {
+        sleepHold = true
+        if !feedMode && hasNext {
+            save(force: true)
+            lockedBoost = false
+            load(index + 1, at: 0)
+        } else {
+            save(force: true, finished: true)
+            seek(to: 0)
+            holdForSleep()
+        }
     }
 
     /// 边下边播时数据没跟上：automaticallyWaitsToMinimizeStalling=false 的播放器缓冲一空就自己停（rate 归 0）、

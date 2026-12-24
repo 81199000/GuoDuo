@@ -139,21 +139,6 @@ struct HGMarkdownView: View {
     }
 }
 
-/// 「设置」里的「关于」：只留一行入口（右边显示版本号），点进去是详情页
-struct HGAboutSection: View {
-    var body: some View {
-        Section {
-            NavigationLink { HGAboutScreen() } label: {
-                HGSettingRow(icon: "info.circle.fill", tint: HGTheme.settingGray, title: "关于果多") {
-                    Text("v\(HGUpdateChecker.currentVersion)").font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
-                }
-            }
-            .accessibilityIdentifier("hg.about.entry")
-        } header: { Text("关于") }
-        .listRowBackground(HGTheme.groupedRow)
-    }
-}
-
 /// 关于详情：版本 / 检查更新、开源仓库、开源致谢（取源核心 hongguo-drama + 参考实现绿果TV + DouDuo）、协议
 struct HGAboutScreen: View {
     private enum CheckState: Equatable { case idle, checking, upToDate(String), failed(String) }

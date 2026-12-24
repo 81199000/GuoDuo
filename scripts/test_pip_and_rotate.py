@@ -33,7 +33,7 @@ setori = screen.split("private func setOrientation(landscape on: Bool) {", 1)[1]
 check("HGOrientation.manualMask = on ? .landscape : nil" in setori, "Duo：点横屏锁定、点竖屏解锁")
 gone = screen.split("static func playerDisappeared()", 1)[1][:600]
 check("manualMask = nil" in gone, "离开播放页自动解锁")
-check(app.index("HGOrientation.frozenMask") < app.index("HGOrientation.manualMask") < app.index("isDuoHardware ||"),
-      "方向优先级：触控板冻结 > 手动横屏 > Duo 跟重力感应")
+check(app.index("HGOrientation.frozenMask") < app.index("HGOrientation.manualMask") < app.index("return [.portrait, .landscapeLeft, .landscapeRight]"),
+      "方向优先级：触控板冻结 > 手动横屏 > 跟重力感应")
 print(f"checks failed={fail}")
 sys.exit(1 if fail else 0)

@@ -89,7 +89,7 @@ struct HGMineView: View {
                 }
                 Spacer(minLength: 0)
                 // 遥控果多 TV：跟扫一扫并排，不用钻进设置
-                NavigationLink { HGTVRemoteView() } label: {
+                NavigationLink { DTVRemoteScreen() } label: {
                     Image(systemName: "appletvremote.gen4").font(.system(size: 21, weight: .regular))
                         .foregroundStyle(HGTheme.textPrimary)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -824,44 +824,20 @@ extension HGCloudHistoryRow {
     }
 }
 
-/// 设置：苹果「设置」同款——分组列表、统一分组定色图标块（5 个系统色）、绿色开关，按「外观 / 播放 / 缓存 / 账号」分组，
-/// 首页样式改叫「首页主题」（奈飞 / 红果），储存空间改叫「缓存管理」并直接显示当前缓存占用
+/// 设置：苹果「设置」同款——分组列表、统一分组定色图标块（5 个系统色）、绿色开关。
+/// 首页只留常用项和分类入口，细项在各自的二级页（下面的 HG*SettingsPage）。
 struct HGMineSettings: View {
     let signedIn: Bool
     let onLogout: () -> Void
-    @AppStorage("hg.bgPlay.v2") private var bgPlay = false
-    @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.shelf.rawValue
     @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
-    @AppStorage("hg.danmaku.on") private var danmakuOn = true
-    @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
-    @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
-    @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
-    @AppStorage(HGCameraCutout.key) private var cameraRing = true
-    @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
-    @AppStorage(HGNavPlacement.insetKey) private var navExtraInset = 0.0
-    @State private var gestureGuide = false
-    @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
-    @AppStorage(HGTwoFingerChoice.upKey) private var twoUp = HGTwoFingerChoice.upDefault.rawValue
-    @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
-    @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
     @ObservedObject private var notices = ODNoticeStore.shared
 
-    var body: some View {
-        settingsList
-            .overlay {
-                if gestureGuide {
-                    HGGestureGuideCard(items: HGGestureGuide.items(up: HGTwoFingerChoice(rawValue: twoUp) ?? .more,
-                                                                   down: HGTwoFingerChoice(rawValue: twoDown) ?? .immersive),
-                                       onDone: { withAnimation(.easeOut(duration: 0.2)) { gestureGuide = false } })
-                        .transition(.opacity)
-                }
-            }
-    }
+    private var unread: Int { feedback.unreadCount + notices.unread }
 
-    private var settingsList: some View {
+    var body: some View {
         List {
             Section {
                 HGSettingRow(icon: "circle.lefthalf.filled", tint: HGTheme.settingGray, title: "外观") {
@@ -878,7 +854,7 @@ struct HGMineSettings: View {
                         Text("专辑").tag(HGHomeStyle.shelf.rawValue)
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 180)
+                    .frame(width: 164)
                     .accessibilityIdentifier("hg.home.style")
                 }
             } header: { Text("外观") } footer: {
@@ -889,6 +865,123 @@ struct HGMineSettings: View {
             .listRowBackground(HGTheme.groupedRow)
 
             Section {
+                NavigationLink { HGPlaybackSettingsPage() } label: {
+                    HGSettingRow(icon: "play.rectangle.fill", tint: HGTheme.settingOrange, title: "播放与沉浸",
+                                 subtitle: "环境光、听书、锁屏卡片、进度圈") { EmptyView() }
+                }
+                .accessibilityIdentifier("hg.settings.group.playback")
+                NavigationLink { HGDanmakuSettingsPage() } label: {
+                    HGSettingRow(icon: "text.bubble.fill", tint: HGTheme.settingOrange, title: "弹幕",
+                                 subtitle: "开关、行数、位置") { EmptyView() }
+                }
+                .accessibilityIdentifier("hg.settings.group.danmaku")
+                NavigationLink { HGMenuSettingsPage() } label: {
+                    HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: "菜单与手势",
+                                 subtitle: "胶囊颜色和位置、双指滑动、手势说明") { EmptyView() }
+                }
+                .accessibilityIdentifier("hg.settings.group.menu")
+            } header: { Text("播放") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                NavigationLink { DYStorageScreen() } label: {
+                    HGSettingRow(icon: "externaldrive.fill", tint: HGTheme.settingGreen, title: "缓存管理", subtitle: "封面、播放缓存") {
+                        if let cacheBytes {
+                            Text(ByteCountFormatter.string(fromByteCount: cacheBytes, countStyle: .file))
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("hg.settings.cache")
+            } header: { Text("存储") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                NavigationLink { HGTVSettingsPage() } label: {
+                    HGSettingRow(icon: "tv.fill", tint: HGTheme.settingBlue, title: "电视与壁纸",
+                                 subtitle: "遥控器、安装到电视、桌面、壁纸广场") { EmptyView() }
+                }
+                .accessibilityIdentifier("hg.settings.group.tv")
+            } header: { Text("电视") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                NavigationLink { HGHelpSettingsPage() } label: {
+                    HGSettingRow(icon: "exclamationmark.bubble.fill", tint: HGTheme.settingBlue, title: "反馈与通知",
+                                 subtitle: "问题反馈、处理进度、新功能") {
+                        if unread > 0 {
+                            Text("\(unread)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.white)
+                                .frame(minWidth: 20, minHeight: 20).background(Color.red, in: Capsule())
+                        }
+                    }
+                }
+                .accessibilityIdentifier("hg.settings.group.help")
+                NavigationLink { HGAboutScreen() } label: {
+                    HGSettingRow(icon: "info.circle.fill", tint: HGTheme.settingGray, title: "关于果多") {
+                        Text("v\(HGUpdateChecker.currentVersion)").font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
+                    }
+                }
+                .accessibilityIdentifier("hg.about.entry")
+            } header: { Text("关于") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            if signedIn {
+                Section {
+                    Button(role: .destructive, action: onLogout) {
+                        Text("退出红果账号").frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("hg.mine.logout")
+                }
+                .listRowBackground(HGTheme.groupedRow)
+            }
+        }
+        .modifier(HGSettingsPage(title: "设置", large: true))
+        // 等页面弹出动画走完再扫，且用低优先级，别和滑动、动画抢 CPU / 磁盘
+        .task(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            await loadCacheSize()
+        }
+    }
+
+    /// 只算缓存（封面 + 播放缓存 + 半截下载），不含 App 本体
+    private func loadCacheSize() async {
+        guard let u = try? await DYStorageFiles.shared.scan(includeApp: false) else { return }
+        cacheBytes = [.video, .images, .web].reduce(Int64(0)) { $0 + (u.categories[$1] ?? 0) }
+    }
+}
+
+/// 设置首页和二级页的公共外观
+private struct HGSettingsPage: ViewModifier {
+    let title: String
+    let large: Bool
+    func body(content: Content) -> some View {
+        content
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(HGTheme.groupedBackground)
+            // 苹果设置同款：菜单当前值灰色，开关绿色
+            .tint(HGTheme.textSecondary)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(large ? .large : .inline)
+    }
+}
+
+/// 设置 → 播放与沉浸
+private struct HGPlaybackSettingsPage: View {
+    @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
+    @AppStorage("hg.bgPlay.v2") private var bgPlay = false
+    @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
+    @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
+    @AppStorage(HGCameraCutout.key) private var cameraRing = true
+    @AppStorage(HGCameraCutout.innerStatusKey) private var innerStatus = false
+    @AppStorage(HGRingTint.key) private var ringTintRaw = HGRingTint.fallback.rawValue
+
+    var body: some View {
+        List {
+            Section {
                 HGSettingRow(icon: "sun.max.fill", tint: HGTheme.settingOrange, title: "环境光") {
                     Picker("环境光", selection: $ambientLevel) {
                         ForEach(DYVideoAmbient.levels, id: \.self) { Text(DYVideoAmbient.title($0)).tag($0) }
@@ -896,6 +989,60 @@ struct HGMineSettings: View {
                     .labelsHidden()
                     .accessibilityIdentifier("hg.settings.ambient")
                 }
+                HGSettingRow(icon: "headphones", tint: HGTheme.settingOrange, title: "听书模式", subtitle: "退出 App 后继续播放声音") {
+                    Toggle("听书模式", isOn: $bgPlay).labelsHidden().tint(HGTheme.toggleOn)
+                }
+                HGSettingRow(icon: "bell.badge.fill", tint: HGTheme.settingOrange, title: "锁屏播放卡片",
+                             subtitle: "关闭后灵动岛、锁屏、通知中心不再显示正在播放，耳机按键也不控制播放") {
+                    Toggle("锁屏播放卡片", isOn: $nowPlayingCard).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.nowPlayingCard")
+                }
+            } header: { Text("播放") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                HGSettingRow(icon: "arrow.up.left.and.arrow.down.right", tint: HGTheme.settingOrange, title: "自动沉浸式",
+                             subtitle: "播放 5 秒自动隐藏菜单，暂停时显示") {
+                    Toggle("自动沉浸式", isOn: $autoImmersive).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.autoImmersive")
+                }
+                .onChange(of: autoImmersive) { _, _ in HGImmersive.shared.override = nil }
+                HGSettingRow(icon: "circle.dashed", tint: HGTheme.settingOrange, title: "灵动岛进度圈",
+                             subtitle: "沉浸式播放时，进度绕着灵动岛 / 前摄画一圈") {
+                    Toggle("灵动岛进度圈", isOn: $cameraRing).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.cameraRing")
+                }
+                if DYDuoMetrics.isDuoHardware {
+                    HGSettingRow(icon: "clock.fill", tint: HGTheme.settingOrange, title: "内屏显示时间信号",
+                                 subtitle: "展开内屏沉浸式播放时保留时间和信号，进度绕着它画一圈") {
+                        Toggle("内屏显示时间信号", isOn: $innerStatus).labelsHidden().tint(HGTheme.toggleOn)
+                            .accessibilityIdentifier("hg.settings.innerStatus")
+                    }
+                }
+                if cameraRing || (innerStatus && DYDuoMetrics.isDuoHardware) {
+                    NavigationLink { HGRingTintScreen() } label: {
+                        HGSettingRow(icon: "paintpalette.fill", tint: HGTheme.settingOrange, title: "进度圈颜色") {
+                            Text(HGRingTint.of(ringTintRaw).title).foregroundStyle(HGTheme.textSecondary)
+                        }
+                    }
+                    .accessibilityIdentifier("hg.settings.ringTint")
+                }
+            } header: { Text("沉浸式") }
+            .listRowBackground(HGTheme.groupedRow)
+        }
+        .modifier(HGSettingsPage(title: "播放与沉浸", large: false))
+    }
+}
+
+/// 设置 → 弹幕
+private struct HGDanmakuSettingsPage: View {
+    @AppStorage("hg.danmaku.on") private var danmakuOn = true
+    @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
+    @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
+
+    var body: some View {
+        List {
+            Section {
                 HGSettingRow(icon: "text.bubble.fill", tint: HGTheme.settingOrange, title: "弹幕") {
                     Toggle("弹幕", isOn: $danmakuOn).labelsHidden().tint(HGTheme.toggleOn)
                 }
@@ -915,30 +1062,24 @@ struct HGMineSettings: View {
                     .disabled(!danmakuOn)
                     .accessibilityIdentifier("hg.settings.danmakuPlacement")
                 }
-                HGSettingRow(icon: "headphones", tint: HGTheme.settingOrange, title: "听书模式", subtitle: "退出 App 后继续播放声音") {
-                    Toggle("听书模式", isOn: $bgPlay).labelsHidden().tint(HGTheme.toggleOn)
-                }
-                HGSettingRow(icon: "arrow.up.left.and.arrow.down.right", tint: HGTheme.settingOrange, title: "自动沉浸式",
-                             subtitle: "播放 5 秒自动隐藏菜单，暂停时显示") {
-                    Toggle("自动沉浸式", isOn: $autoImmersive).labelsHidden().tint(HGTheme.toggleOn)
-                        .accessibilityIdentifier("hg.settings.autoImmersive")
-                }
-                .onChange(of: autoImmersive) { _, _ in HGImmersive.shared.override = nil }
-                HGSettingRow(icon: "circle.dashed", tint: HGTheme.settingOrange, title: "灵动岛进度圈",
-                             subtitle: "沉浸式播放时，进度绕着灵动岛 / 前摄画一圈") {
-                    Toggle("灵动岛进度圈", isOn: $cameraRing).labelsHidden().tint(HGTheme.toggleOn)
-                        .accessibilityIdentifier("hg.settings.cameraRing")
-                }
-                HGSettingRow(icon: "bell.badge.fill", tint: HGTheme.settingOrange, title: "锁屏播放卡片",
-                             subtitle: "关闭后灵动岛、锁屏、通知中心不再显示正在播放，耳机按键也不控制播放") {
-                    Toggle("锁屏播放卡片", isOn: $nowPlayingCard).labelsHidden().tint(HGTheme.toggleOn)
-                        .accessibilityIdentifier("hg.settings.nowPlayingCard")
-                }
-            } header: { Text("播放") } footer: {
-                Text("手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回，双指上 / 下滑按上面设置。")
             }
             .listRowBackground(HGTheme.groupedRow)
+        }
+        .modifier(HGSettingsPage(title: "弹幕", large: false))
+    }
+}
 
+/// 设置 → 菜单与手势
+private struct HGMenuSettingsPage: View {
+    @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
+    @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
+    @AppStorage(HGNavPlacement.insetKey) private var navExtraInset = 0.0
+    @AppStorage(HGTwoFingerChoice.upKey) private var twoUp = HGTwoFingerChoice.upDefault.rawValue
+    @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
+    @State private var gestureGuide = false
+
+    var body: some View {
+        List {
             Section {
                 NavigationLink { DYNavTintScreen() } label: {
                     HGSettingRow(icon: "paintpalette.fill", tint: HGTheme.settingOrange, title: "菜单胶囊颜色") {
@@ -962,60 +1103,63 @@ struct HGMineSettings: View {
                     }
                     .accessibilityIdentifier("hg.settings.navInset")
                 }
-                Button { gestureGuide = true } label: {
-                    HGSettingRow(icon: "questionmark.circle", tint: HGTheme.settingOrange, title: "手势说明") {
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(HGTheme.textSecondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("hg.settings.gestureGuide")
+            } header: { Text("菜单胶囊") } footer: {
+                Text("菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。")
+            }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
                 HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: "双指上滑") {
                     Picker("双指上滑", selection: $twoUp) {
                         ForEach(HGTwoFingerChoice.allCases) { Text($0.title).tag($0.rawValue) }
                     }
-                    .labelsHidden()
+                    .labelsHidden().fixedSize()
                     .accessibilityIdentifier("hg.settings.twoUp")
                 }
                 HGSettingRow(icon: "hand.draw", tint: HGTheme.settingOrange, title: "双指下滑") {
                     Picker("双指下滑", selection: $twoDown) {
                         ForEach(HGTwoFingerChoice.allCases) { Text($0.title).tag($0.rawValue) }
                     }
-                    .labelsHidden()
+                    .labelsHidden().fixedSize()
                     .accessibilityIdentifier("hg.settings.twoDown")
                 }
-            } header: { Text("播放菜单") } footer: {
-                Text("菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。灵动岛开关在上面「灵动岛进度圈」。")
+                Button { gestureGuide = true } label: {
+                    HGSettingRow(icon: "questionmark.circle", tint: HGTheme.settingOrange, title: "手势说明") {
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(HGTheme.textSecondary)
+                    }
+                    .contentShape(Rectangle())   // 整行可点，不只是文字和箭头
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hg.settings.gestureGuide")
+            } header: { Text("手势") } footer: {
+                Text("上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回。")
             }
             .listRowBackground(HGTheme.groupedRow)
+        }
+        .modifier(HGSettingsPage(title: "菜单与手势", large: false))
+        .overlay {
+            if gestureGuide {
+                HGGestureGuideCard(items: HGGestureGuide.items(up: HGTwoFingerChoice(rawValue: twoUp) ?? .more,
+                                                               down: HGTwoFingerChoice(rawValue: twoDown) ?? .immersive),
+                                   onDone: { withAnimation(.easeOut(duration: 0.2)) { gestureGuide = false } })
+                    .transition(.opacity)
+            }
+        }
+    }
+}
 
-            Section {
-                NavigationLink { DYStorageScreen() } label: {
-                    HGSettingRow(icon: "externaldrive.fill", tint: HGTheme.settingGreen, title: "缓存管理", subtitle: "封面、播放缓存") {
-                        if let cacheBytes {
-                            Text(ByteCountFormatter.string(fromByteCount: cacheBytes, countStyle: .file))
-                                .font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
-                        } else {
-                            ProgressView().controlSize(.small)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("hg.settings.cache")
-            } header: { Text("存储") }
-            .listRowBackground(HGTheme.groupedRow)
+/// 设置 → 电视与壁纸
+private struct HGTVSettingsPage: View {
+    var body: some View { DTVSettingsList().modifier(HGSettingsPage(title: "电视与壁纸", large: false)) }
+}
 
-            // 乌力 wuli-tv-install：手机经 ADB 把电视版 APK 推到家里的安卓电视
-            Section {
-                NavigationLink { HGTVRemoteView() } label: {
-                    HGSettingRow(icon: "appletvremote.gen4.fill", tint: HGTheme.settingBlue, title: "连接遥控器", subtitle: "扫码 / 局域网连接果多 TV，手机电视互相接着看") { EmptyView() }
-                }
-                .accessibilityIdentifier("hg.mine.tvRemote")
-                NavigationLink { HGTVInstallView() } label: {
-                    HGSettingRow(icon: "tv.fill", tint: HGTheme.settingBlue, title: "安装到电视", subtitle: "局域网找安卓电视，一键装果多 TV") { EmptyView() }
-                }
-                .accessibilityIdentifier("hg.mine.tvInstall")
-            } header: { Text("设备") }
-            .listRowBackground(HGTheme.groupedRow)
+/// 设置 → 反馈与通知
+private struct HGHelpSettingsPage: View {
+    @State private var feedback = FCFeedbackStore.shared
+    @ObservedObject private var notices = ODNoticeStore.shared
 
+    var body: some View {
+        List {
             Section {
                 NavigationLink { FCFeedbackScreen() } label: {
                     HGSettingRow(icon: "exclamationmark.bubble.fill", tint: HGTheme.settingBlue, title: "问题反馈", subtitle: "遇到 Bug 或有建议，告诉我们") { EmptyView() }
@@ -1048,66 +1192,10 @@ struct HGMineSettings: View {
                     }
                 }
                 .accessibilityIdentifier("hg.settings.notices")
-            } header: { Text("反馈与通知") }
+            }
             .listRowBackground(HGTheme.groupedRow)
-
-            HGAboutSection()
-
-            if signedIn {
-                Section {
-                    Button(role: .destructive, action: onLogout) {
-                        Text("退出红果账号").frame(maxWidth: .infinity)
-                    }
-                    .accessibilityIdentifier("hg.mine.logout")
-                }
-                .listRowBackground(HGTheme.groupedRow)
-            }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(HGTheme.groupedBackground)
-        // 苹果设置同款：菜单当前值灰色，开关绿色
-        .tint(HGTheme.textSecondary)
-        .navigationTitle("设置")
-        .navigationBarTitleDisplayMode(.large)
-        // 等页面弹出动画走完再扫，且用低优先级，别和滑动、动画抢 CPU / 磁盘
-        .task(priority: .utility) {
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            await loadCacheSize()
-        }
-    }
-
-    /// 只算缓存（封面 + 播放缓存 + 半截下载），不含 App 本体
-    private func loadCacheSize() async {
-        guard let u = try? await DYStorageFiles.shared.scan(includeApp: false) else { return }
-        cacheBytes = [.video, .images, .web].reduce(Int64(0)) { $0 + (u.categories[$1] ?? 0) }
+        .modifier(HGSettingsPage(title: "反馈与通知", large: false))
     }
 }
 
-/// 设置行：苹果「设置」同款 29pt 渐变圆角图标块（白图标）+ 标题 / 小字说明 + 右侧控件。
-/// `tint` 只传 HGTheme.settingXxx 这 5 个色，同一分组用同一色。
-struct HGSettingRow<Trailing: View>: View {
-    let icon: String
-    let tint: Color
-    let title: String
-    var subtitle: String? = nil
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 29, height: 29)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body).foregroundStyle(HGTheme.textPrimary)
-                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(HGTheme.textSecondary) }
-            }
-            Spacer(minLength: 8)
-            trailing()
-        }
-        .padding(.vertical, 2)
-    }
-}

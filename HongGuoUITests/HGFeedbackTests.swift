@@ -16,6 +16,7 @@ final class HGFeedbackTests: XCTestCase {
         XCTAssertTrue(s.waitForExistence(timeout: 20))
         s.tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        app.openSettingsGroup("help")
         let entry = app.buttons["hg.settings.feedback"]
         for _ in 0..<6 where !entry.isHittable { app.swipeUp() }
         shot(app, "1-设置入口")
@@ -81,6 +82,7 @@ final class HGFeedbackTests: XCTestCase {
         let s = app.buttons["hg.mine.settings"]
         XCTAssertTrue(s.waitForExistence(timeout: 20))
         s.tap()
+        app.openSettingsGroup("help")
         let mine = app.buttons["hg.settings.myFeedback"]
         for _ in 0..<6 where !mine.isHittable { app.swipeUp() }
         mine.tap()

@@ -32,6 +32,7 @@ struct HongGuoApp: App {
             UserDefaults.standard.set(HGHomeStyle.shelf.rawValue, forKey: HGHomeStyle.key)
             UserDefaults.standard.set(true, forKey: "hg.home.style.migrated.v2")
         }
+        DTVApp.migrate()
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
         HGCore.startHotUpdate() // 取源核心热更新：dl.oneduo.app 有验签通过的新 hgcore.js 就换上，不用发新版
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
@@ -119,6 +120,8 @@ struct HGSideTabRail: View {
     var scanning = false
     /// 连接遥控器页（带扫到的内容 = 登录码 / 遥控地址）
     var remote: HGRemoteSheet?
+    /// 扫到 Aerial 桌面的二维码：电视壁纸页
+    var wallpaper: HGRemoteSheet?
     /// 扫到红果分享链接：打开这部剧
     var detail: HGSeries?
     var scanNote: String?
@@ -127,14 +130,15 @@ struct HGSideTabRail: View {
 
     /// 扫到的内容：红果登录码 / 果多 TV 遥控地址 → 连接遥控器页；红果分享链接 → 打开剧；其它提示
     func handle(_ text: String) async {
-        if await HGAPI.isLoginQR(text) || hgParseRemoteAddress(text) != nil { openRemote(text); return }
+        if DTVAerialLink(text) != nil { wallpaper = HGRemoteSheet(scanned: text); return }
+        if await HGAPI.isLoginQR(text) || DTVFinder.parse(text) != nil { openRemote(text); return }
         if text.contains("http") || text.contains("hongguo") || text.contains("红果") {
             if let id = try? await HGAPI.resolveShare(text), let d = try? await HGAPI.detail(id) {
                 detail = HGSeries(series_id: d.series_id, series_title: d.series_title, cover: d.cover, episode_count: d.episodes.count, description: d.description)
                 return
             }
         }
-        scanNote = "认不出这个二维码。能扫：电视上的遥控码 / 登录码、红果分享链接"
+        scanNote = "认不出这个二维码。能扫：电视上的遥控码 / 登录码、Aerial 桌面的二维码、红果分享链接"
     }
 }
 
@@ -307,7 +311,7 @@ struct HGRootView: View {
             // 扫一扫（全局）：扫完分流到 连接遥控器 / 剧详情
             .fullScreenCover(isPresented: $router.scanning) {
                 ZStack(alignment: .topTrailing) {
-                    HGQRScanner { text in
+                    DTVQRScanner { text in
                         router.scanning = false
                         Task { try? await Task.sleep(for: .milliseconds(400)); await router.handle(text) }
                     }
@@ -321,7 +325,10 @@ struct HGRootView: View {
                 }
             }
             .sheet(item: $router.remote) { r in
-                NavigationStack { HGTVRemoteView(initialScan: r.scanned) }.presentationDetents([.large])
+                NavigationStack { DTVRemoteScreen(initialScan: r.scanned) }.presentationDetents([.large])
+            }
+            .sheet(item: $router.wallpaper) { r in
+                NavigationStack { DTVWallpaperView(initialLink: r.scanned) }.presentationDetents([.large])
             }
             .sheet(item: $router.detail) { s in
                 NavigationStack { HGDetailView(series: s) }.presentationDetents([.large])

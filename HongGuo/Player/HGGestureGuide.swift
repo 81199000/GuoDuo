@@ -16,7 +16,7 @@ enum HGGestureGuide {
         var list: [Item] = [
             Item(id: "swipe", symbol: "arrow.up.arrow.down", title: "上下滑", detail: "切换上一集 / 下一集"),
             Item(id: "seek", symbol: "arrow.left.arrow.right", title: "左右滑", detail: "快退 / 快进"),
-            Item(id: "tap", symbol: "hand.tap", title: "单击 · 双击 · 长按", detail: "暂停继续 · 点赞 · 按住 2 倍速"),
+            Item(id: "tap", symbol: "hand.tap", title: "单击 · 双击 · 长按", detail: UserDefaults.standard.bool(forKey: HGTapGuard.key) ? "出暂停键 · 点赞 · 按住 2 倍速" : "暂停继续 · 点赞 · 按住 2 倍速"),
         ]
         if up != .none { list.append(Item(id: "up", symbol: "arrow.up", title: "双指上滑", detail: up.title)) }
         if down != .none { list.append(Item(id: "down", symbol: "arrow.down", title: "双指下滑", detail: down.title)) }

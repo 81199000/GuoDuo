@@ -8,6 +8,27 @@ enum HGCameraCutout {
     struct Hole { let frame: CGRect; let kind: Kind }
     /// 设置「灵动岛进度圈」
     static let key = "hg.cameraRing.v1"
+    /// 设置「内屏显示时间信号」：Duo 展开内屏沉浸式时不藏时间信号，进度圈套在它外面。默认关
+    static let innerStatusKey = "hg.innerStatus.v1"
+
+    /// Duo 展开内屏（两边都够宽；外屏短边 466）
+    @MainActor static func isInner(_ size: CGSize) -> Bool { DYDuoMetrics.isDuoHardware && min(size.width, size.height) >= 600 }
+
+    /// 内屏右上角的时间信号。系统只报它占的整块区域，这里取区域里那层淡胶囊底的边缘：
+    /// 横屏区域 84×124，胶囊 53.5×86（上下排）；竖屏区域 144×82，胶囊 105.5×57（左右排，右边固定，
+    /// 左边随时间文字宽窄差几个点，按 24 小时制的宽度取）
+    @MainActor static func statusPill(in g: GeometryProxy) -> Hole? {
+        guard isInner(g.size), #available(iOS 27.1, *) else { return nil }
+        for r in g.reservedRegions(kind: .occlusion) where r.isActive {
+            let f = r.frame
+            guard f.minY < 10, f.midX > g.size.width / 2, f.width >= 70, f.width < 200, f.height >= 70, f.height < 200 else { continue }
+            let box = f.height > f.width
+                ? CGRect(x: f.maxX - 74.5, y: f.minY + 19.5, width: 53.5, height: 86)
+                : CGRect(x: f.maxX - 127, y: f.minY + 19.5, width: 105.5, height: 57)
+            return Hole(frame: box, kind: .pill)
+        }
+        return nil
+    }
 
     /// 挖孔在 g 自己坐标系里的位置；没有就 nil
     @MainActor static func find(in g: GeometryProxy) -> Hole? {
@@ -45,14 +66,27 @@ enum HGCameraCutout {
     }
 }
 
-/// 套在挖孔外面的进度圈：离挖孔 3pt，白色细线，从顶端正中顺时针走
+/// 进度圈颜色：和菜单胶囊同一套色，去掉画不出来的「透明」和贴着黑挖孔看不见的「黑色」；默认彩虹
+enum HGRingTint {
+    static let key = "hg.cameraRing.tint.v1"
+    static let customKey = "hg.cameraRing.tintCustom.v1"
+    static let fallback = DYNavTint.rainbow
+    static let choices = DYNavTint.allCases.filter { $0 != .clear && $0 != .black }
+    static func of(_ raw: String) -> DYNavTint { choices.first { $0.rawValue == raw } ?? fallback }
+    static let rainbow: [Color] = [0, 0.08, 0.15, 0.33, 0.5, 0.6, 0.75, 0.88, 1]
+        .map { Color(hue: $0, saturation: 0.45, brightness: 1) }
+}
+
+/// 套在挖孔外面的进度圈：离挖孔 3pt，细线，从顶端正中顺时针走，颜色在设置里选
 struct HGCameraRing: View {
     let session: HGPlaybackSession
+    /// true = 套内屏的时间信号；false = 套灵动岛 / 外屏前摄
+    var status = false
     static let gap: CGFloat = 3
     static let lineWidth: CGFloat = 2.5
     var body: some View {
         GeometryReader { g in
-            if let hole = HGCameraCutout.find(in: g) {
+            if let hole = status ? HGCameraCutout.statusPill(in: g) : HGCameraCutout.find(in: g) {
                 let pad = Self.gap + Self.lineWidth / 2
                 let box = hole.frame.insetBy(dx: -pad, dy: -pad)
                 HGCameraRingStroke(session: session, circle: hole.kind == .circle, lineWidth: Self.lineWidth)
@@ -74,14 +108,115 @@ private struct HGCameraRingStroke: View {
     let lineWidth: CGFloat
     var body: some View {
         let frac = session.duration > 0 ? min(1, max(0, session.position / session.duration)) : 0
+        HGRingLine(fraction: frac, circle: circle, lineWidth: lineWidth)
+            .accessibilityValue("\(Int(frac * 100))%")
+    }
+}
+
+/// 圈的画法，播放页和设置预览共用。彩虹 8 秒转一圈，纯色不转
+private struct HGRingLine: View {
+    let fraction: Double
+    let circle: Bool
+    let lineWidth: CGFloat
+    @AppStorage(HGRingTint.key) private var raw = HGRingTint.fallback.rawValue
+    @AppStorage(HGRingTint.customKey) private var custom = DYNavTint.defaultCustom
+
+    var body: some View {
         ZStack {
             HGCutoutPath(circle: circle).stroke(.white.opacity(0.18), lineWidth: lineWidth)
-            HGCutoutPath(circle: circle).trim(from: 0, to: max(frac, 0.004))
-                .stroke(.white, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .animation(.linear(duration: 0.25), value: frac)
+            if let solid = HGRingTint.of(raw).solid(custom: custom) {
+                line(solid)
+            } else {
+                TimelineView(.animation(minimumInterval: 1 / 30)) { t in
+                    let turn = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8) / 8 * 360
+                    line(AngularGradient(colors: HGRingTint.rainbow, center: .center, angle: .degrees(turn)))
+                }
+            }
         }
         .shadow(color: .black.opacity(0.45), radius: 1.5)
-        .accessibilityValue("\(Int(frac * 100))%")
+    }
+
+    private func line(_ style: some ShapeStyle) -> some View {
+        let shape = HGCutoutPath(circle: circle).trim(from: 0, to: max(fraction, 0.004))
+        return ZStack {
+            shape.stroke(style.opacity(0.3), style: StrokeStyle(lineWidth: lineWidth * 3.5, lineCap: .round))
+            shape.stroke(style, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+        }
+        .animation(.linear(duration: 0.25), value: fraction)
+    }
+}
+
+/// 设置 → 进度圈颜色
+struct HGRingTintScreen: View {
+    @AppStorage(HGRingTint.key) private var raw = HGRingTint.fallback.rawValue
+    @AppStorage(HGRingTint.customKey) private var custom = DYNavTint.defaultCustom
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
+
+    var body: some View {
+        let tint = HGRingTint.of(raw)
+        List {
+            Section {
+                ZStack {
+                    LinearGradient(colors: [Color(uiColor: .systemGray), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Capsule().fill(.black).frame(width: 110, height: 32)
+                    HGRingLine(fraction: 0.7, circle: false, lineWidth: HGCameraRing.lineWidth).frame(width: 118.5, height: 40.5)
+                }
+                .frame(height: 110)
+                .listRowInsets(EdgeInsets())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("进度圈预览")
+                .accessibilityIdentifier("hg.settings.ringTint.preview")
+            }
+            Section {
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(HGRingTint.choices.filter { $0 != .custom }) { t in swatch(t, on: t == tint) }
+                }
+                .padding(.vertical, 8)
+            } header: { Text("颜色") }
+            .listRowBackground(HGTheme.groupedRow)
+            Section {
+                ColorPicker(selection: Binding(
+                    get: { DYNavTint.color(hex: custom) ?? Color(uiColor: .systemBlue) },
+                    set: { custom = DYNavTint.hex($0); raw = DYNavTint.custom.rawValue }), supportsOpacity: false) {
+                    HStack(spacing: 10) {
+                        Text("自定义颜色")
+                        if tint == .custom { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.tint) }
+                    }
+                }
+                .accessibilityIdentifier("hg.settings.ringTint.custom")
+            }
+            .listRowBackground(HGTheme.groupedRow)
+        }
+        .scrollContentBackground(.hidden)
+        .background(HGTheme.groupedBackground)
+        .navigationTitle("进度圈颜色")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func swatch(_ t: DYNavTint, on: Bool) -> some View {
+        Button { raw = t.rawValue } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    if let c = t.solid(custom: custom) { Circle().fill(c) } else {
+                        Circle().fill(AngularGradient(colors: HGRingTint.rainbow, center: .center))
+                    }
+                    Circle().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5)
+                    if on {
+                        Image(systemName: "checkmark").font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(t == .rainbow || t.prefersDarkGlyph(custom: custom) ? Color.black : Color.white)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .overlay(Circle().strokeBorder(on ? Color.accentColor : Color.clear, lineWidth: 2).padding(-4))
+                Text(t.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(t.title)
+        .accessibilityValue(on ? "已选择" : "")
+        .accessibilityIdentifier("hg.settings.ringTint.\(t.rawValue)")
     }
 }
 

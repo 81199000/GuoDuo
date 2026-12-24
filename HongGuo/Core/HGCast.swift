@@ -209,7 +209,7 @@ final class HGOnce: @unchecked Sendable {
         browser = b
         let token = ObjectIdentifier(b)
         sweep = Task { [weak self] in
-            let hosts = HGTVScanner.subnetHosts()
+            let hosts = DTVScanner.subnetHosts()
             let list = await Self.findDLNA(hosts)
             await MainActor.run {
                 guard let self, let cur = self.browser, ObjectIdentifier(cur) == token else { return }
@@ -244,7 +244,7 @@ final class HGOnce: @unchecked Sendable {
     nonisolated func netServiceDidResolveAddress(_ sender: NetService) {
         MainActor.assumeIsolated {
             defer { resolving.removeAll { $0 === sender } }
-            guard let ip = HGTVScanner.ipv4(sender.addresses ?? []) else { return }
+            guard let ip = DTVScanner.ipv4(sender.addresses ?? []) else { return }
             var features: UInt64 = 0, model = ""
             if let txt = sender.txtRecordData() {
                 let d = NetService.dictionary(fromTXTRecord: txt)

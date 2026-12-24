@@ -4,7 +4,7 @@ import CryptoKit
 import UIKit
 import Darwin
 
-struct HGTVDevice: Identifiable, Hashable {
+struct DTVDevice: Identifiable, Hashable {
     var name: String
     var host: String
     var port: UInt16 = 5555
@@ -12,7 +12,7 @@ struct HGTVDevice: Identifiable, Hashable {
 }
 
 /// 解析手动输入：`192.168.1.20` 或 `192.168.1.20:5555`。不是合法 IPv4 返回 nil。
-func hgParseTVAddress(_ raw: String) -> HGTVDevice? {
+func dtvParseAddress(_ raw: String) -> DTVDevice? {
     let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         .replacingOccurrences(of: "：", with: ":").replacingOccurrences(of: "。", with: ".")
     let parts = s.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
@@ -24,12 +24,12 @@ func hgParseTVAddress(_ raw: String) -> HGTVDevice? {
         guard let p = UInt16(parts[1]), p > 0 else { return nil }
         port = p
     }
-    return HGTVDevice(name: "电视 \(parts[0])", host: oct.map { String(Int($0)!) }.joined(separator: "."), port: port)
+    return DTVDevice(name: "电视 \(parts[0])", host: oct.map { String(Int($0)!) }.joined(separator: "."), port: port)
 }
 
 @Observable
-final class HGTVScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
-    var devices: [HGTVDevice] = []
+final class DTVScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+    var devices: [DTVDevice] = []
     var scanning = false
     private var browser: NetServiceBrowser?
     private var resolving: [NetService] = []
@@ -51,7 +51,7 @@ final class HGTVScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate
             await MainActor.run { [weak self] in
                 guard let self, let cur = self.browser, ObjectIdentifier(cur) == token else { return }
                 for ip in found where !self.devices.contains(where: { $0.host == ip && $0.port == 5555 }) {
-                    self.devices.append(HGTVDevice(name: "安卓电视", host: ip))
+                    self.devices.append(DTVDevice(name: "安卓电视", host: ip))
                 }
                 self.scanning = false
             }
@@ -90,7 +90,7 @@ final class HGTVScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate
         }
     }
 
-    private static func probe(_ host: String, port: UInt16, timeout: Double) async -> Bool {
+    static func probe(_ host: String, port: UInt16, timeout: Double) async -> Bool {
         await withCheckedContinuation { c in
             DispatchQueue.global().async {
                 let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -130,7 +130,7 @@ final class HGTVScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate
     func netServiceDidResolveAddress(_ sender: NetService) {
         defer { resolving.removeAll { $0 === sender } }
         guard let ip = Self.ipv4(sender.addresses ?? []) else { return }
-        let tv = HGTVDevice(name: Self.prettyName(sender.name), host: ip, port: UInt16(clamping: sender.port))
+        let tv = DTVDevice(name: Self.prettyName(sender.name), host: ip, port: UInt16(clamping: sender.port))
         if !devices.contains(where: { $0.id == tv.id }) { devices.append(tv) }
     }
 
@@ -158,7 +158,7 @@ final class HGTVScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate
 
 // MARK: - 安装包清单
 
-struct HGTVManifest: Decodable {
+struct DTVManifest: Codable, Hashable {
     var version: String
     var url: URL
     var sha256: String?
@@ -166,50 +166,113 @@ struct HGTVManifest: Decodable {
     var notes: String?
 }
 
-enum HGTVPackage {
-    static let packageName = "me.rrmm.guoduo.tv"
-    /// 清单地址；调试时可用启动参数 `-hg.tv.manifest <url>` 覆盖。
-    static var manifestURL: URL {
-        if let s = UserDefaults.standard.string(forKey: "hg.tv.manifest"), let u = URL(string: s) { return u }
-        return URL(string: "\(HGUpdateChecker.distBase)/tv/latest.json")!
+/// 能从手机装到电视上的应用。有哪些由官网后台（oneduo.app/tvapps-admin/）定，见 `DTVCatalog`
+struct DTVPackage: Codable, Identifiable, Hashable {
+    var id: String
+    var title: String
+    var summary: String
+    var packageName: String
+    var icon: String?
+    /// 跟随发布地址：每次装之前去那里取最新版
+    var manifest: String?
+    /// 后台直接传的安装包
+    var release: DTVManifest?
+
+    enum CodingKeys: String, CodingKey { case id, title = "name", summary, packageName = "package", icon, manifest, release }
+
+    static let douduo = DTVPackage(id: "douduo", title: "抖多 TV", summary: "用遥控器刷抖音，手机能看电视正在播什么",
+                                   packageName: "me.rrmm.douduo.tv", manifest: "https://dl.oneduo.app/douduo/tv/latest.json")
+    static let guoduo = DTVPackage(id: "guoduo", title: "果多 TV", summary: "用遥控器看短剧",
+                                   packageName: "me.rrmm.guoduo.tv", manifest: "https://dl.oneduo.app/guoduo/tv/latest.json")
+
+    /// 调试时可用启动参数 `-dtv.tv.manifest.douduo <url>` 覆盖
+    private var manifestURL: URL? {
+        (UserDefaults.standard.string(forKey: DTVApp.key("tv.manifest.\(id)")) ?? manifest).flatMap(URL.init(string:))
     }
 
-    static func fetchManifest() async throws -> HGTVManifest {
+    /// 包名要拼进发给电视的命令，只认标准写法
+    var valid: Bool {
+        packageName.range(of: #"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$"#, options: .regularExpression) != nil
+            && id.range(of: "^[a-z0-9]{2,40}$", options: .regularExpression) != nil && (manifest != nil || release != nil)
+    }
+
+    func fetchManifest() async throws -> DTVManifest {
+        guard let manifestURL else {
+            guard let release else { throw DTVAdbError.failed("\(title) 的安装包还没有发布，请稍后再试") }
+            return release
+        }
         var req = URLRequest(url: manifestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw HGAdbError.failed("电视版安装包还没有发布，请稍后再试") }
-            return try JSONDecoder().decode(HGTVManifest.self, from: data)
-        } catch let e as HGAdbError { throw e }
-        catch { throw HGAdbError.failed("获取电视版安装包信息失败，请检查手机网络") }
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw DTVAdbError.failed("\(title) 的安装包还没有发布，请稍后再试") }
+            return try JSONDecoder().decode(DTVManifest.self, from: data)
+        } catch let e as DTVAdbError { throw e }
+        catch { throw DTVAdbError.failed("获取 \(title) 安装包信息失败，请检查手机网络") }
     }
 
     /// 下载（有缓存且校验过就直接用）。`progress` 0…1
-    static func fetchAPK(_ m: HGTVManifest, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
-        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("guoduo-tv-\(m.version).apk")
+    func fetchAPK(_ m: DTVManifest, progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let cache = dir.appendingPathComponent("\(id)-tv-\(m.version.replacingOccurrences(of: "/", with: "_")).apk")
         func ok(_ d: Data) -> Bool {
             if let n = m.size, d.count != n { return false }
             if let h = m.sha256 { return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() == h.lowercased() }
             return d.count > 100_000
         }
-        if let d = try? Data(contentsOf: cache), ok(d) { progress(1); return d }
+        if let d = try? Data(contentsOf: cache, options: .mappedIfSafe), ok(d) { progress(1); return d }
+        // 只留这个应用的当前版本
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        where f.lastPathComponent.hasPrefix("\(id)-tv-") { try? FileManager.default.removeItem(at: f) }
         // 整块落盘下载，进度走任务自带的 Progress；逐字节迭代 bytes 会把速度拖到原来的几十分之一
-        let (file, resp) = try await URLSession.shared.download(for: URLRequest(url: m.url), delegate: ProgressWatcher(progress))
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw HGAdbError.failed("下载电视版安装包失败") }
+        let (file, resp) = try await URLSession.shared.download(for: URLRequest(url: m.url), delegate: DTVProgressWatcher(progress))
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw DTVAdbError.failed("下载 \(title) 安装包失败") }
         let data = try Data(contentsOf: file, options: .mappedIfSafe)
-        guard ok(data) else { throw HGAdbError.failed("安装包校验没通过，请重试") }
+        guard ok(data) else { throw DTVAdbError.failed("安装包校验没通过，请重试") }
         try? data.write(to: cache, options: .atomic)
         progress(1)
         return data
     }
 }
 
+// MARK: - 应用清单
+
+/// 官网后台管的清单。读不到就用上次的，从没读到过就用内置的
+@MainActor @Observable
+final class DTVCatalog {
+    private(set) var items: [DTVPackage] = []
+    private(set) var loading = false
+    private static let key = DTVApp.key("tv.catalog.v1")
+
+    private struct Reply: Codable { var ok: Bool; var items: [DTVPackage] }
+
+    func load() async {
+        guard !loading else { return }
+        loading = true; defer { loading = false }
+        let base = UserDefaults.standard.string(forKey: DTVApp.key("tv.catalog.url")) ?? "https://oneduo.app/api/tvapps"
+        guard let url = URL(string: "\(base)?for=\(DTVApp.package.id)") else { return }
+        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let r = try JSONDecoder().decode(Reply.self, from: data)
+            guard r.ok else { throw URLError(.badServerResponse) }
+            items = r.items.filter(\.valid)
+            UserDefaults.standard.set(data, forKey: Self.key)
+        } catch {
+            if Task.isCancelled { return }
+            DTVApp.log("电视应用清单没读到，用上次的：\(error.localizedDescription)")
+            guard items.isEmpty else { return }
+            let old = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Reply.self, from: $0) }
+            items = old?.items.filter(\.valid) ?? DTVApp.packages
+        }
+    }
+}
+
 // MARK: - 安装流程
 
 @MainActor @Observable
-final class HGTVInstaller {
+final class DTVInstaller {
     enum Phase: Equatable {
         case idle, connecting, approving, downloading(Double), installing(Double), done, failed(String)
     }
@@ -218,48 +281,55 @@ final class HGTVInstaller {
     var installedBefore: String?     // 电视上原来的版本，nil = 没装
     var newVersion = ""
     var launched: Bool?
-    private var session: HGAdbSession?
+    private(set) var app: DTVPackage = DTVApp.package
+    private var session: DTVAdbSession?
     private var task: Task<Void, Never>?
 
     var busy: Bool { switch phase { case .idle, .done, .failed: false; default: true } }
 
-    func start(_ tv: HGTVDevice) {
+    func start(_ tv: DTVDevice, app: DTVPackage) {
         guard !busy else { return }
+        self.app = app
         phase = .connecting; launched = nil; installedBefore = nil
-        HGScreenAwake.set("tv-install", true)      // 安装时别让手机锁屏，iOS 一退后台连接就断
+        DTVScreenAwake.set("tv-install", true)      // 安装时别让手机锁屏，iOS 一退后台连接就断
         task = Task { [weak self] in
             await self?.run(tv)
-            HGScreenAwake.set("tv-install", false)
+            DTVScreenAwake.set("tv-install", false)
         }
     }
 
     func cancel() {
         task?.cancel(); session?.close(); session = nil
-        HGScreenAwake.set("tv-install", false)
+        DTVScreenAwake.set("tv-install", false)
         phase = .idle
     }
 
-    private func run(_ tv: HGTVDevice) async {
-        let s = HGAdbSession(host: tv.host, port: tv.port)
+    private func run(_ tv: DTVDevice) async {
+        let s = DTVAdbSession(host: tv.host, port: tv.port)
         session = s
         defer { s.close(); session = nil }
         do {
             try await s.connect(onApproval: { [weak self] in Task { @MainActor in self?.phase = .approving } })
             tvTitle = s.info.title
             phase = .connecting
-            installedBefore = Self.parseVersion(try? await s.shell("dumpsys package \(HGTVPackage.packageName) | grep versionName"))
-            let manifest = try await HGTVPackage.fetchManifest()
+            installedBefore = Self.parseVersion(try? await s.shell("dumpsys package \(app.packageName) | grep versionName"))
+            let manifest = try await app.fetchManifest()
             newVersion = manifest.version
             phase = .downloading(0)
-            let apk = try await HGTVPackage.fetchAPK(manifest) { p in Task { @MainActor [weak self] in self?.phase = .downloading(p) } }
+            let apk = try await app.fetchAPK(manifest) { p in Task { @MainActor [weak self] in self?.phase = .downloading(p) } }
             try Task.checkCancellation()
             phase = .installing(0)
-            try await s.install(apk: apk) { p in Task { @MainActor [weak self] in self?.phase = .installing(p) } }
+            try await s.install(apk: apk, app: app.title) { p in Task { @MainActor [weak self] in self?.phase = .installing(p) } }
             phase = .done
-            HGTVRecent.remember(tv, title: tvTitle)
+            DTVRecent.remember(tv, title: tvTitle)
             // 顺手拉起；失败不算安装失败
-            let out = try? await s.shell("monkey -p \(HGTVPackage.packageName) -c android.intent.category.LEANBACK_LAUNCHER 1")
-            launched = out?.contains("Events injected") == true
+            // 先按电视应用打开，没有电视入口的再按普通应用打开
+            var opened = false
+            for entry in ["LEANBACK_LAUNCHER", "LAUNCHER"] where !opened {
+                let out = try? await s.shell("monkey -p \(app.packageName) -c android.intent.category.\(entry) --pct-syskeys 0 1")
+                opened = out?.contains("Events injected") == true
+            }
+            launched = opened
         } catch is CancellationError {
             phase = .idle
         } catch {
@@ -276,17 +346,17 @@ final class HGTVInstaller {
 }
 
 /// 最近连过的电视（手机重启 / 电视换了 IP 以外都能一点就连）
-enum HGTVRecent {
-    private static let key = "hg.tv.recent.v1"
-    static func load() -> [HGTVDevice] {
+enum DTVRecent {
+    private static let key = DTVApp.key("tv.recent.v1")
+    static func load() -> [DTVDevice] {
         (UserDefaults.standard.array(forKey: key) as? [[String: String]] ?? []).compactMap {
             guard let h = $0["host"], let p = UInt16($0["port"] ?? "") else { return nil }
-            return HGTVDevice(name: $0["name"] ?? "电视", host: h, port: p)
+            return DTVDevice(name: $0["name"] ?? "电视", host: h, port: p)
         }
     }
-    static func remember(_ tv: HGTVDevice, title: String) {
+    static func remember(_ tv: DTVDevice, title: String) {
         var list = load().filter { $0.id != tv.id }
-        list.insert(HGTVDevice(name: title.isEmpty ? tv.name : title, host: tv.host, port: tv.port), at: 0)
+        list.insert(DTVDevice(name: title.isEmpty ? tv.name : title, host: tv.host, port: tv.port), at: 0)
         UserDefaults.standard.set(list.prefix(5).map { ["host": $0.host, "port": String($0.port), "name": $0.name] }, forKey: key)
     }
 }
