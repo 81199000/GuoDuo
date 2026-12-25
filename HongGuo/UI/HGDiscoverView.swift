@@ -386,6 +386,7 @@ struct HGWaterfall: View {
     var lead: AnyView? = nil
     var leadHeight: CGFloat = 0
     let loadMore: () -> Void
+    @State private var openSeries: HGSeries?
     /// 外屏（Duo 合上，内容区 382pt）两列时的卡宽
     static let cardWidth: CGFloat = 170
     static let gap: CGFloat = 10
@@ -403,7 +404,7 @@ struct HGWaterfall: View {
                 LazyVStack(spacing: Self.gap) {
                     if i == 0, let lead { lead }
                     ForEach(cols[i]) { s in
-                        NavigationLink(value: s) { HGBigCard(series: s, showRank: showRank) }
+                        Button { openSeries = s } label: { HGBigCard(series: s, showRank: showRank) }
                             .buttonStyle(.plain)
                             .onAppear { if s.id == items.last?.id || s.id == cols[i].last?.id { loadMore() } }
                     }
@@ -414,6 +415,8 @@ struct HGWaterfall: View {
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hg.waterfall.\(n)")
+        // 本页自己压详情：所在页面若是「条件式」跳转进来的（筛选 / 排行榜），按值跳转会把详情压到本页下面，点了没反应要返回才看到
+        .navigationDestination(item: $openSeries) { HGDetailView(series: $0) }
     }
 
     private func split(_ n: Int, _ w: CGFloat) -> [[HGSeries]] {
