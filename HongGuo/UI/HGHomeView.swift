@@ -387,7 +387,7 @@ struct HGHomeView: View {
                               total: p.series.episode_count, updatedAt: p.updatedAt.timeIntervalSince1970 * 1000)
         }
         var best: [String: HGCloudHistoryRow] = [:]
-        for r in cloud + local {
+        for r in library.visibleCloud(cloud) + local {
             if let old = best[r.series_id], (old.updatedAt ?? 0) >= (r.updatedAt ?? 0) {
                 if (old.cover ?? "").isEmpty, let c = r.cover, !c.isEmpty { best[r.series_id] = old.with(cover: c) }
                 continue
@@ -412,7 +412,7 @@ struct HGHomeView: View {
     /// 每部剧已看到第几集：云端记录和本机记录取最后看的那条
     private var watchedEpisodes: [String: Int] {
         var best: [String: (idx: Int, at: Double)] = [:]
-        for r in cloud { best[r.series_id] = (max(1, r.vid_index), r.updatedAt ?? 0) }
+        for r in library.visibleCloud(cloud) { best[r.series_id] = (max(1, r.vid_index), r.updatedAt ?? 0) }
         for p in library.history {
             let at = p.updatedAt.timeIntervalSince1970 * 1000
             if let old = best[p.series.id], old.at >= at { continue }
