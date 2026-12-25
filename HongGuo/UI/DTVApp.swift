@@ -30,6 +30,8 @@ enum DTVApp {
     static let controls: [DTVControl] = [.rewind, .toggle, .forward, .next]
     static let scanHint: String? = "遥控码：电视首页右上角「手机遥控」\n登录码：电视的登录页，扫完用手机账号直接登录电视"
     static let wallpaperHandoff = false
+    /// 能不能在 App 里直接打开抖音作品
+    static let playsDouyin = false
 
     static let accountFrom = "hongguo"
     static let accountName = "红果"
@@ -60,6 +62,12 @@ enum DTVTheme {
 }
 
 typealias HGSettingRow = DTVSettingRow
+
+/// 果多不放抖音作品
+struct DTVWorkHost: ViewModifier {
+    @Binding var id: String?
+    func body(content: Content) -> some View { content }
+}
 
 // MARK: - 正在播
 
