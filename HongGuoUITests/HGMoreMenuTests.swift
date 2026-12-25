@@ -76,4 +76,20 @@ final class HGMoreMenuTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 8)); e.tap()
         sleep(2); shot("episodes")
     }
+
+    /// 半折：操作台点「选集」弹出的列表
+    func testFoldEpisodes() {
+        let app = XCUIApplication()
+        app.launchEnvironment["HG_START_TAB"] = "discover"
+        app.launchEnvironment["HG_DEMO_SERIES"] = "7697459724635098174"
+        app.launchEnvironment["HG_DEMO_EP"] = "2"
+        app.launchEnvironment["HG_GESTURE_GUIDE"] = "0"
+        app.launchEnvironment["DOUDUO_FOLD"] = "1"
+        app.launchArguments += ["-hg.immersive.auto.v2", "NO"]
+        app.launch()
+        let b = app.buttons["hg.console.episodes"].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 40)); sleep(5)
+        b.tap(); sleep(2); shot("fold-episodes")
+        XCTAssertFalse(b.isHittable, "选集列表没弹出来")
+    }
 }
