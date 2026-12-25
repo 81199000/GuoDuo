@@ -96,3 +96,55 @@ struct HGCastBanner: View {
         }
     }
 }
+
+/// 「更多」气泡里的「投到电视」：绑过的果多 TV + 同一 Wi-Fi 下能投屏的电视；手输地址进完整页面
+struct HGCastMenu: View {
+    let onPaired: (DTVPaired) -> Void
+    let onPick: (HGCastTarget) -> Void
+    let onManual: () -> Void
+    @State private var browser = HGCastBrowser()
+    @State private var paired: [DTVPaired] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !paired.isEmpty {
+                head("绑过的电视")
+                ForEach(paired) { tv in row("tv.fill", tv.name, tv.host, id: "hg.cast.paired.\(tv.host)") { onPaired(tv) } }
+            }
+            head("同一 Wi-Fi 下的电视")
+            ForEach(browser.found) { t in
+                row("tv", t.name, "\(t.kind.rawValue) · \(t.host)", id: "hg.cast.target.\(t.kind.rawValue).\(t.host)") { onPick(t) }
+            }
+            if browser.scanning {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在找…").font(.footnote).foregroundStyle(HGTheme.textSecondary) }
+            } else {
+                if browser.found.isEmpty { Text("没找到，确认电视已开机、连的是同一个 Wi-Fi。").font(.footnote).foregroundStyle(HGTheme.textSecondary) }
+                row("arrow.clockwise", "重新查找", nil, id: "hg.cast.rescan") { browser.start() }
+            }
+            row("keyboard", "手动输入地址", nil, id: "hg.cast.manual") { onManual() }
+        }
+        .onAppear { paired = DTVFinder.connected(); browser.start() }
+        .onDisappear { browser.stop() }
+    }
+
+    private func head(_ s: String) -> some View { Text(s).font(.footnote).foregroundStyle(HGTheme.textSecondary) }
+
+    private func row(_ icon: String, _ title: String, _ detail: String?, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 15, weight: .medium)).frame(width: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline).lineLimit(1)
+                    if let detail { Text(detail).font(.caption2).foregroundStyle(HGTheme.textSecondary).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(HGTheme.textPrimary)
+            .padding(.horizontal, 10).frame(minHeight: 44)
+            .hgGlassTile(on: false, radius: HGTheme.radiusSmall, solidWhenOn: false)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+}

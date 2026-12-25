@@ -297,11 +297,33 @@ struct HGNavEntry {
 
 // MARK: - 胶囊本体（DouDuo DYConceptNavCapsule）
 
+/// 「更多」气泡里的二级页（清晰度 / 倍速…）：气泡不关，换内容，左上角返回
+struct HGNavSub {
+    let title: String
+    var note: String = ""
+    let content: AnyView
+    let back: () -> Void
+}
+
+/// 高度跟内容走，最高到 maxHeight（超出的由里面的 ScrollView 滚）
+struct HGCapHeight: Layout {
+    let maxHeight: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let v = subviews.first else { return .zero }
+        let s = v.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: s.width, height: min(s.height, maxHeight))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 struct HGNavCapsule: View {
     let entries: [HGNavEntry]
     let moreItems: [HGNavMoreItem]
     @Binding var moreOpen: Bool
     var title: String = "更多"
+    var sub: HGNavSub? = nil
     var onLeft = false
     /// 设了就不弹面板：「更多」直接调它（首页等普通页 = 打开设置）
     var onMore: (() -> Void)? = nil
@@ -433,7 +455,20 @@ struct HGNavCapsule: View {
         let columns = Array(repeating: GridItem(.fixed(HGNavMetrics.moreTile), spacing: 6), count: 3)
         return VStack(alignment: .trailing, spacing: 10) {
             HStack {
-                Text(title).font(.headline).foregroundStyle(.white).lineLimit(1)
+                if let sub {
+                    Button { withAnimation(.easeOut(duration: 0.2)) { sub.back() } } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.backward").font(.system(size: 14, weight: .bold))
+                            Text(sub.title).font(.headline).lineLimit(1)
+                        }
+                        .foregroundStyle(.white).frame(height: 30).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回，" + sub.title)
+                    .accessibilityIdentifier("hg.nav.more.back")
+                } else {
+                    Text(title).font(.headline).foregroundStyle(.white).lineLimit(1)
+                }
                 Spacer()
                 Button { set(false) } label: {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
@@ -445,8 +480,27 @@ struct HGNavCapsule: View {
                 .accessibilityIdentifier("hg.nav.more.close")
             }
             .padding(.leading, 6)
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(moreItems) { item in tile(item) }
+            HGCapHeight(maxHeight: HGNavPlacement.morePanelMaxContent) {
+                ScrollView {
+                    if let sub {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if !sub.note.isEmpty {
+                                Text(sub.note).font(.caption).foregroundStyle(HGTheme.textSecondary)
+                                    .accessibilityIdentifier("hg.more.sub.note")
+                            }
+                            sub.content
+                        }
+                        .padding(.horizontal, 4).padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("hg.more.sub")
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(moreItems) { item in tile(item) }
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .padding(14)
@@ -596,6 +650,11 @@ enum HGNavPlacement {
         // 直板机横屏：这一侧的安全区是灵动岛 / 刘海，胶囊整根挪到安全区里面，别被岛挡住
         if !DYDuoMetrics.isDuoHardware { return column + HGNavMetrics.edge + HGNavMetrics.width / 2 }
         return min(max(base, column / 2 + 6), base + 120)
+    }
+    /// 「更多」气泡内容区最高多少：窗口高减去离底、顶部安全区、标题行和内边距；矮屏（横屏）里面滚
+    @MainActor static var morePanelMaxContent: CGFloat {
+        let h = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.height ?? 700
+        return max(120, h - bottom - max(windowInsets.top, 12) - 28 - 40 - 8)
     }
     /// 内容要给胶囊让出的宽度（胶囊外沿 + 8pt 缝）
     @MainActor static func reserve(left: Bool) -> CGFloat {

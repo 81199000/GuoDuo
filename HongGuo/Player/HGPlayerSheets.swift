@@ -200,7 +200,7 @@ struct HGEpisodeSheet: View {
             }
         }
         .padding(.trailing, 0)
-        .background(fillsPane ? Color(uiColor: .secondarySystemBackground) : HGTheme.surface)
+        .background(fillsPane ? Color(uiColor: .secondarySystemBackground) : Color.clear)
         .environment(\.colorScheme, .dark)
     }
 }
