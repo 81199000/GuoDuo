@@ -72,7 +72,7 @@ struct HGConsolePane: View {
     enum Sub { case quality, rate, danmaku, sleep }
     enum Adjust { case brightness, volume }
 
-    private static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
+    private static let rates = HGLibrary.rates
     private let side: CGFloat = 16
     private var bottomPad: CGFloat { max(bottomInset, 12) }
     private var quality: HGQuality { HGQuality(rawValue: qualityRaw) ?? .auto }

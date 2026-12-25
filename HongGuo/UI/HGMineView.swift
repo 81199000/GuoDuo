@@ -867,7 +867,7 @@ struct HGMineSettings: View {
             Section {
                 NavigationLink { HGPlaybackSettingsPage() } label: {
                     HGSettingRow(icon: "play.rectangle.fill", tint: HGTheme.settingOrange, title: "播放与沉浸",
-                                 subtitle: "环境光、听书、锁屏卡片、进度圈") { EmptyView() }
+                                 subtitle: "清晰度、倍速、环境光、听书、进度圈") { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.settings.group.playback")
                 NavigationLink { HGDanmakuSettingsPage() } label: {
@@ -930,7 +930,7 @@ struct HGMineSettings: View {
             if signedIn {
                 Section {
                     Button(role: .destructive, action: onLogout) {
-                        Text("退出红果账号").frame(maxWidth: .infinity)
+                        Text("退出登录").frame(maxWidth: .infinity)
                     }
                     .accessibilityIdentifier("hg.mine.logout")
                 }
@@ -971,6 +971,9 @@ private struct HGSettingsPage: ViewModifier {
 
 /// 设置 → 播放与沉浸
 private struct HGPlaybackSettingsPage: View {
+    @Bindable private var library = HGLibrary.shared
+    @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
+    @AppStorage("hg.fillWidth") private var fillWidth = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @AppStorage("hg.bgPlay.v2") private var bgPlay = false
     @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
@@ -982,6 +985,24 @@ private struct HGPlaybackSettingsPage: View {
     var body: some View {
         List {
             Section {
+                HGSettingRow(icon: "4k.tv.fill", tint: HGTheme.settingOrange, title: "默认清晰度", subtitle: "没有这一档时自动换最近的一档") {
+                    Picker("默认清晰度", selection: $qualityRaw) {
+                        ForEach(HGQuality.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("hg.settings.quality")
+                }
+                HGSettingRow(icon: "speedometer", tint: HGTheme.settingOrange, title: "默认倍速", subtitle: "在播放页换了倍速，这里也跟着变") {
+                    Picker("默认倍速", selection: $library.rate) {
+                        ForEach(HGLibrary.rates, id: \.self) { Text(String(format: "%g×", $0)).tag($0) }
+                    }
+                    .labelsHidden()
+                    .accessibilityIdentifier("hg.settings.rate")
+                }
+                HGSettingRow(icon: "arrow.up.left.and.arrow.down.right", tint: HGTheme.settingOrange, title: "铺满全屏", subtitle: "竖版剧放大到屏幕宽度，关了是完整画面") {
+                    Toggle("铺满全屏", isOn: $fillWidth).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.fill")
+                }
                 HGSettingRow(icon: "sun.max.fill", tint: HGTheme.settingOrange, title: "环境光") {
                     Picker("环境光", selection: $ambientLevel) {
                         ForEach(DYVideoAmbient.levels, id: \.self) { Text(DYVideoAmbient.title($0)).tag($0) }

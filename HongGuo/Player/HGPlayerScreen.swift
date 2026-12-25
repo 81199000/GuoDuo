@@ -175,7 +175,7 @@ struct HGPlayerScreen: View {
     @State private var heartBurst = false
     @State private var landscape = false
 
-    private static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
+    private static let rates = HGLibrary.rates
 
     /// 推荐流：外面传进来的会话（一部剧一个），竖滑由外层推荐页接管，本页只画一屏
     private let feed: HGFeedHooks?

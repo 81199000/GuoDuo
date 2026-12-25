@@ -23,6 +23,8 @@ final class HGLibrary {
     private(set) var liked: Set<String> = []
     /// 在本机删掉的云端观看记录：剧 id → 删除时间（毫秒）。云端每次都会重新拉回来，靠它把删过的挡掉；删除之后又看了才会重新出现
     private(set) var hiddenCloud: [String: Double] = [:]
+    /// 倍速档位：播放页、操作台、设置共用；在哪选都一直记住
+    static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
     var rate: Float = 1.0 { didSet { UserDefaults.standard.set(rate, forKey: "hg.rate") } }
 
     private let dir: URL
