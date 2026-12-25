@@ -446,6 +446,7 @@ struct HGRootView: View {
             content()
                 .background(HGTheme.background)
                 .navigationDestination(for: HGSeries.self) { HGDetailView(series: $0) }
+                .navigationDestination(for: HGAllRoute.self) { $0.make() }
                 .navigationDestination(for: HGReviewsRoute.self) { HGReviewsScreen(seriesID: $0.seriesID, title: $0.title) }
         }
     }

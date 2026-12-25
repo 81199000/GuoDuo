@@ -536,6 +536,14 @@ struct HGHomeView: View {
 
 // MARK: - 一行（标题 + 查看全部 + 横滑）
 
+/// 「查看全部」按值进栈：栈里剧卡片是按值去向，再混一层闭包式去向，往上压详情时下面那层会被整个重建、榜单又冒出来
+struct HGAllRoute: Hashable {
+    let id: String
+    let make: () -> AnyView
+    static func == (a: HGAllRoute, b: HGAllRoute) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
+}
+
 struct HGHomeShelf<Content: View>: View {
     let title: String
     let id: String
@@ -548,7 +556,7 @@ struct HGHomeShelf<Content: View>: View {
                 Text(title).font(.title3.weight(.bold)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
                 Spacer(minLength: 8)
                 if let all {
-                    NavigationLink { all() } label: {
+                    NavigationLink(value: HGAllRoute(id: id, make: all)) {
                         HStack(spacing: 2) { Text("查看全部"); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }
                             .font(.subheadline).foregroundStyle(HGTheme.textSecondary)
                     }
