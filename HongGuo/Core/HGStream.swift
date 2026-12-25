@@ -141,24 +141,37 @@ final class HGProgressive: @unchecked Sendable {
     private func run(_ given: HGSource?) async {
         do {
             report(.resolving)
-            let source: HGSource
-            if let given { source = given } else { source = try await HGAPI.source(vid) }
+            let first: HGSource
+            if let given { first = given } else { first = try await HGAPI.source(vid) }
+            var source = first
             var lastErr: Error = HGError.message("没有可用片源")
-            // 按清晰度设置排：选中的档在前，下不动再试相邻的档
-            let (ordered, want) = HGQuality.ordered(source.variants, pref: pref)
-            HGTrace.log("stream \(vid) 清晰度 \(pref.title) 网速 \(HGNetMeter.shared.bps.map { "\(Int($0 / 1000))kbps" } ?? "未测") → \(want.map { "\($0)P" } ?? "-")，可选 \(Set(source.variants.map(\.tier)).sorted(by: >).map { "\($0)P" })")
-            for v in ordered.prefix(4) {
-                try Task.checkCancellation()
-                tierInfo = HGTierInfo(chosen: v.tier, variants: source.variants)
-                do {
-                    if try await stream(v) { return }
-                    // 不能边下边播（moov 在后面等）：整集下载解密
-                    HGTrace.log("stream \(vid) 不能边下边播，退回整集下载")
-                    let url = try await HGProgressive.whole(v, target: target, session: session, progress: { [weak self] in self?.report($0) })
-                    writeTierInfo()
-                    finish(url); return
-                } catch is CancellationError { throw CancellationError() }
-                catch { lastErr = error; resetForRetry() }
+            for round in 0..<2 {
+                if round == 1 {
+                    // 绿果核心本地流整轮都放不出来（多为 HTTP 502）：换 JS 核心直连片源再试一轮，
+                    // 不然同一集怎么点重试都还是同一条坏线路
+                    guard Self.isLocalCore(first), !lock.withLock({ streamable }) else { break }
+                    try Task.checkCancellation()
+                    HGTrace.log("stream \(vid) 本地流失败（\(lastErr.localizedDescription)），换 JS 核心取源")
+                    do { source = try await HGAPI.jsSource(vid) }
+                    catch is CancellationError { throw CancellationError() }
+                    catch { HGTrace.log("stream \(vid) JS 核心取源也失败：\(error.localizedDescription)"); break }
+                }
+                // 按清晰度设置排：选中的档在前，下不动再试相邻的档
+                let (ordered, want) = HGQuality.ordered(source.variants, pref: pref)
+                HGTrace.log("stream \(vid) 清晰度 \(pref.title) 网速 \(HGNetMeter.shared.bps.map { "\(Int($0 / 1000))kbps" } ?? "未测") → \(want.map { "\($0)P" } ?? "-")，可选 \(Set(source.variants.map(\.tier)).sorted(by: >).map { "\($0)P" })")
+                for v in ordered.prefix(4) {
+                    try Task.checkCancellation()
+                    tierInfo = HGTierInfo(chosen: v.tier, variants: source.variants)
+                    do {
+                        if try await stream(v) { return }
+                        // 不能边下边播（moov 在后面等）：整集下载解密
+                        HGTrace.log("stream \(vid) 不能边下边播，退回整集下载")
+                        let url = try await HGProgressive.whole(v, target: target, session: session, progress: { [weak self] in self?.report($0) })
+                        writeTierInfo()
+                        finish(url); return
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { lastErr = error; resetForRetry() }
+                }
             }
             throw lastErr
         } catch {
@@ -351,6 +364,11 @@ final class HGProgressive: @unchecked Sendable {
         d.forEach { $0.resume(throwing: e) }
         w.forEach { $0.1.resume(throwing: e) }
         onDone(false)
+    }
+
+    /// 片源全是绿果核心的本地解密流（127.0.0.1）
+    private static func isLocalCore(_ s: HGSource) -> Bool {
+        !s.variants.isEmpty && s.variants.allSatisfy { URL(string: $0.url)?.host == "127.0.0.1" }
     }
 
     /// 换下一个片源前：还没开播的状态全部清掉

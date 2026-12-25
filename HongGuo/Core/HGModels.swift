@@ -294,7 +294,12 @@ enum HGAPI {
             do { return try await LVCore.shared.source(vid) }
             catch { HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)") }
         }
-        return try core.decode(HGSource.self, try await core.call("source", [vid, "auto"]))
+        return try await jsSource(vid)
+    }
+
+    /// 只走 JS 核心取源（直连片源）：绿果核心本地流放不出来时换线路用
+    static func jsSource(_ vid: String) async throws -> HGSource {
+        try core.decode(HGSource.self, try await core.call("source", [vid, "auto"]))
     }
 
     /// 一个时间窗的弹幕；next = 下一窗的起点（毫秒），nil = 没有了。
