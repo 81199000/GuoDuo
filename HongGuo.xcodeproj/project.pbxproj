@@ -32,6 +32,7 @@
 		2D49E6F524693C86D59B6FA2 /* HGQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD71E355A58B2B6C7E1060F /* HGQuality.swift */; };
 		382ED18E189B8019F6FD29D3 /* HGSleepTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F482DF0AE0436905C2D4DA88 /* HGSleepTimerTests.swift */; };
 		3A0BC1C91D246CE996D7DA65 /* HGShelfSourcesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 933902D003A1E313F9E01A39 /* HGShelfSourcesTests.swift */; };
+		3A7ABFDB6148135D0BB37A29 /* DTVDouyinPermit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A363304521658689DD80B4B5 /* DTVDouyinPermit.swift */; };
 		3A9EC27C1A804BB0D5532186 /* DYVideoAmbient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC544D830B88BFE876EB5C83 /* DYVideoAmbient.swift */; };
 		3C0FAFCB3407BFCE26669F19 /* HGSettingsGroupsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC1264340702E015EFEC64A /* HGSettingsGroupsTests.swift */; };
 		3D2FC6CB034D422F15BCE87C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E1A08138DB57EA101DA32C4E /* Assets.xcassets */; };
@@ -222,6 +223,7 @@
 		9E4FDE4293C5445052393B8F /* HGOfflineManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGOfflineManager.swift; sourceTree = "<group>"; };
 		A1366EAB97A044D67FD6D39D /* HGCencDecryptor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCencDecryptor.swift; sourceTree = "<group>"; };
 		A3616DAF37B43EBD3C974146 /* FCFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FCFeedback.swift; sourceTree = "<group>"; };
+		A363304521658689DD80B4B5 /* DTVDouyinPermit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVDouyinPermit.swift; sourceTree = "<group>"; };
 		A4678CF6F59364B77B55B578 /* HGFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGFeedView.swift; sourceTree = "<group>"; };
 		A943CE5A2E2EAB2D79EF0FB7 /* HGCameraRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCameraRing.swift; sourceTree = "<group>"; };
 		AA4EB05A52E123838EB234ED /* DTVDouyinLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVDouyinLink.swift; sourceTree = "<group>"; };
@@ -329,6 +331,7 @@
 				196CF9A59EF99091ED6D69ED /* DTVApkVerify.swift */,
 				B679D1807034E0E70367000D /* DTVDesktopView.swift */,
 				AA4EB05A52E123838EB234ED /* DTVDouyinLink.swift */,
+				A363304521658689DD80B4B5 /* DTVDouyinPermit.swift */,
 				95E3F2BE0A306B670E4F1FFD /* DTVInstall.swift */,
 				57A6B28C11E0442304CA6DDE /* DTVInstallView.swift */,
 				ABA76F5C89F184A3D9EAB531 /* DTVNow.swift */,
@@ -660,6 +663,7 @@
 				F7D985618BB3B6843A227864 /* DTVApp.swift in Sources */,
 				4E79307F1F9542C6C806E4E0 /* DTVDesktopView.swift in Sources */,
 				5625A8B407A8F3BFAEE87284 /* DTVDouyinLink.swift in Sources */,
+				3A7ABFDB6148135D0BB37A29 /* DTVDouyinPermit.swift in Sources */,
 				69D3C6438517A8A8710D6B44 /* DTVInstall.swift in Sources */,
 				DBE59A06E39EC505075D074E /* DTVInstallView.swift in Sources */,
 				5BFD9F23E48FA2054B487712 /* DTVNow.swift in Sources */,
