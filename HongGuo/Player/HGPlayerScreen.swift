@@ -482,6 +482,19 @@ struct HGPlayerScreen: View {
 
     /// 详情里点了某一集：同一集接着放，别的集直接切过去
     private func playFromDetail(_ r: HGPlayerRequest) {
+        // 详情里切到了别的季：整个会话换成那一季（同 continueNextSeason），不是同一部剧里换集
+        if r.series.series_id != session.series.series_id {
+            let old = session
+            resumeAfterDetail = false
+            old.stop()
+            let fresh = HGPlaybackSession.session(for: r)
+            fresh.onSeriesEnd = { continueNextSeason() }
+            session = fresh
+            page = r.index
+            detailShown = false
+            fresh.start()
+            return
+        }
         if r.index != session.index {
             if resumeAfterDetail { session.resumeIfSuspended() }   // 先解除挂起，新的一集照常自动开播
             resumeAfterDetail = false

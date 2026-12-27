@@ -15,8 +15,9 @@ struct HGDetailView: View {
 
     var body: some View {
         let shown = switched ?? series
-        // 切到别的季后：播放交给根上的播放页（原来的 onPlay 对应的是进来时那一季），也不再响应双指回视频
-        HGDetailBody(series: shown, onPlay: switched == nil ? onPlay : nil, fromFeed: switched == nil && fromFeed,
+        // 从播放页进来的：换季后点播放仍交回播放页（它会换成新一季的会话）；
+        // 再往根上塞一个播放请求，会在已经弹着的播放页上叠第二个全屏页，点了没播放还闪回详情
+        HGDetailBody(series: shown, onPlay: onPlay, fromFeed: switched == nil && fromFeed,
                      seasonSeed: seasonSeed) { next, list in
             seasonSeed = list
             switched = next
