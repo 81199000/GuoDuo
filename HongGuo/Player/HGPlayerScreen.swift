@@ -1587,8 +1587,11 @@ struct HGPlayerScreen: View {
         HGOrientation.manualMask = on ? .landscape : nil
         HGOrientation.allowLandscape = on
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscapeRight : .portrait))
+        // 先刷新允许的方向再请求转屏：否则系统还拿旧的「只许横屏」去比对，转回竖屏的请求被直接拒掉
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscapeRight : .portrait)) { err in
+            HGTrace.log("rotate \(on ? "横屏" : "竖屏") 被拒：\(err.localizedDescription)")
+        }
     }
 
 
