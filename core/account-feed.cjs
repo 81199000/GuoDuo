@@ -394,7 +394,7 @@ async function accountWrite(cookie, apiPath, payload, what, signal) {
   const { status, json: j } = await signedPostRaw(cookie, apiPath, payload, signal);
   const code = Number(j?.code ?? j?.Code ?? -1), msg = String(j?.message || '');
   Native.log?.(`account write ${what} http=${status} code=${code}`);
-  if (code === 100004 || /session_expired/i.test(msg)) throw fail('登录已失效，请重新登录', 'SESSION_EXPIRED');
+  if (code === 100004 || code === 103006 || /session_expired/i.test(msg)) throw fail('登录已失效，请重新登录', 'SESSION_EXPIRED');
   if (status !== 200 || !j) throw fail(`${what}失败（HTTP ${status}）`, 'HTTP');
   if (code !== 0) throw fail(`${what}失败（${code}${msg && !/^success$/i.test(msg) ? ' ' + msg : ''}）`, 'APP_BUSINESS');
   return j.data || {};
@@ -424,14 +424,15 @@ async function authorProfile({ cookie, uid, signal } = {}) {
   return parseProfile(checkAccount(await accountGet(cookie, '/reading/user/profile/get/v1/', { user_id: String(uid) }, signal), '读取作者资料'));
 }
 
-/** 关注 / 取消关注（红果 7.5.1.32 反编译实证：FollowRequest 用 relative_id 传对方编号，relative_type 普通用户 2 / 小说作者 3），
+/** 关注 / 取消关注（红果 7.5.1.32 反编译实证：短剧演员页 UgcFollowRepository → CommentApiService.doAction）
+ *  object_type=User(1)、action_type=Subscribe(25)/CancelSubscribe(26)；ugc/general/follow 对短剧账号报 101003，别用。
  *  写完回读，confirmed=false 表示没读到变化 */
 async function followAuthor({ cookie, uid, follow = true, signal } = {}) {
   if (!cookie) throw fail('登录后才能关注作者', 'NOT_SIGNED_IN');
   if (!/^\d{1,30}$/.test(String(uid || ''))) throw fail('作者编号无效', 'APP_INPUT');
   const before = await authorProfile({ cookie, uid, signal });
   if (before.followed === !!follow) return { followed: !!follow, confirmed: true };
-  await accountWrite(cookie, '/reading/ugc/general/follow/v1/', { relative_id: String(uid), relative_type: before.isAuthor ? 3 : 2, action_type: follow ? 1 : 0, is_cancelled: false, follow_source: 'profile' },
+  await accountWrite(cookie, '/novel/commentapi/comment/do_action/v1/', { object_id: String(uid), object_type: 1, action_type: follow ? 25 : 26, aid: 8662, business_param: {} },
     follow ? '关注' : '取消关注', signal);
   for (let i = 0; i < 2; i++) {
     if (i) await new Promise(r => setTimeout(r, 1000));

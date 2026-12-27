@@ -51,7 +51,7 @@ function parseProfile(d) {
   if (!u) throw fail('作者资料为空', 'BAD_RESPONSE');
   const b = u.base_info || {}, r = u.user_relation || {}, num = v => Math.max(0, Number(v) || 0);
   return { name: text(b.user_name), avatar: avatarUrl(b.expand_user_avatar || b.user_avatar) || '', intro: text(b.description),
-    fans: num(r.fans_num), likes: num(r.recv_digged_count), followed: [2, 4].includes(Number(r.relation_type)), isAuthor: u.user_tag?.is_author === true };
+    fans: num(r.fans_num), likes: num(r.recv_digged_count), followed: [2, 4].includes(Number(r.relation_type)) };
 }
 async function profile({ uid }) {
   return parseProfile(await call('/reading/user/profile/get/v1/', { user_id: uidOf(uid) }, undefined, '作者资料读取'));
