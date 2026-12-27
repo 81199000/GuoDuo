@@ -459,7 +459,11 @@ globalThis.HG = {
     return { signedIn: true, ...(await accountFeed.setFavorite({ cookie, sid, add: !!add })) };
   }); },
   // 作者（出品方）主页
-  seriesAuthor(callId, sid) { wrap(callId, () => authors.ofSeries({ sid })); },
+  seriesAuthor(callId, sid) { wrap(callId, async () => {
+    const cookie = await accountCookie().catch(() => '');
+    if (cookie) try { return { signedIn: true, ...(await accountFeed.seriesPeople({ cookie, sid })) }; } catch (_) {}
+    return { signedIn: !!cookie, ...(await authors.ofSeries({ sid })) };
+  }); },
   authorWorks(callId, uid, cursor) { wrap(callId, () => authors.works({ uid, cursor })); },
   authorProfile(callId, uid) { wrap(callId, async () => {
     const cookie = await accountCookie().catch(() => '');

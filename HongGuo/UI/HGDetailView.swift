@@ -135,7 +135,12 @@ private struct HGDetailBody: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
 
-                if let author { authorRow(author) }
+                if let author {
+                    HStack(spacing: 8) {
+                        authorRow(author)
+                        HGFollowButton(id: author.id, name: author.name) { Task { await loadPeople() } }
+                    }
+                }
                 infoBlock
                 if !cast.isEmpty { castRow }
                 if seasons.count > 1 { seasonBar }
@@ -154,17 +159,18 @@ private struct HGDetailBody: View {
                         Spacer()
                     }
                     let current = library.progress(for: series.id)?.episodeIndex
+                    let watched = library.watchedEpisodes(series.id)
                     LazyVGrid(columns: grid, spacing: 8) {
                         ForEach(Array(d.episodes.enumerated()), id: \.element.id) { i, ep in
                             Button {
                                 start(at: i, resume: i == current)
                             } label: {
-                                let on = i == current
+                                let on = i == current, seen = watched.contains(i)
                                 Text("\(ep.number)").font(.subheadline.monospacedDigit())
                                     .frame(maxWidth: .infinity, minHeight: 40)
-                                    .background(on ? HGTheme.accent.opacity(0.18) : HGTheme.surface,
+                                    .background(on ? HGTheme.accent.opacity(0.18) : seen ? HGTheme.watchedFill : HGTheme.surface,
                                                 in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall, style: .continuous))
-                                    .foregroundStyle(on ? HGTheme.accent : (ep.locked == true ? HGTheme.textTertiary : HGTheme.textPrimary))
+                                    .foregroundStyle(on ? HGTheme.accent : ep.locked == true ? HGTheme.textTertiary : seen ? HGTheme.watchedText : HGTheme.textPrimary)
                                     .overlay(alignment: .topTrailing) { badge(ep) }
                             }
                             .accessibilityIdentifier("hg.episode.\(ep.number)")
@@ -242,13 +248,16 @@ private struct HGDetailBody: View {
                         Button { openPerson(p) } label: {
                             VStack(spacing: 4) {
                                 HGCachedImage(url: URL(string: p.avatar)) { Circle().fill(HGTheme.surfaceHigh) }
-                                    .frame(width: 60, height: 60).clipShape(Circle())
+                                    .frame(width: 60, height: 60).clipShape(Circle()).padding(.bottom, 10)
                                 Text(p.name).font(.caption.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
                                 Text(p.role).font(.caption2).foregroundStyle(HGTheme.textTertiary).lineLimit(1)
                             }
                             .frame(width: 76).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).disabled(p.comic)
+                        .buttonStyle(.plain)
+                        .overlay(alignment: .top) {
+                            HGFollowButton(id: p.id, name: p.name, size: .small) { Task { await loadPeople() } }.padding(.top, 47)
+                        }
                         .accessibilityLabel("\(p.name)，\(p.role)")
                         .accessibilityIdentifier("hg.detail.cast")
                     }
@@ -263,10 +272,17 @@ private struct HGDetailBody: View {
     }
 
     private func loadAuthor() async {
-        guard series.source == .hongguo, author == nil else { return }
+        guard series.source == .hongguo, author == nil, cast.isEmpty else { return }
+        await loadPeople()
+    }
+
+    private func loadPeople() async {
         do {
             let people = try await HGAPI.seriesPeople(series.series_id)
             author = people.author; cast = people.cast
+            let store = HGFollowStore.shared
+            if let a = people.author, let on = a.followed { store.set(a.id, on) }
+            for p in people.cast { if let on = p.followed { store.set(p.id, on) } }
         }
         catch { HGTrace.log("detail 作者：\(error.localizedDescription)") }
     }

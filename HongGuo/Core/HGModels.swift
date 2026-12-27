@@ -220,8 +220,8 @@ struct HGSeriesReview: Codable, Hashable, Identifiable {
 struct HGSeriesReviews: Codable { let items: [HGSeriesReview]; let total: Int; let next: Int; let hasMore: Bool }
 
 /// 作者 = 红果资料里的出品方
-struct HGAuthor: Codable, Hashable, Identifiable { let id: String; let name: String; var avatar: String? = nil }
-/// 演职员；漫剧里是角色（comic），没有个人主页
+struct HGAuthor: Codable, Hashable, Identifiable { let id: String; let name: String; var avatar: String? = nil; var followed: Bool? = nil }
+/// 演职员；漫剧 / AI 剧里是角色（comic），一样能进主页、能关注
 struct HGCastMember: Codable, Hashable, Identifiable {
     let id: String
     let name: String
@@ -229,8 +229,9 @@ struct HGCastMember: Codable, Hashable, Identifiable {
     let group: String
     let role: String
     let comic: Bool
+    var followed: Bool? = nil
 }
-struct HGSeriesPeople: Codable { var author: HGAuthor? = nil; let cast: [HGCastMember] }
+struct HGSeriesPeople: Codable { var signedIn: Bool? = nil; var author: HGAuthor? = nil; let cast: [HGCastMember] }
 struct HGAuthorProfile: Codable, Hashable {
     let signedIn: Bool
     let name: String

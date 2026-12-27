@@ -21,10 +21,14 @@ function roleText(tag) {
   return Array.isArray(list) ? text(list.find(x => text(x?.text))?.text) : '';
 }
 
-/** 这部剧的出品方（没有就不带 author）和演职员；漫剧里列的是角色，comic=true，没有个人主页 */
+/** 这部剧的出品方（没有就不带 author）和演职员；漫剧 / AI 剧里列的是角色，comic=true，同样有主页、能关注。
+ *  followed 只有带登录态读的才准；接口没给关系就不带这一项 */
 const GROUPS = ['主演', '配角', '客串', '参演', '导演', '编剧'];
+const peopleQuery = sid => ({ series_id: uidOf(sid), list_type: '3', offset: '0', count: '30' });
 async function ofSeries({ sid }) {
-  const d = await call('/reading/user/celebrity/list/v1/', { series_id: uidOf(sid), list_type: '3', offset: '0', count: '30' }, undefined, '主创读取');
+  return parsePeople(await call('/reading/user/celebrity/list/v1/', peopleQuery(sid), undefined, '主创读取'));
+}
+function parsePeople(d) {
   let author;
   const cast = [], seen = new Set();
   for (const g of d.main_creator_user_list || []) {
@@ -32,7 +36,8 @@ async function ofSeries({ sid }) {
     for (const u of g.ugc_user_infos || []) {
       const b = u.base_info || {}, id = text(b.user_id), name = text(b.user_name);
       if (!id || id === '0' || !name) continue;
-      const person = { id, name, avatar: avatarUrl(b.expand_user_avatar || b.user_avatar) || '' };
+      const rel = Number(u.user_relation?.relation_type) || 0;
+      const person = { id, name, avatar: avatarUrl(b.expand_user_avatar || b.user_avatar) || '', ...(rel && { followed: [2, 4].includes(rel) }) };
       if (group.includes('出品')) { author ||= person; continue; }
       const old = seen.has(id) && cast.find(x => x.id === id);
       if (old) { if (!old.role.includes(group)) old.role += ` / ${group}`; continue; }   // 自导自演的只列一次
@@ -88,4 +93,4 @@ async function works({ uid, cursor }) {
   return { results, cursor: more ? JSON.stringify({ tab, next: after }) : '', hasMore: more };
 }
 
-module.exports = { ofSeries, profile, parseProfile, works, worksTab };
+module.exports = { IDS, ofSeries, parsePeople, peopleQuery, profile, parseProfile, works, worksTab };

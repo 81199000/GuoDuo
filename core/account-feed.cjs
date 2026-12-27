@@ -101,10 +101,10 @@ async function forYou({ cookie = '', channel = '16', offset = 0, session = '', s
 let loginIdentity = null;
 function useIdentity(identity) { loginIdentity = identity || null; }
 
-async function accountGet(cookie, apiPath, values, signal) {
+async function accountGet(cookie, apiPath, values, signal, ids = IDS) {
   const identity = loginIdentity || await getPlaybackDevice(requestJson, { signal });
   const s = signedAccountRequest(apiPath, values, identity);
-  return requestJson(s.url, { method: 'GET', headers: { ...s.headers, Cookie: cookie }, preserveLargeIntegerFields: IDS },
+  return requestJson(s.url, { method: 'GET', headers: { ...s.headers, Cookie: cookie }, preserveLargeIntegerFields: ids },
     Date.now() + 12000, signal);
 }
 
@@ -419,6 +419,12 @@ async function setFavorite({ cookie, sid, add = true, signal } = {}) {
   return { ok: true, confirmed: false };
 }
 
+/** 带登录态读主创列表：每个人带「已关注」 */
+async function seriesPeople({ cookie, sid, signal } = {}) {
+  const { IDS: ids, parsePeople, peopleQuery } = require('./authors.cjs');
+  return parsePeople(checkAccount(await accountGet(cookie, '/reading/user/celebrity/list/v1/', peopleQuery(sid), signal, ids), '读取主创'));
+}
+
 /** 带登录态读作者资料：「已关注」只有带账号才准 */
 async function authorProfile({ cookie, uid, signal } = {}) {
   const { parseProfile } = require('./authors.cjs');
@@ -492,4 +498,4 @@ async function setLike({ cookie, sid, vid, like = true, signal } = {}) {
   return { ok: true };
 }
 
-module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR, setFavorite, reportProgress, setLike, authorProfile, followAuthor };
+module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR, setFavorite, reportProgress, setLike, seriesPeople, authorProfile, followAuthor };
