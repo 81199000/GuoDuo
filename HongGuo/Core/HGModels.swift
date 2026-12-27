@@ -219,6 +219,20 @@ struct HGSeriesReview: Codable, Hashable, Identifiable {
 }
 struct HGSeriesReviews: Codable { let items: [HGSeriesReview]; let total: Int; let next: Int; let hasMore: Bool }
 
+/// 作者 = 红果资料里的出品方
+struct HGAuthor: Codable, Hashable, Identifiable { let id: String; let name: String; var avatar: String? = nil }
+struct HGAuthorProfile: Codable, Hashable {
+    let signedIn: Bool
+    let name: String
+    let avatar: String
+    let intro: String
+    let fans: Int
+    let likes: Int
+    let followed: Bool
+}
+struct HGAuthorWorks: Codable { let results: [HGSeries]; let cursor: String; let hasMore: Bool }
+struct HGFollowResult: Codable { let signedIn: Bool; var followed: Bool? = nil; var confirmed: Bool? = nil }
+
 /// 红果账号资料（「我的」顶部）
 struct HGAccountInfo: Codable, Hashable {
     let signedIn: Bool
@@ -417,6 +431,18 @@ enum HGAPI {
         return (try? core.decode(R.self, try await core.call("isLoginQR", [text])).ok) ?? false
     }
     static func seriesInfo(_ sid: String) async throws -> HGSeriesInfo { try core.decode(HGSeriesInfo.self, try await core.call("seriesInfo", [sid])) }
+    /// 这部剧的作者（出品方）；没有资料回 nil
+    static func seriesAuthor(_ sid: String) async throws -> HGAuthor? {
+        struct R: Codable { var author: HGAuthor? }
+        return try core.decode(R.self, try await core.call("seriesAuthor", [sid])).author
+    }
+    static func authorProfile(_ uid: String) async throws -> HGAuthorProfile { try core.decode(HGAuthorProfile.self, try await core.call("authorProfile", [uid])) }
+    static func authorWorks(_ uid: String, cursor: String) async throws -> HGAuthorWorks {
+        try core.decode(HGAuthorWorks.self, try await core.call("authorWorks", [uid, cursor]))
+    }
+    static func followAuthor(_ uid: String, follow: Bool) async throws -> HGFollowResult {
+        try core.decode(HGFollowResult.self, try await core.call("authorFollow", [uid, follow]))
+    }
     static func seasons(_ sid: String, album: String?) async throws -> HGSeasons {
         try core.decode(HGSeasons.self, try await core.call("seasons", [sid, album ?? ""]))
     }

@@ -1,0 +1,73 @@
+// 作者（出品方）主页：主创列表里找出品方、作者资料、全部作品。关注在 account-feed.cjs（要登录 cookie）。
+const { signedMetadataRequest, requestJson } = require('./upstream/app-source.js');
+const { catalogCover } = require('./upstream/hongguo-app-catalog.js');
+const { avatarUrl } = require('./catalog-more.cjs');
+const IDS = ['series_id', 'user_id', 'video_id', 'actor_id'];
+const fail = (message, code) => Object.assign(new Error(message), { code });
+const text = v => String(v ?? '').trim();
+const uidOf = v => { const s = text(v); if (!/^\d{1,30}$/.test(s) || s === '0') throw fail('作者编号无效', 'APP_INPUT'); return s; };
+
+async function call(path, query, body, what) {
+  const s = signedMetadataRequest(path, query, body);
+  const r = await requestJson(s.url, { method: body ? 'POST' : 'GET', headers: s.headers, data: s.body, preserveLargeIntegerFields: IDS }, Date.now() + 15000);
+  if (Number(r?.code ?? -1) !== 0) throw fail(`${what}失败（${r?.code ?? '无返回'}）`, 'APP_BUSINESS');
+  return r.data || {};
+}
+
+/** 这部剧的出品方；没有就回空对象（界面不显示入口） */
+async function ofSeries({ sid }) {
+  const d = await call('/reading/user/celebrity/list/v1/', { series_id: uidOf(sid), list_type: '3', offset: '0', count: '30' }, undefined, '主创读取');
+  for (const g of d.main_creator_user_list || []) {
+    if (!text(g.group_type).includes('出品')) continue;
+    for (const u of g.ugc_user_infos || []) {
+      const b = u.base_info || {}, id = text(b.user_id), name = text(b.user_name);
+      if (id && id !== '0' && name) return { author: { id, name, avatar: avatarUrl(b.expand_user_avatar || b.user_avatar) || '' } };
+    }
+  }
+  return {};
+}
+
+/** 资料原文 → 界面用的几项；relation_type 1 = 没有关系 */
+function parseProfile(d) {
+  const u = d?.ugc_user;
+  if (!u) throw fail('作者资料为空', 'BAD_RESPONSE');
+  const b = u.base_info || {}, r = u.user_relation || {}, num = v => Math.max(0, Number(v) || 0);
+  return { name: text(b.user_name), avatar: avatarUrl(b.expand_user_avatar || b.user_avatar) || '', intro: text(b.description),
+    fans: num(r.fans_num), likes: num(r.recv_digged_count), followed: Number(r.relation_type || 1) > 1 };
+}
+async function profile({ uid }) {
+  return parseProfile(await call('/reading/user/profile/get/v1/', { user_id: uidOf(uid) }, undefined, '作者资料读取'));
+}
+
+/** 「剧作」标签：可能直接带作品，也可能再分「全部 / …」子标签 */
+function worksTab(d) {
+  const tabs = d.tabs?.length ? d.tabs : d.hightlight ? [d.hightlight] : [];
+  for (const t of tabs) for (const s of t.sub_tabs || []) if (text(s.name) === '剧作') return [Number(t.tab_type) || 0, Number(s.tab_type) || 0];
+  const t = tabs.find(x => text(x.name) === '剧作');
+  if (!t) return null;
+  const s = (t.sub_tabs || []).find(x => text(x.name) === '全部') || t.sub_tabs?.[0];
+  return [Number(t.tab_type) || 0, Number(s?.tab_type) || 0];
+}
+
+/** 全部作品，按 cursor 翻页；cursor 里带着第一页查到的标签 */
+async function works({ uid, cursor }) {
+  const id = uidOf(uid), path = `/novel/commentapi/user/profile/${id}/v1`;
+  let tab, next = '';
+  if (cursor) ({ tab, next } = JSON.parse(cursor));
+  else tab = worksTab(await call(path, {}, { aid: 8662, comment_source: 1506, extra_param: { enter_source: '12' }, locate_album_id: '', sort: 'time_desc', target_user_id: id }, '作品读取'));
+  if (!tab) return { results: [], cursor: '', hasMore: false };
+  const d = await call(path, {}, { comment_source: 1506, count: 18, cursor: next, extra_param: { is_video_tab_comment: '1' }, locate_post_id: '',
+    profile_user_type: 0, sort: 'time_desc', sub_tab_type: tab[1], tab_type: tab[0], target_user_id: id }, '作品读取');
+  const seen = new Set(), results = [];
+  for (const row of d.data_list || []) {
+    const v = row.video || {}, sid = text(v.video_id), title = text(v.common?.title);
+    if (!sid || sid === '0' || !title || seen.has(sid)) continue;
+    seen.add(sid);
+    results.push({ series_id: sid, series_title: title, cover: catalogCover(v.common.cover || ''), episode_count: Number(v.expand?.episode_cnt) || 0,
+      description: text(v.common.intro), plays: Number(v.stat?.play_cnt) || 0 });
+  }
+  const info = d.common_list_info || {}, after = text(info.cursor), more = !!info.has_more && !!after && after !== next;
+  return { results, cursor: more ? JSON.stringify({ tab, next: after }) : '', hasMore: more };
+}
+
+module.exports = { ofSeries, profile, parseProfile, works, worksTab };

@@ -15,6 +15,7 @@ import * as hema from './upstream/hema.js';
 import { fetchPublicFallback } from './web-fallback.cjs';
 import * as accountFeed from './account-feed.cjs';
 import * as catalogMore from './catalog-more.cjs';
+import * as authors from './authors.cjs';
 
 const PLAYABLE = ['h264', 'avc', 'avc1', 'hevc', 'h265', 'hvc1', 'hev1', 'bytevc1'];
 const APP_EMPTY_CODES = ['EMPTY_RESPONSE', 'ETIMEDOUT', 'ECONNABORTED', 'ERR_NETWORK'];
@@ -456,6 +457,20 @@ globalThis.HG = {
     const cookie = await accountCookie();
     if (!cookie) return { signedIn: false };
     return { signedIn: true, ...(await accountFeed.setFavorite({ cookie, sid, add: !!add })) };
+  }); },
+  // 作者（出品方）主页
+  seriesAuthor(callId, sid) { wrap(callId, () => authors.ofSeries({ sid })); },
+  authorWorks(callId, uid, cursor) { wrap(callId, () => authors.works({ uid, cursor })); },
+  authorProfile(callId, uid) { wrap(callId, async () => {
+    const cookie = await accountCookie().catch(() => '');
+    // 登录态读失败就退回匿名资料，页面照样能看
+    if (cookie) try { return { signedIn: true, ...(await accountFeed.authorProfile({ cookie, uid })) }; } catch (_) {}
+    return { signedIn: !!cookie, ...(await authors.profile({ uid })) };
+  }); },
+  authorFollow(callId, uid, follow) { wrap(callId, async () => {
+    const cookie = await accountCookie();
+    if (!cookie) return { signedIn: false };
+    return { signedIn: true, ...(await accountFeed.followAuthor({ cookie, uid, follow: !!follow })) };
   }); },
   accountSetLike(callId, sid, vid, like) { wrap(callId, async () => {
     const cookie = await accountCookie();

@@ -418,6 +418,26 @@ async function setFavorite({ cookie, sid, add = true, signal } = {}) {
   return { ok: true, confirmed: false };
 }
 
+/** 带登录态读作者资料：「已关注」只有带账号才准 */
+async function authorProfile({ cookie, uid, signal } = {}) {
+  const { parseProfile } = require('./authors.cjs');
+  return parseProfile(checkAccount(await accountGet(cookie, '/reading/user/profile/get/v1/', { user_id: String(uid) }, signal), '读取作者资料'));
+}
+
+/** 关注 / 取消关注作者（lvguo-core user_follow 的请求体），写完回读，confirmed=false 表示没读到变化 */
+async function followAuthor({ cookie, uid, follow = true, signal } = {}) {
+  if (!cookie) throw fail('登录后才能关注作者', 'NOT_SIGNED_IN');
+  if (!/^\d{1,30}$/.test(String(uid || ''))) throw fail('作者编号无效', 'APP_INPUT');
+  await accountWrite(cookie, '/reading/ugc/general/follow/v1/', { user_id: String(uid), action_type: follow ? 1 : 0, relative_type: 3, follow_source: 'user_profile' },
+    follow ? '关注' : '取消关注', signal);
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise(r => setTimeout(r, 1000));
+    const p = await authorProfile({ cookie, uid, signal }).catch(() => null);
+    if (p && p.followed === !!follow) return { followed: !!follow, confirmed: true };
+  }
+  return { followed: !!follow, confirmed: false };
+}
+
 /** 观看进度 + 观看历史（红果 App「继续看」/「观看历史」） */
 async function reportProgress({ cookie, sid, vid, index = 0, positionMs = 0, signal } = {}) {
   if (!cookie) return { ok: false, signedIn: false };
@@ -463,4 +483,4 @@ async function setLike({ cookie, sid, vid, like = true, signal } = {}) {
   return { ok: true };
 }
 
-module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR, setFavorite, reportProgress, setLike };
+module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR, setFavorite, reportProgress, setLike, authorProfile, followAuthor };

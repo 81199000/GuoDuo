@@ -46,6 +46,7 @@
 		49FA5DA4AEF09A647279EEAC /* HGConsolePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13E90C0DB3E0CB3C06EBC423 /* HGConsolePane.swift */; };
 		4A2430BE3F86C206D3DC1068 /* ODDouyinAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3651DA074C1BFAA94247149F /* ODDouyinAccount.swift */; };
 		4AB5D04DF0665BB451CCD5A1 /* DTVSystemRemote.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA00FD70EF5B754B19119C52 /* DTVSystemRemote.swift */; };
+		4C696A93FC4963862C5802CD /* HGAuthorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DECC7E8BB5556EAA25C8C4 /* HGAuthorView.swift */; };
 		4E79307F1F9542C6C806E4E0 /* DTVDesktopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B679D1807034E0E70367000D /* DTVDesktopView.swift */; };
 		50971625912CFDEB89749C89 /* HGJumpWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DDE1DF4A7AF2BA4C5BD4FCE /* HGJumpWatch.swift */; };
 		53806C832B5D2F1D482CA23A /* DTVPlaza.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA793E788E99C46D02DF769 /* DTVPlaza.swift */; };
@@ -226,6 +227,7 @@
 		A363304521658689DD80B4B5 /* DTVDouyinPermit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVDouyinPermit.swift; sourceTree = "<group>"; };
 		A4678CF6F59364B77B55B578 /* HGFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGFeedView.swift; sourceTree = "<group>"; };
 		A943CE5A2E2EAB2D79EF0FB7 /* HGCameraRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCameraRing.swift; sourceTree = "<group>"; };
+		A9DECC7E8BB5556EAA25C8C4 /* HGAuthorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGAuthorView.swift; sourceTree = "<group>"; };
 		AA4EB05A52E123838EB234ED /* DTVDouyinLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVDouyinLink.swift; sourceTree = "<group>"; };
 		AAC1264340702E015EFEC64A /* HGSettingsGroupsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGSettingsGroupsTests.swift; sourceTree = "<group>"; };
 		AB49CFBE9133156904BAD0F7 /* DTVRemotePad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVRemotePad.swift; sourceTree = "<group>"; };
@@ -425,6 +427,7 @@
 				F4EF3C6DDC94C01A913A52D8 /* DTVApp.swift */,
 				A3616DAF37B43EBD3C974146 /* FCFeedback.swift */,
 				2620808AFDEDC2561633F644 /* FCFeedbackApp.swift */,
+				A9DECC7E8BB5556EAA25C8C4 /* HGAuthorView.swift */,
 				3991D02E06DBE0C7195F45F5 /* HGCastPicker.swift */,
 				7C825B6CC5D5894AC3629B67 /* HGDetailView.swift */,
 				D7DB59C8E69E602684F2BFB8 /* HGDiscoverView.swift */,
@@ -686,6 +689,7 @@
 				C9BFC7B8891726F3567973C1 /* FCFeedback.swift in Sources */,
 				904B43F6D96F437DBC3BECFC /* FCFeedbackApp.swift in Sources */,
 				49291B3702B2357404025476 /* FCVideoCompressor.swift in Sources */,
+				4C696A93FC4963862C5802CD /* HGAuthorView.swift in Sources */,
 				6FC5C27C0B145F1FE7F1FF83 /* HGCameraRing.swift in Sources */,
 				885C7355B0ECE77CAA60AEAC /* HGCast.swift in Sources */,
 				590870D3CB81D98F8361458B /* HGCastPicker.swift in Sources */,

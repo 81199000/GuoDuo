@@ -10,6 +10,8 @@ struct HGDetailView: View {
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
     /// 推荐页进来的：双指左滑回推荐页那部剧接着放
     var fromFeed = false
+    /// 从这位作者的主页点进来的：再点作者直接退回去，不重复叠一层
+    var fromAuthor: String? = nil
     @State private var switched: HGSeries?
     @State private var seasonSeed: [HGSeason] = []
 
@@ -18,7 +20,7 @@ struct HGDetailView: View {
         // 从播放页进来的：换季后点播放仍交回播放页（它会换成新一季的会话）；
         // 再往根上塞一个播放请求，会在已经弹着的播放页上叠第二个全屏页，点了没播放还闪回详情
         HGDetailBody(series: shown, onPlay: onPlay, fromFeed: switched == nil && fromFeed,
-                     seasonSeed: seasonSeed) { next, list in
+                     fromAuthor: fromAuthor, seasonSeed: seasonSeed) { next, list in
             seasonSeed = list
             switched = next
         }
@@ -30,6 +32,7 @@ private struct HGDetailBody: View {
     let series: HGSeries
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
     var fromFeed = false
+    var fromAuthor: String? = nil
     var seasonSeed: [HGSeason] = []
     var onSwitchSeason: (HGSeries, [HGSeason]) -> Void
     @State private var detail: HGDetail?
@@ -42,6 +45,8 @@ private struct HGDetailBody: View {
     @State private var seasons: [HGSeason] = []
     @State private var reviews: [HGSeriesReview] = []
     @State private var reviewTotal = 0
+    @State private var author: HGAuthor?
+    @State private var openAuthor: HGAuthor?
     @Environment(\.dismiss) private var dismiss
 
     private let grid = [GridItem(.adaptive(minimum: 56), spacing: 8)]
@@ -75,6 +80,8 @@ private struct HGDetailBody: View {
         .task { HGTrace.log("ui 打开详情 \(series.series_title)"); if detail == nil { await load() } }
         .task { if !seasonSeed.isEmpty { seasons = seasonSeed }; await loadExtras() }
 
+        .task { await loadAuthor() }
+        .navigationDestination(item: $openAuthor) { HGAuthorScreen(author: $0, onPlay: onPlay) }
         .hgPresentsPlayer($playing)
         .sheet(isPresented: $showDownload) {
             if let d = detail {
@@ -127,6 +134,7 @@ private struct HGDetailBody: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
 
+                if let author { authorRow(author) }
                 infoBlock
                 if seasons.count > 1 { seasonBar }
 
@@ -203,6 +211,29 @@ private struct HGDetailBody: View {
             }
             .accessibilityIdentifier("hg.detail.info")
         }
+    }
+
+    private func authorRow(_ a: HGAuthor) -> some View {
+        Button { if fromAuthor == a.id { dismiss() } else { openAuthor = a } } label: {
+            HStack(spacing: 8) {
+                HGCachedImage(url: a.avatar.flatMap(URL.init(string:))) { Circle().fill(HGTheme.surfaceHigh) }
+                    .frame(width: 26, height: 26).clipShape(Circle())
+                Text(a.name).font(.footnote.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(HGTheme.textTertiary)
+            }
+            .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5)
+            .background(HGTheme.surface, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("作者主页，\(a.name)")
+        .accessibilityIdentifier("hg.detail.author")
+    }
+
+    private func loadAuthor() async {
+        guard series.source == .hongguo, author == nil else { return }
+        do { author = try await HGAPI.seriesAuthor(series.series_id) }
+        catch { HGTrace.log("detail 作者：\(error.localizedDescription)") }
     }
 
     private func stat(_ icon: String, _ text: String) -> some View {
