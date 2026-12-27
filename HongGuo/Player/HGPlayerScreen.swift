@@ -1258,7 +1258,7 @@ struct HGPlayerScreen: View {
                         sheetPill(d.title, on: danmakuDensity == d.rawValue, id: "hg.danmaku.density.\(d.rawValue)") { danmakuDensity = d.rawValue }
                     }
                 }
-                optionRow("透明度", DYDanmakuStyle.opacities.count) {
+                optionRow("不透明度", DYDanmakuStyle.opacities.count) {
                     ForEach(DYDanmakuStyle.opacities, id: \.value) { o in
                         sheetPill(o.title, on: abs(danmakuOpacity - o.value) < 0.01, id: "hg.danmaku.opacity.\(Int(o.value * 100))") { danmakuOpacity = o.value }
                     }
