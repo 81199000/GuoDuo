@@ -63,6 +63,8 @@ struct HGMineView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
+                // 未登录：头像和说明文字也能点开登录（原来只有「登录红果账号」标题可点）
+                HStack(spacing: 14) {
                 HGCachedImage(url: signedIn ? info?.avatar.flatMap(URL.init(string:)) : nil) {
                     Circle().fill(HGTheme.surfaceHigh).overlay(Image(systemName: "person.fill").font(.title).foregroundStyle(HGTheme.textTertiary))
                 }
@@ -88,6 +90,9 @@ struct HGMineView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { if !signedIn { showLogin = true } }
                 // 遥控果多 TV：跟扫一扫并排，不用钻进设置
                 NavigationLink { DTVRemoteScreen() } label: {
                     Image(systemName: "appletvremote.gen4").font(.system(size: 21, weight: .regular))
