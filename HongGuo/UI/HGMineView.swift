@@ -316,6 +316,7 @@ struct HGMineView: View {
             switch shelf {
             case .history: library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
             case .favorites: if library.isFavorite(c.id) { library.toggleFavorite(c.series) }
+            case .likes: library.removeLikedSeries(c.id)
             default: break
             }
             return
