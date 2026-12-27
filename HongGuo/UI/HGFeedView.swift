@@ -504,7 +504,9 @@ struct HGFeedView: View {
                 back: { leave() },
                 next: { step(+1, from: item.id) },
                 previous: { step(-1, from: item.id) }))
-                .id(item.id)
+                // 按会话认身份：播放页把会话存在 @State 里。滑走时这一行若已在屏外，LazyVStack 不会把它刷成封面占位，
+                // 往回滑同一部时只按剧 id 认，会沿用上次那个已停掉的会话（新会话在放、有声音，画面层却没挂上）
+                .id(ObjectIdentifier(session))
         } else if item.id == warmID, let warm {
             // 下一部：真画面停在第一帧，滑的过程中就能看到
             ZStack {
