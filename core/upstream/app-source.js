@@ -280,7 +280,8 @@ const metadataDevice = { ...DEVICE, version_code: '73532', version_name: '7.3.5.
 // 新的匿名身份：video_detail 对部分随机身份恒报 110001/101000（同一身份一直失败、换一个就好），用来换号重试。
 const freshMetadataDevice = () => ({ ...metadataDevice, iid: localId(), device_id: localId() });
 function signedMetadataRequest(apiPath, values = {}, payload = null, device = metadataDevice) {
-    if (!['/reading/distribution/category/landpage/v/', '/reading/bookapi/bookmall/cell/change/v', '/novel/player/video_detail/v1/', '/reading/bookapi/bookmall/tab/v1/', '/reading/bookapi/search/suggest/v1/', '/api/novel/origin/album/get_video_list/v1/', '/reading/ugc/novel_comment/book/v1/', '/reading/ugc/novel_comment/item/v1/'].includes(apiPath)) {
+    if (!['/reading/distribution/category/landpage/v/', '/reading/bookapi/bookmall/cell/change/v', '/novel/player/video_detail/v1/', '/reading/bookapi/bookmall/tab/v1/', '/reading/bookapi/search/suggest/v1/', '/api/novel/origin/album/get_video_list/v1/', '/reading/ugc/novel_comment/book/v1/', '/reading/ugc/novel_comment/item/v1/',
+        '/reading/user/celebrity/list/v1/', '/reading/user/profile/get/v1/'].includes(apiPath) && !/^\/novel\/commentapi\/user\/profile\/\d{1,30}\/v1$/.test(apiPath)) {
         throw new Error('不支持的 App 目录接口');
     }
     const body = payload === null ? null : Buffer.from(JSON.stringify(payload));
@@ -307,7 +308,7 @@ function signedMetadataRequest(apiPath, values = {}, payload = null, device = me
 
 // Account reads use the registered device identity plus the website login cookie.
 function signedAccountRequest(apiPath, values = {}, identity) {
-    if (!['/reading/user/info/v1/', '/reading/bookapi/read_history/list/v1/', '/reading/bookapi/read_progress/list/v1/', '/reading/bookapi/multi-detail/v1/', '/reading/bookapi/bookshelf/video/info/v1/', '/reading/user/subscribe/list/v1/'].includes(apiPath)) {
+    if (!['/reading/user/info/v1/', '/reading/bookapi/read_history/list/v1/', '/reading/bookapi/read_progress/list/v1/', '/reading/bookapi/multi-detail/v1/', '/reading/bookapi/bookshelf/video/info/v1/', '/reading/user/subscribe/list/v1/', '/reading/user/profile/get/v1/'].includes(apiPath)) {
         throw new Error('不支持的账号接口');
     }
     if (![identity?.device_id, identity?.iid].every(value => typeof value === 'string' && /^\d{1,30}$/.test(value) && /[1-9]/.test(value))

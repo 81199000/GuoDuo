@@ -28,6 +28,9 @@ enum HGTheme {
     static let settingOrange = Color(uiColor: .systemOrange)
     static let settingGreen = Color(uiColor: .systemGreen)
     static let settingRed = Color(uiColor: .systemRed)
+    /// 选集里看完的集
+    static let watchedText = dynamic(light: UIColor(white: 0.68, alpha: 1), dark: UIColor(white: 0.48, alpha: 1))
+    static let watchedFill = surface.opacity(0.6)
     static let radius: CGFloat = 10
     static let radiusSmall: CGFloat = 6
 

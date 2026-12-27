@@ -10,6 +10,8 @@ struct HGDetailView: View {
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
     /// 推荐页进来的：双指左滑回推荐页那部剧接着放
     var fromFeed = false
+    /// 从这位作者的主页点进来的：再点作者直接退回去，不重复叠一层
+    var fromAuthor: String? = nil
     @State private var switched: HGSeries?
     @State private var seasonSeed: [HGSeason] = []
 
@@ -18,7 +20,7 @@ struct HGDetailView: View {
         // 从播放页进来的：换季后点播放仍交回播放页（它会换成新一季的会话）；
         // 再往根上塞一个播放请求，会在已经弹着的播放页上叠第二个全屏页，点了没播放还闪回详情
         HGDetailBody(series: shown, onPlay: onPlay, fromFeed: switched == nil && fromFeed,
-                     seasonSeed: seasonSeed) { next, list in
+                     fromAuthor: fromAuthor, seasonSeed: seasonSeed) { next, list in
             seasonSeed = list
             switched = next
         }
@@ -30,6 +32,7 @@ private struct HGDetailBody: View {
     let series: HGSeries
     var onPlay: ((HGPlayerRequest) -> Void)? = nil
     var fromFeed = false
+    var fromAuthor: String? = nil
     var seasonSeed: [HGSeason] = []
     var onSwitchSeason: (HGSeries, [HGSeason]) -> Void
     @State private var detail: HGDetail?
@@ -42,6 +45,9 @@ private struct HGDetailBody: View {
     @State private var seasons: [HGSeason] = []
     @State private var reviews: [HGSeriesReview] = []
     @State private var reviewTotal = 0
+    @State private var author: HGAuthor?
+    @State private var cast: [HGCastMember] = []
+    @State private var openAuthor: HGAuthor?
     @Environment(\.dismiss) private var dismiss
 
     private let grid = [GridItem(.adaptive(minimum: 56), spacing: 8)]
@@ -75,6 +81,8 @@ private struct HGDetailBody: View {
         .task { HGTrace.log("ui 打开详情 \(series.series_title)"); if detail == nil { await load() } }
         .task { if !seasonSeed.isEmpty { seasons = seasonSeed }; await loadExtras() }
 
+        .task { await loadAuthor() }
+        .navigationDestination(item: $openAuthor) { HGAuthorScreen(author: $0, onPlay: onPlay) }
         .hgPresentsPlayer($playing)
         .sheet(isPresented: $showDownload) {
             if let d = detail {
@@ -127,7 +135,14 @@ private struct HGDetailBody: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
 
+                if let author {
+                    HStack(spacing: 8) {
+                        authorRow(author)
+                        HGFollowButton(id: author.id, name: author.name) { Task { await loadPeople() } }
+                    }
+                }
                 infoBlock
+                if !cast.isEmpty { castRow }
                 if seasons.count > 1 { seasonBar }
 
                 if let text = resolvedSeries.description, !text.isEmpty {
@@ -144,17 +159,18 @@ private struct HGDetailBody: View {
                         Spacer()
                     }
                     let current = library.progress(for: series.id)?.episodeIndex
+                    let watched = library.watchedEpisodes(series.id)
                     LazyVGrid(columns: grid, spacing: 8) {
                         ForEach(Array(d.episodes.enumerated()), id: \.element.id) { i, ep in
                             Button {
                                 start(at: i, resume: i == current)
                             } label: {
-                                let on = i == current
+                                let on = i == current, seen = watched.contains(i)
                                 Text("\(ep.number)").font(.subheadline.monospacedDigit())
                                     .frame(maxWidth: .infinity, minHeight: 40)
-                                    .background(on ? HGTheme.accent.opacity(0.18) : HGTheme.surface,
+                                    .background(on ? HGTheme.accent.opacity(0.18) : seen ? HGTheme.watchedFill : HGTheme.surface,
                                                 in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall, style: .continuous))
-                                    .foregroundStyle(on ? HGTheme.accent : (ep.locked == true ? HGTheme.textTertiary : HGTheme.textPrimary))
+                                    .foregroundStyle(on ? HGTheme.accent : ep.locked == true ? HGTheme.textTertiary : seen ? HGTheme.watchedText : HGTheme.textPrimary)
                                     .overlay(alignment: .topTrailing) { badge(ep) }
                             }
                             .accessibilityIdentifier("hg.episode.\(ep.number)")
@@ -203,6 +219,75 @@ private struct HGDetailBody: View {
             }
             .accessibilityIdentifier("hg.detail.info")
         }
+    }
+
+    private func authorRow(_ a: HGAuthor) -> some View {
+        Button { if fromAuthor == a.id { dismiss() } else { openAuthor = a } } label: {
+            HStack(spacing: 8) {
+                HGCachedImage(url: a.avatar.flatMap(URL.init(string:))) { Circle().fill(HGTheme.surfaceHigh) }
+                    .frame(width: 26, height: 26).clipShape(Circle())
+                Text(a.name).font(.footnote.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(HGTheme.textTertiary)
+            }
+            .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5)
+            .background(HGTheme.surface, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("作者主页，\(a.name)")
+        .accessibilityIdentifier("hg.detail.author")
+    }
+
+    /// 演职员横排：头像、名字、饰演的角色；点演员进个人主页
+    private var castRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(cast.contains { $0.comic } ? "角色" : "演职员") \(cast.count)").font(.headline).foregroundStyle(HGTheme.textPrimary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(cast) { p in
+                        Button { openPerson(p) } label: {
+                            VStack(spacing: 4) {
+                                HGCachedImage(url: URL(string: p.avatar)) { Circle().fill(HGTheme.surfaceHigh) }
+                                    .frame(width: 60, height: 60).clipShape(Circle()).padding(.bottom, 10)
+                                Text(p.name).font(.caption.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
+                                Text(p.role).font(.caption2).foregroundStyle(HGTheme.textTertiary).lineLimit(1)
+                            }
+                            .frame(width: 76).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .overlay(alignment: .top) {
+                            HGFollowButton(id: p.id, name: p.name, size: .small) { Task { await loadPeople() } }.padding(.top, 47)
+                        }
+                        .accessibilityLabel("\(p.name)，\(p.role)")
+                        .accessibilityIdentifier("hg.detail.cast")
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func openPerson(_ p: HGCastMember) {
+        if fromAuthor == p.id { dismiss() } else { openAuthor = HGAuthor(id: p.id, name: p.name, avatar: p.avatar) }
+    }
+
+    private func loadAuthor() async {
+        guard series.source == .hongguo, author == nil, cast.isEmpty else { return }
+        await loadPeople()
+    }
+
+    private func loadPeople() async {
+        do {
+            let people = try await HGAPI.seriesPeople(series.series_id)
+            author = people.author; cast = people.cast
+            let store = HGFollowStore.shared
+            var all = people.cast.map { (id: $0.id, listed: $0.followed) }
+            if let a = people.author { all.insert((id: a.id, listed: a.followed), at: 0) }
+            // 列表说「已关注」可以先信，说「没关注」不能盖掉已知状态，等资料接口核对
+            for p in all where p.listed == true { store.set(p.id, true) }
+            if people.signedIn == true { await store.verify(all) }
+        }
+        catch { HGTrace.log("detail 作者：\(error.localizedDescription)") }
     }
 
     private func stat(_ icon: String, _ text: String) -> some View {

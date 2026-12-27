@@ -26,6 +26,7 @@ enum HGTabletop {
 struct HGEpisodeGrid: View {
     let episodes: [HGEpisode]
     var current: Int?
+    var watched: Set<Int> = []
     let play: (Int) -> Void
     private let grid = [GridItem(.adaptive(minimum: 52), spacing: 8)]
 
@@ -35,12 +36,12 @@ struct HGEpisodeGrid: View {
                 LazyVGrid(columns: grid, spacing: 8) {
                     ForEach(Array(episodes.enumerated()), id: \.element.id) { i, ep in
                         Button { play(i) } label: {
-                            let on = i == current
+                            let on = i == current, seen = watched.contains(i)
                             Text("\(ep.number)").font(.subheadline.monospacedDigit())
                                 .frame(maxWidth: .infinity, minHeight: 40)
-                                .background(on ? HGTheme.accent.opacity(0.18) : HGTheme.surface,
+                                .background(on ? HGTheme.accent.opacity(0.18) : seen ? HGTheme.watchedFill : HGTheme.surface,
                                             in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall, style: .continuous))
-                                .foregroundStyle(on ? HGTheme.accent : (ep.locked == true ? HGTheme.textTertiary : HGTheme.textPrimary))
+                                .foregroundStyle(on ? HGTheme.accent : ep.locked == true ? HGTheme.textTertiary : seen ? HGTheme.watchedText : HGTheme.textPrimary)
                                 .overlay(alignment: .topTrailing) {
                                     if ep.locked == true {
                                         Image(systemName: "lock.fill").font(.system(size: 8)).padding(4).foregroundStyle(HGTheme.textTertiary)
@@ -142,7 +143,7 @@ struct HGDetailTabletop: View {
                 if let d = detail {
                     HGEpisodeHeader(count: d.episodes.count, resume: resumeTitle, onResume: { play(current ?? 0, true) },
                                     onBack: { dismiss() })
-                    HGEpisodeGrid(episodes: d.episodes, current: current) { play($0, $0 == current) }
+                    HGEpisodeGrid(episodes: d.episodes, current: current, watched: HGLibrary.shared.watchedEpisodes(series.id)) { play($0, $0 == current) }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -219,7 +220,7 @@ struct HGDiscoverTabletop: View {
                     .accessibilityIdentifier("hg.tabletop.info")
                     HGEpisodeHeader(count: d.episodes.count,
                                     resume: p.map { "续播第 \($0.episodeIndex + 1) 集" } ?? "播放") { play(s, d, p?.episodeIndex ?? 0, resume: true) }
-                    HGEpisodeGrid(episodes: d.episodes, current: p?.episodeIndex) { play(s, d, $0, resume: $0 == p?.episodeIndex) }
+                    HGEpisodeGrid(episodes: d.episodes, current: p?.episodeIndex, watched: HGLibrary.shared.watchedEpisodes(s.id)) { play(s, d, $0, resume: $0 == p?.episodeIndex) }
                 } else if let detailError {
                     Text(detailError).font(.footnote).foregroundStyle(HGTheme.textSecondary).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

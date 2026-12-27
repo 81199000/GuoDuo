@@ -681,7 +681,8 @@ struct HGPlayerScreen: View {
             if i == session.index {
                 // 沉浸式只藏菜单，弹幕照常
                 if danmakuOn && (!consoleShown || !danmakuInConsole) {
-                    HGDanmakuHost(session: session, topInset: safeTop, fullPane: consoleShown)
+                    HGDanmakuHost(session: session, topInset: safeTop, fullPane: consoleShown, page: size,
+                                  leading: sideDanmakuLeading, bottomInset: sideDanmakuBottom, sideTop: sideDanmakuTop)
                 }
                 PlayerGestureView(
                     onSingleTap: { singleTap() },
@@ -926,6 +927,22 @@ struct HGPlayerScreen: View {
         guard DYDuoMetrics.isDuoHardware,
               let w = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.bounds.size else { return false }
         return w.width < 600 && w.width < w.height
+    }
+
+    /// 横屏左侧弹幕：直板机让开灵动岛一侧的安全区；菜单靠左时让开菜单。
+    /// Duo 外屏的摄像头圆环只占左上角，不用整列让开，气泡顶到圆环下面就淡出（sideDanmakuTop）
+    private var sideDanmakuLeading: CGFloat {
+        if capsuleLeft && !clean { return HGNavPlacement.reserve(left: true) }
+        return DYDuoMetrics.isDuoHardware ? 16 : max(HGNavPlacement.windowInsets.left, 4) + 12
+    }
+    private var sideDanmakuTop: CGFloat {
+        DYDuoMetrics.isDuoHardware && HGNavPlacement.windowInsets.left > 20 ? 84 : 0
+    }
+    /// 底边让开左下角的剧名和那一排按钮；沉浸时都藏了，落到底
+    private var sideDanmakuBottom: CGFloat {
+        if clean { return 24 }
+        let bar = max(safeBottom - 12, 12) + DYTikTokBar.rowHeight + DYTikTokBar.gapAboveBar
+        return bar + (!minimal || peek || pausedByUser ? 100 : 0)
     }
 
     private var isLandscapeWindow: Bool {
@@ -2046,8 +2063,20 @@ struct HGDanmakuHost: View {
     let session: HGPlaybackSession
     let topInset: CGFloat
     let fullPane: Bool
+    let page: CGSize
+    let leading: CGFloat
+    let bottomInset: CGFloat
+    let sideTop: CGFloat
+    @AppStorage(DYDanmakuStyle.fontKey) private var font = 17.0
     var body: some View {
-        DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: topInset, fullPane: fullPane)
+        Group {
+            if !fullPane, let w = HGSideDanmaku.width(page: page, videoAspect: session.videoAspect, leading: leading, fontSize: CGFloat(font) - 2) {
+                HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: leading, width: w, bottomInset: bottomInset, topInset: sideTop)
+                    .allowsHitTesting(false)
+            } else {
+                DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: topInset, fullPane: fullPane)
+            }
+        }
             .accessibilityElement()
             .accessibilityIdentifier("hg.player.danmaku")
             .accessibilityValue("\(session.danmaku.count)")

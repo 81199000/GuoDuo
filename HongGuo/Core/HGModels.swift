@@ -219,6 +219,32 @@ struct HGSeriesReview: Codable, Hashable, Identifiable {
 }
 struct HGSeriesReviews: Codable { let items: [HGSeriesReview]; let total: Int; let next: Int; let hasMore: Bool }
 
+/// 作者 = 红果资料里的出品方
+struct HGAuthor: Codable, Hashable, Identifiable { let id: String; let name: String; var avatar: String? = nil; var followed: Bool? = nil }
+/// 演职员；漫剧 / AI 剧里是角色（comic），一样能进主页、能关注
+struct HGCastMember: Codable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let avatar: String
+    let group: String
+    let role: String
+    let comic: Bool
+    var followed: Bool? = nil
+}
+struct HGSeriesPeople: Codable { var signedIn: Bool? = nil; var author: HGAuthor? = nil; let cast: [HGCastMember] }
+struct HGAuthorProfile: Codable, Hashable {
+    let signedIn: Bool
+    let name: String
+    let avatar: String
+    let intro: String
+    let fans: Int
+    let likes: Int
+    /// 有账号但带登录读失败时没有这一项
+    var followed: Bool? = nil
+}
+struct HGAuthorWorks: Codable { let results: [HGSeries]; let cursor: String; let hasMore: Bool }
+struct HGFollowResult: Codable { let signedIn: Bool; var followed: Bool? = nil; var confirmed: Bool? = nil }
+
 /// 红果账号资料（「我的」顶部）
 struct HGAccountInfo: Codable, Hashable {
     let signedIn: Bool
@@ -417,6 +443,17 @@ enum HGAPI {
         return (try? core.decode(R.self, try await core.call("isLoginQR", [text])).ok) ?? false
     }
     static func seriesInfo(_ sid: String) async throws -> HGSeriesInfo { try core.decode(HGSeriesInfo.self, try await core.call("seriesInfo", [sid])) }
+    /// 这部剧的作者（出品方）和演职员
+    static func seriesPeople(_ sid: String) async throws -> HGSeriesPeople {
+        try core.decode(HGSeriesPeople.self, try await core.call("seriesAuthor", [sid]))
+    }
+    static func authorProfile(_ uid: String) async throws -> HGAuthorProfile { try core.decode(HGAuthorProfile.self, try await core.call("authorProfile", [uid])) }
+    static func authorWorks(_ uid: String, cursor: String) async throws -> HGAuthorWorks {
+        try core.decode(HGAuthorWorks.self, try await core.call("authorWorks", [uid, cursor]))
+    }
+    static func followAuthor(_ uid: String, follow: Bool) async throws -> HGFollowResult {
+        try core.decode(HGFollowResult.self, try await core.call("authorFollow", [uid, follow]))
+    }
     static func seasons(_ sid: String, album: String?) async throws -> HGSeasons {
         try core.decode(HGSeasons.self, try await core.call("seasons", [sid, album ?? ""]))
     }

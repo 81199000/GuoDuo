@@ -175,6 +175,7 @@ struct HGEpisodeSheet: View {
                 Text("共 \(session.episodes.count) 集").font(.caption).foregroundStyle(HGTheme.textSecondary)
             }
             .padding(.horizontal, 18).padding(.trailing, trailingInset).padding(.top, 20).padding(.bottom, 12)
+            let watched = HGLibrary.shared.watchedEpisodes(session.series.id)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 8)], spacing: 8) {
@@ -182,9 +183,9 @@ struct HGEpisodeSheet: View {
                             Button { if let onPick { onPick(i) } else { session.go(to: i) }; close() } label: {
                                 Text("\(ep.number)").font(.subheadline.monospacedDigit())
                                     .frame(maxWidth: .infinity, minHeight: 40)
-                                    .background(i == session.index ? HGTheme.accent : HGTheme.surfaceHigh,
+                                    .background(i == session.index ? HGTheme.accent : watched.contains(i) ? HGTheme.watchedFill : HGTheme.surfaceHigh,
                                                 in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall, style: .continuous))
-                                    .foregroundStyle(i == session.index ? Color.white : (ep.locked == true ? HGTheme.textTertiary : HGTheme.textPrimary))
+                                    .foregroundStyle(i == session.index ? Color.white : ep.locked == true ? HGTheme.textTertiary : watched.contains(i) ? HGTheme.watchedText : HGTheme.textPrimary)
                                     .overlay(alignment: .topTrailing) {
                                         if ep.locked == true { Image(systemName: "lock.fill").font(.system(size: 8)).padding(4).foregroundStyle(HGTheme.textTertiary) }
                                     }

@@ -1051,6 +1051,7 @@ final class HGPlaybackSession {
         lastSaved = Date()
         let pos = finished ? 0 : (duration > 0 && position > duration - 2 ? 0 : position)
         library.record(series, episode: index, position: pos)
+        if finished || (duration > 0 && position >= duration * 0.9) { library.markWatched(series.id, episode: index) }
         library.reportCloud(series, vid: episode.vid, episode: index, position: pos, force: force)
     }
 

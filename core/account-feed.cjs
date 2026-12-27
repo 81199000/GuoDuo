@@ -101,10 +101,10 @@ async function forYou({ cookie = '', channel = '16', offset = 0, session = '', s
 let loginIdentity = null;
 function useIdentity(identity) { loginIdentity = identity || null; }
 
-async function accountGet(cookie, apiPath, values, signal) {
+async function accountGet(cookie, apiPath, values, signal, ids = IDS) {
   const identity = loginIdentity || await getPlaybackDevice(requestJson, { signal });
   const s = signedAccountRequest(apiPath, values, identity);
-  return requestJson(s.url, { method: 'GET', headers: { ...s.headers, Cookie: cookie }, preserveLargeIntegerFields: IDS },
+  return requestJson(s.url, { method: 'GET', headers: { ...s.headers, Cookie: cookie }, preserveLargeIntegerFields: ids },
     Date.now() + 12000, signal);
 }
 
@@ -394,7 +394,8 @@ async function accountWrite(cookie, apiPath, payload, what, signal) {
   const { status, json: j } = await signedPostRaw(cookie, apiPath, payload, signal);
   const code = Number(j?.code ?? j?.Code ?? -1), msg = String(j?.message || '');
   Native.log?.(`account write ${what} http=${status} code=${code}`);
-  if (code === 100004 || /session_expired/i.test(msg)) throw fail('登录已失效，请重新登录', 'SESSION_EXPIRED');
+  if (code !== 0) Native.log?.(`account write ${what} 详情 msg=${msg} debug=${String(j?.debug_info || '').slice(0, 300)} base=${JSON.stringify(j?.BaseResp || null).slice(0, 300)} log_id=${j?.log_id || ''}`);
+  if (code === 100004 || code === 103006 || /session_expired/i.test(msg)) throw fail('登录已失效，请重新登录', 'SESSION_EXPIRED');
   if (status !== 200 || !j) throw fail(`${what}失败（HTTP ${status}）`, 'HTTP');
   if (code !== 0) throw fail(`${what}失败（${code}${msg && !/^success$/i.test(msg) ? ' ' + msg : ''}）`, 'APP_BUSINESS');
   return j.data || {};
@@ -416,6 +417,40 @@ async function setFavorite({ cookie, sid, add = true, signal } = {}) {
     if (list && list.some(f => f.series_id === id) === !!add) return { ok: true, confirmed: true };
   }
   return { ok: true, confirmed: false };
+}
+
+/** 带登录态读主创列表：每个人带「已关注」 */
+async function seriesPeople({ cookie, sid, signal } = {}) {
+  const { IDS: ids, parsePeople, peopleQuery } = require('./authors.cjs');
+  return parsePeople(checkAccount(await accountGet(cookie, '/reading/user/celebrity/list/v1/', peopleQuery(sid), signal, ids), '读取主创'));
+}
+
+/** 带登录态读作者资料：「已关注」只有带账号才准 */
+async function authorProfile({ cookie, uid, signal } = {}) {
+  const { parseProfile } = require('./authors.cjs');
+  return parseProfile(checkAccount(await accountGet(cookie, '/reading/user/profile/get/v1/', { user_id: String(uid) }, signal), '读取作者资料'));
+}
+
+/** 关注 / 取消关注（红果 7.5.1.32 反编译实证：短剧演员页 UgcFollowRepository → CommentApiService.doAction）
+ *  object_type=User(1)、action_type=Subscribe(25)/CancelSubscribe(26)；ugc/general/follow 对短剧账号报 101003，别用。
+ *  写完回读，confirmed=false 表示没读到变化 */
+async function followAuthor({ cookie, uid, follow = true, signal } = {}) {
+  if (!cookie) throw fail('登录后才能关注作者', 'NOT_SIGNED_IN');
+  if (!/^\d{1,30}$/.test(String(uid || ''))) throw fail('作者编号无效', 'APP_INPUT');
+  // 只记登录信息带没带上（cookie 名字），不记值
+  const names = String(cookie).split(';').map(x => x.split('=')[0].trim()).filter(Boolean);
+  Native.log?.(`account write follow 开始 uid=${uid} follow=${!!follow} loginIdentity=${!!loginIdentity} cookies=${names.join(',')}`);
+  const before = await authorProfile({ cookie, uid, signal });
+  Native.log?.(`account write follow 关注前 followed=${before.followed}`);
+  if (before.followed === !!follow) return { followed: !!follow, confirmed: true };
+  await accountWrite(cookie, '/novel/commentapi/comment/do_action/v1/', { object_id: String(uid), object_type: 1, action_type: follow ? 25 : 26, aid: 8662, business_param: {} },
+    follow ? '关注' : '取消关注', signal);
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise(r => setTimeout(r, 1000));
+    const p = await authorProfile({ cookie, uid, signal }).catch(() => null);
+    if (p && p.followed === !!follow) return { followed: !!follow, confirmed: true };
+  }
+  return { followed: !!follow, confirmed: false };
 }
 
 /** 观看进度 + 观看历史（红果 App「继续看」/「观看历史」） */
@@ -463,4 +498,4 @@ async function setLike({ cookie, sid, vid, like = true, signal } = {}) {
   return { ok: true };
 }
 
-module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR, setFavorite, reportProgress, setLike };
+module.exports = { forYou, historyAll, favorites, collectDramas, keepAlive, profile, reservations, useIdentity, addComment, addDanmaku, tvLoginScan, tvLoginConfirm, parseLoginQR, setFavorite, reportProgress, setLike, seriesPeople, authorProfile, followAuthor };

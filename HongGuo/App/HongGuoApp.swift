@@ -206,6 +206,7 @@ enum HGRootTab: String, CaseIterable, Hashable {
 
 struct HGRootView: View {
     @State private var demo: HGPlayerRequest?
+    @State private var demoDetail: HGSeries?
     /// 冷启动在发现页（推荐要等 10 部备好才能进；初值是 .feed 的话推荐页会先挂出来偷偷开播、自己往下滑）
     @State private var tab: HGRootTab = .discover
     @State private var router = HGRootRouter.shared
@@ -416,6 +417,16 @@ struct HGRootView: View {
             let at = Double(ProcessInfo.processInfo.environment["HG_DEMO_AT"] ?? "0") ?? 0
             demo = HGPlayerRequest(series: s, episodes: d.episodes, index: max(0, ep - 1), startAt: at)
         }
+        // 测试：直接打开某部剧的详情页，并把第 1、2、4 集标成看完、停在第 5 集
+        .task {
+            guard let sid = ProcessInfo.processInfo.environment["HG_DEMO_DETAIL_SERIES"], let d = try? await HGAPI.detail(sid) else { return }
+            let s = HGSeries(series_id: d.series_id, series_title: d.series_title, cover: d.cover,
+                             episode_count: d.episodes.count, description: d.description)
+            for i in [0, 1, 3] { HGLibrary.shared.markWatched(s.id, episode: i) }
+            HGLibrary.shared.record(s, episode: 4, position: 30)
+            demoDetail = s
+        }
+        .sheet(item: $demoDetail) { s in NavigationStack { HGDetailView(series: s) }.presentationDetents([.large]) }
         .fullScreenCover(item: $demo) { HGPlayerScreen(request: $0) }
         .sheet(isPresented: $storageDemo) { NavigationStack { DYStorageScreen() } }
         #endif
