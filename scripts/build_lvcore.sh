@@ -1,5 +1,5 @@
 #!/bin/bash
-# 重编绿果 lvguo-core iOS 静态库：按 Vendor/lvguo/LVGUO_CORE_COMMIT 取上游，打上本地补丁，产出真机 + 模拟器 .a
+# 重编绿果 lvguo-core iOS 静态库：按 Vendor/lvguo/LVGUO_CORE_COMMIT 取上游，打上本地补丁，产出真机 + 模拟器 + Mac（Catalyst，Apple 芯片）.a
 # 用法：scripts/build_lvcore.sh [上游 commit]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,12 +13,14 @@ SEP=$'\x1f'
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/home${SEP}--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo${SEP}--remap-path-prefix=$(cd "$SRC" && pwd -P)=/src${SEP}--remap-path-prefix=$SRC=/src"
 # ring 等依赖的 C / 汇编走 cc，也要映射；改了映射要重编它们
 export CFLAGS="-ffile-prefix-map=$HOME=/home -fdebug-prefix-map=$HOME=/home"
-(cd "$SRC" && for T in aarch64-apple-ios aarch64-apple-ios-sim; do cargo clean -q -p ring --release --target $T; done)
-for T in aarch64-apple-ios aarch64-apple-ios-sim; do
+(cd "$SRC" && for T in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi; do cargo clean -q -p ring --release --target $T; done)
+for T in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi; do
   (cd "$SRC" && IPHONEOS_DEPLOYMENT_TARGET=18.4 CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo rustc -q -p lvguo-core --release --target $T --lib --crate-type staticlib)
 done
 cp "$SRC/target/aarch64-apple-ios/release/liblvguo_core.a" "$ROOT/Vendor/lvguo/ios/"
 cp "$SRC/target/aarch64-apple-ios-sim/release/liblvguo_core.a" "$ROOT/Vendor/lvguo/sim/"
+mkdir -p "$ROOT/Vendor/lvguo/mac"
+cp "$SRC/target/aarch64-apple-ios-macabi/release/liblvguo_core.a" "$ROOT/Vendor/lvguo/mac/"
 cp "$SRC/sdk/lvguo_core.h" "$ROOT/Vendor/lvguo/"
 git -C "$SRC" rev-parse HEAD > "$ROOT/Vendor/lvguo/LVGUO_CORE_COMMIT"
 echo "lvguo-core $(git -C "$SRC" rev-parse --short HEAD) 已更新"

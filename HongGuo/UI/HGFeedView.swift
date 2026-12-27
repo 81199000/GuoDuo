@@ -385,6 +385,7 @@ struct HGFeedView: View {
                         .hgDisableScrollToTop()   // 点屏幕顶部不再跳回第一部
                     }
                     .scrollTargetBehavior(.paging)
+                    .hgMacNoTopEdgeEffect()
                     .scrollPosition(id: $current)
 
                     .scrollIndicators(.hidden)

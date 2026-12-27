@@ -40,6 +40,7 @@
 		202E969333B3A7CAE580D8D5 /* comment_emoji_36.webp in Resources */ = {isa = PBXBuildFile; fileRef = 1E22BEA81EF68FBB7F10F38A /* comment_emoji_36.webp */; };
 		213C1C18EB8F4FFB719BFE8A /* HGPlayerSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAA57406A67917BE80FEAD71 /* HGPlayerSheets.swift */; };
 		242CFE55ACA6E25D04C6DDB4 /* comment_emoji_31.webp in Resources */ = {isa = PBXBuildFile; fileRef = 9DBF78F1EF1ECDDFA8BF7046 /* comment_emoji_31.webp */; };
+		2594D98303F8E33E03094538 /* HGMac.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90E94B5A2A0C1BD55D763924 /* HGMac.swift */; };
 		2629EE6159F4C3F7F2942D90 /* DTVPlazaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C4DA01EF19CC217E602A421 /* DTVPlazaView.swift */; };
 		28212762E6B7E7F8C4E4248E /* HGLiveSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D8A2323E20B2D95A3363CF3 /* HGLiveSource.swift */; };
 		292416DF565362D36B08BD4E /* DTVAerial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFBC2B4CDB7E566B6D5F7FB /* DTVAerial.swift */; };
@@ -334,6 +335,7 @@
 		8F59BBAAA71EEEFD6DD09FE2 /* HGVodSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGVodSource.swift; sourceTree = "<group>"; };
 		8F6C93B035ABEAD2EB863C24 /* HGKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGKeychain.swift; sourceTree = "<group>"; };
 		8FC264E72C0F41CF058F2ABF /* DYDeskLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDeskLight.swift; sourceTree = "<group>"; };
+		90E94B5A2A0C1BD55D763924 /* HGMac.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGMac.swift; sourceTree = "<group>"; };
 		9199F2CEBA29364EFC412E47 /* HGCoreUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCoreUpdater.swift; sourceTree = "<group>"; };
 		933902D003A1E313F9E01A39 /* HGShelfSourcesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGShelfSourcesTests.swift; sourceTree = "<group>"; };
 		94452E689CF3FB17F727363E /* HGStorageFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGStorageFiles.swift; sourceTree = "<group>"; };
@@ -659,6 +661,14 @@
 			path = Core;
 			sourceTree = "<group>";
 		};
+		BD7BB0C04C820B45B5DE3BF5 /* Mac */ = {
+			isa = PBXGroup;
+			children = (
+				90E94B5A2A0C1BD55D763924 /* HGMac.swift */,
+			);
+			path = Mac;
+			sourceTree = "<group>";
+		};
 		BEFC247AB706278DCCD0E5E4 /* UI */ = {
 			isa = PBXGroup;
 			children = (
@@ -722,6 +732,7 @@
 				3EA48BE9E07B3609D22309B7 /* LVCore-Bridging.h */,
 				034C2A20E509BEC0C4866D82 /* App */,
 				A734163291F0EC7E0226F355 /* Core */,
+				BD7BB0C04C820B45B5DE3BF5 /* Mac */,
 				15159392E89B9610E96F1911 /* Player */,
 				10F4C2A1048E2282010E6A75 /* Resources */,
 				3758D05F38ADA05ADB268271 /* Sources */,
@@ -1016,6 +1027,7 @@
 				492C9A670DB13F9C06B7F011 /* HGKeychain.swift in Sources */,
 				BAC747AB7AF77014EE49FD13 /* HGLibrary.swift in Sources */,
 				28212762E6B7E7F8C4E4248E /* HGLiveSource.swift in Sources */,
+				2594D98303F8E33E03094538 /* HGMac.swift in Sources */,
 				5775BD7AB5FD261DA6D52D5F /* HGMediaCache.swift in Sources */,
 				CC31E78C419C9013DC80ECC8 /* HGMineView.swift in Sources */,
 				67BA49D1C11F6D3651BC89FE /* HGModels.swift in Sources */,
@@ -1087,10 +1099,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Mac/HongGuo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Vendor/lvguo";
 				INFOPLIST_FILE = HongGuo/Info.plist;
@@ -1108,12 +1123,15 @@
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/ios";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/sim";
+				"LIBRARY_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/mac";
 				OTHER_LDFLAGS = "$(inherited) -Wl,-oso_prefix,$(SRCROOT)/ -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
 				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.hongguo;
 				PRODUCT_NAME = HongGuo;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "HongGuo/LVCore-Bridging.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
+				"TARGETED_DEVICE_FAMILY[sdk=macosx*]" = 6;
 			};
 			name = Release;
 		};
@@ -1121,10 +1139,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Mac/HongGuo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Vendor/lvguo";
 				INFOPLIST_FILE = HongGuo/Info.plist;
@@ -1142,12 +1163,15 @@
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/ios";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/sim";
+				"LIBRARY_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) $(SRCROOT)/Vendor/lvguo/mac";
 				OTHER_LDFLAGS = "$(inherited) -Wl,-oso_prefix,$(SRCROOT)/ -llvguo_core -lc++ -framework Security -framework SystemConfiguration";
 				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.hongguo;
 				PRODUCT_NAME = HongGuo;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "HongGuo/LVCore-Bridging.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
+				"TARGETED_DEVICE_FAMILY[sdk=macosx*]" = 6;
 			};
 			name = Debug;
 		};

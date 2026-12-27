@@ -4,6 +4,11 @@ import SwiftUI
 /// 双指上 / 下滑的文案跟着设置里选的动作走；设置页「手势说明」可以再看一次。
 enum HGGestureGuide {
     static let shownKey = "hg.gestureGuide.v2"
+    #if targetEnvironment(macCatalyst)
+    static let title = "操作说明"
+    #else
+    static let title = "手势说明"
+    #endif
 
     struct Item: Identifiable, Equatable {
         let id: String
@@ -13,6 +18,15 @@ enum HGGestureGuide {
     }
 
     static func items(up: HGTwoFingerChoice, down: HGTwoFingerChoice) -> [Item] {
+        #if targetEnvironment(macCatalyst)
+        return [
+            Item(id: "swipe", symbol: "arrow.up.arrow.down", title: "↑ / ↓ 或上下滚动", detail: "切换上一集 / 下一集"),
+            Item(id: "seek", symbol: "arrow.left.arrow.right", title: "← / →", detail: "后退 / 前进 10 秒，按住画面左右拖也行"),
+            Item(id: "tap", symbol: "space", title: "空格或单击画面", detail: UserDefaults.standard.bool(forKey: HGTapGuard.key) ? "空格暂停继续 · 单击出暂停键" : "暂停 / 继续"),
+            Item(id: "like", symbol: "cursorarrow.click.2", title: "双击 · 按住", detail: "点赞 · 按住 2 倍速"),
+            Item(id: "side", symbol: "escape", title: "Esc", detail: "返回"),
+        ]
+        #else
         var list: [Item] = [
             Item(id: "swipe", symbol: "arrow.up.arrow.down", title: "上下滑", detail: "切换上一集 / 下一集"),
             Item(id: "seek", symbol: "arrow.left.arrow.right", title: "左右滑", detail: "快退 / 快进"),
@@ -26,6 +40,7 @@ enum HGGestureGuide {
                  detail: "两指张开铺满全屏，捏拢恢复完整画面"),
         ]
         return list
+        #endif
     }
 
     static func shouldShow(stored: Bool, env: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
@@ -68,7 +83,7 @@ struct HGGestureGuideCard: View {
                 let twoCol = geo.size.height < 560 && geo.size.width > 600
                 ScrollView {
                     VStack(alignment: .leading, spacing: twoCol ? 12 : 14) {
-                        Text("手势说明")
+                        Text(HGGestureGuide.title)
                             .font(.title3.weight(.bold))
                             .foregroundStyle(.white)
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .leading), count: twoCol ? 2 : 1),
@@ -79,10 +94,11 @@ struct HGGestureGuideCard: View {
                             Text("知道了")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(.black)
+                                .background(.white.opacity(0.92), in: Capsule())
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.white.opacity(0.92))
-                        .foregroundStyle(.black)
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("hg.gestureGuide.done")
                     }
                     .padding(twoCol ? 18 : 22)

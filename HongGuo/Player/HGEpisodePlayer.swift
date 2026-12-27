@@ -1,3 +1,4 @@
+import CoreAudio
 import SwiftUI
 import AVKit
 import MediaPlayer

@@ -19,6 +19,9 @@ enum HGTrace {
     }
     static func log(_ s: String) {
         let line = "\(fmt.string(from: Date())) \(s)\n"
+        #if DEBUG && targetEnvironment(macCatalyst)
+        FileHandle.standardError.write(Data(line.utf8))   // 沙盒里的日志命令行读不到，调试时直接打到终端
+        #endif
         q.async {
             if let h = try? FileHandle(forWritingTo: url) {
                 let end = h.seekToEndOfFile()

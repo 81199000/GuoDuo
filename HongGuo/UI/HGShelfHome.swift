@@ -384,6 +384,22 @@ struct HGShelfHome: View {
             .contentShape(Rectangle())
             .gesture(drag(g), isEnabled: !wall)
             .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location, g: g) }, isEnabled: !wall)
+            #if targetEnvironment(macCatalyst)
+            // 触控板 / 滚轮翻专辑
+            .overlay {
+                if !dockOpen && !wall {
+                    HGMacScroll(onChange: { t in
+                        let n = CGFloat(max(1, items?.count ?? 1))
+                        if dragOrigin == nil { dragOrigin = position }
+                        let d = abs(t.width) > abs(t.height) ? t.width : t.height
+                        position = min(n - 1, max(0, (dragOrigin ?? 0) - d / g.pitch))
+                    }, onEnd: { _ in
+                        dragOrigin = nil
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { position = position.rounded() }
+                    })
+                }
+            }
+            #endif
             .overlay {
                 if dockOpen {
                     Color.black.opacity(0.35).contentShape(Rectangle())

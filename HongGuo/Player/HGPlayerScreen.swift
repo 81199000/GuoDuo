@@ -193,6 +193,10 @@ struct HGPlayerScreen: View {
     @State private var heartBurst = false
     @State private var landscape = false
     @State private var phoneWide = false           // 直板机横屏：时间 / 静音图标会压在画面上，一直藏状态栏
+    #if targetEnvironment(macCatalyst)
+    /// 每个播放页自己的键盘登记号：推荐页换片时旧页离开不会把新页的登记拿掉
+    @State private var macKeyID = UUID().uuidString
+    #endif
 
     private static let rates = HGLibrary.rates
 
@@ -414,6 +418,10 @@ struct HGPlayerScreen: View {
             if coveredByDetail { coveredByDetail = false; return }   // 从详情页回来，不重复计数
             HGOrientation.playerAppeared()
         }
+        #if targetEnvironment(macCatalyst)
+        .onAppear { HGMacKeys.push(macKeyID) { macKey($0) } }
+        .onDisappear { HGMacKeys.pop(macKeyID) }
+        #endif
         .onDisappear {
             // 推剧详情进来时根视图也会 disappear：那不是离开播放页，播放器 / 转屏状态都留着
             if detailShown { coveredByDetail = true; return }
@@ -450,6 +458,23 @@ struct HGPlayerScreen: View {
             resumeAfterDetail = false
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    private func macKey(_ k: HGMacKey) -> Bool {
+        switch k {
+        case .toggle: session.togglePlay()
+        case .back10: session.seek(to: session.position - 10)
+        case .forward10: session.seek(to: session.position + 10)
+        case .previous:
+            if let feed { feed.previous() } else if session.index > 0 { session.previous() } else { flash("已经是第一集") }
+        case .next:
+            if let feed { feed.next() } else if session.hasNext { session.next() } else { flash("已经是最后一集") }
+        case .close:
+            if showComments { showComments = false } else if let feed { feed.back() } else { dismiss() }
+        }
+        return true
+    }
+    #endif
 
     private var immersiveOn: Bool { immersive.isOn(auto: autoImmersive) }
     /// 内屏沉浸式留着时间信号（设置里开了才算；半折叠触控板照旧藏）
@@ -597,6 +622,7 @@ struct HGPlayerScreen: View {
             }
             // 按页对齐（不是按视口高度整倍数翻）：页高和视口差零点几点时，翻多集也不会越积越偏
             .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .hgMacNoTopEdgeEffect()
             .scrollPosition(id: $page)
             .scrollIndicators(.hidden)
             .scrollDisabled(seeking)

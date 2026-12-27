@@ -1,6 +1,6 @@
 import SwiftUI
 
-final class HGAppDelegate: NSObject, UIApplicationDelegate {
+final class HGAppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let c = UISceneConfiguration(name: nil, sessionRole: session.role)
         c.delegateClass = HGSceneDelegate.self
@@ -52,7 +52,12 @@ struct HongGuoApp: App {
         WindowGroup {
             HGRootView()
                 .tint(HGTheme.accent)
-                .onAppear { HGAppearance.applyToWindows(appearance) }
+                .onAppear {
+                    HGAppearance.applyToWindows(appearance)
+                    #if targetEnvironment(macCatalyst)
+                    HGMacWindow.configure()
+                    #endif
+                }
                 .onChange(of: appearance) { _, v in HGAppearance.applyToWindows(v) }
         }
     }
