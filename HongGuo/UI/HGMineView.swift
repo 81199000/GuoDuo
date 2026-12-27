@@ -1065,6 +1065,7 @@ private struct HGDanmakuSettingsPage: View {
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
+    @AppStorage(HGSideDanmaku.key) private var danmakuSide = true
 
     var body: some View {
         List {
@@ -1087,6 +1088,14 @@ private struct HGDanmakuSettingsPage: View {
                     .labelsHidden()
                     .disabled(!danmakuOn)
                     .accessibilityIdentifier("hg.settings.danmakuPlacement")
+                }
+                HGSettingRow(icon: "rectangle.lefthalf.inset.filled", tint: HGTheme.settingOrange, title: "竖屏剧横着看") {
+                    Picker("竖屏剧横着看", selection: $danmakuSide) {
+                        ForEach(HGSideDanmaku.options, id: \.value) { Text($0.title).tag($0.value) }
+                    }
+                    .labelsHidden()
+                    .disabled(!danmakuOn)
+                    .accessibilityIdentifier("hg.settings.danmakuSide")
                 }
             }
             .listRowBackground(HGTheme.groupedRow)

@@ -87,6 +87,7 @@ struct HGPlayerScreen: View {
     @AppStorage(DYDanmakuStyle.fontKey) private var danmakuFont = 17.0
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
+    @AppStorage(HGSideDanmaku.key) private var danmakuSide = true
     @AppStorage("hg.fillWidth") private var fillWidth = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     /// 环境光：本剧封面做的静止模糊图
@@ -682,7 +683,7 @@ struct HGPlayerScreen: View {
                 // 沉浸式只藏菜单，弹幕照常
                 if danmakuOn && (!consoleShown || !danmakuInConsole) {
                     HGDanmakuHost(session: session, topInset: safeTop, fullPane: consoleShown, page: size,
-                                  leading: sideDanmakuLeading, bottomInset: sideDanmakuBottom, sideTop: sideDanmakuTop)
+                                  leading: sideDanmakuLeading, widthLeading: sideDanmakuWidthLeading, bottomInset: sideDanmakuBottom, sideTop: sideDanmakuTop)
                 }
                 PlayerGestureView(
                     onSingleTap: { singleTap() },
@@ -932,8 +933,14 @@ struct HGPlayerScreen: View {
     /// 横屏左侧弹幕：直板机让开灵动岛一侧的安全区；菜单靠左时让开菜单。
     /// Duo 外屏的摄像头圆环只占左上角，不用整列让开，气泡顶到圆环下面就淡出（sideDanmakuTop）
     private var sideDanmakuLeading: CGFloat {
-        if capsuleLeft && !clean { return HGNavPlacement.reserve(left: true) }
-        return DYDuoMetrics.isDuoHardware ? 16 : max(HGNavPlacement.windowInsets.left, 4) + 12
+        capsuleLeft && !clean ? sideDanmakuWidthLeading : sideDanmakuEdge
+    }
+    private var sideDanmakuEdge: CGFloat {
+        DYDuoMetrics.isDuoHardware ? 16 : max(HGNavPlacement.windowInsets.left, 4) + 12
+    }
+    /// 折行宽度一直按让开菜单后的算：宽度一变气泡会全部清掉，菜单出来只能平移
+    private var sideDanmakuWidthLeading: CGFloat {
+        capsuleLeft ? max(sideDanmakuEdge, HGNavPlacement.reserve(left: true)) : sideDanmakuEdge
     }
     private var sideDanmakuTop: CGFloat {
         DYDuoMetrics.isDuoHardware && HGNavPlacement.windowInsets.left > 20 ? 84 : 0
@@ -1306,6 +1313,11 @@ struct HGPlayerScreen: View {
                 optionRow("显示位置", DYDanmakuPolicy.Placement.allCases.count) {
                     ForEach(DYDanmakuPolicy.Placement.allCases) { p in
                         sheetPill(p.title, on: danmakuPlacement == p.rawValue, id: "hg.danmaku.placement.\(p.rawValue)") { danmakuPlacement = p.rawValue }
+                    }
+                }
+                optionRow("竖屏剧横着看", HGSideDanmaku.options.count) {
+                    ForEach(HGSideDanmaku.options, id: \.value) { o in
+                        sheetPill(o.title, on: danmakuSide == o.value, id: "hg.danmaku.side.\(o.value)") { danmakuSide = o.value }
                     }
                 }
             }
@@ -2065,12 +2077,14 @@ struct HGDanmakuHost: View {
     let fullPane: Bool
     let page: CGSize
     let leading: CGFloat
+    let widthLeading: CGFloat
     let bottomInset: CGFloat
     let sideTop: CGFloat
     @AppStorage(DYDanmakuStyle.fontKey) private var font = 17.0
+    @AppStorage(HGSideDanmaku.key) private var side = true
     var body: some View {
         Group {
-            if !fullPane, let w = HGSideDanmaku.width(page: page, videoAspect: session.videoAspect, leading: leading, fontSize: CGFloat(font) - 2) {
+            if side, !fullPane, let w = HGSideDanmaku.width(page: page, videoAspect: session.videoAspect, leading: widthLeading, fontSize: CGFloat(font) - 2) {
                 HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: leading, width: w, bottomInset: bottomInset, topInset: sideTop)
                     .allowsHitTesting(false)
             } else {

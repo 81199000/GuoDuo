@@ -3,6 +3,9 @@ import QuartzCore
 
 /// 横屏看竖屏视频：弹幕放画面左边的空白处，一条一个气泡，新的从底部进来把旧的往上顶（跟电视版一致）
 enum HGSideDanmaku {
+    /// 竖屏弹幕：true = 左侧气泡（默认），false = 照旧横飞
+    static let key = "hg.danmaku.side.v1"
+    static let options: [(title: String, value: Bool)] = [("左侧", true), ("横飞", false)]
     static let padX: CGFloat = 10, padY: CGFloat = 5, gap: CGFloat = 7, inner: CGFloat = 12
     static let life = 14.0, fadeIn = 0.22, fadeOut = 0.7, maxWait = 5.0
     static let pendingCap = 8, maxLines = 2
