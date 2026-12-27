@@ -424,11 +424,14 @@ async function authorProfile({ cookie, uid, signal } = {}) {
   return parseProfile(checkAccount(await accountGet(cookie, '/reading/user/profile/get/v1/', { user_id: String(uid) }, signal), '读取作者资料'));
 }
 
-/** 关注 / 取消关注作者（lvguo-core user_follow 的请求体），写完回读，confirmed=false 表示没读到变化 */
+/** 关注 / 取消关注（红果 7.5.1.32 反编译实证：FollowRequest 用 relative_id 传对方编号，relative_type 普通用户 2 / 小说作者 3），
+ *  写完回读，confirmed=false 表示没读到变化 */
 async function followAuthor({ cookie, uid, follow = true, signal } = {}) {
   if (!cookie) throw fail('登录后才能关注作者', 'NOT_SIGNED_IN');
   if (!/^\d{1,30}$/.test(String(uid || ''))) throw fail('作者编号无效', 'APP_INPUT');
-  await accountWrite(cookie, '/reading/ugc/general/follow/v1/', { user_id: String(uid), action_type: follow ? 1 : 0, relative_type: 3, follow_source: 'user_profile' },
+  const before = await authorProfile({ cookie, uid, signal });
+  if (before.followed === !!follow) return { followed: !!follow, confirmed: true };
+  await accountWrite(cookie, '/reading/ugc/general/follow/v1/', { relative_id: String(uid), relative_type: before.isAuthor ? 3 : 2, action_type: follow ? 1 : 0, is_cancelled: false, follow_source: 'profile' },
     follow ? '关注' : '取消关注', signal);
   for (let i = 0; i < 2; i++) {
     if (i) await new Promise(r => setTimeout(r, 1000));
