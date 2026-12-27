@@ -281,8 +281,11 @@ private struct HGDetailBody: View {
             let people = try await HGAPI.seriesPeople(series.series_id)
             author = people.author; cast = people.cast
             let store = HGFollowStore.shared
-            if let a = people.author, let on = a.followed { store.set(a.id, on) }
-            for p in people.cast { if let on = p.followed { store.set(p.id, on) } }
+            var all = people.cast.map { (id: $0.id, listed: $0.followed) }
+            if let a = people.author { all.insert((id: a.id, listed: a.followed), at: 0) }
+            // 列表说「已关注」可以先信，说「没关注」不能盖掉已知状态，等资料接口核对
+            for p in all where p.listed == true { store.set(p.id, true) }
+            if people.signedIn == true { await store.verify(all) }
         }
         catch { HGTrace.log("detail 作者：\(error.localizedDescription)") }
     }

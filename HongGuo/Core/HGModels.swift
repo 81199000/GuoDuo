@@ -239,7 +239,8 @@ struct HGAuthorProfile: Codable, Hashable {
     let intro: String
     let fans: Int
     let likes: Int
-    let followed: Bool
+    /// 有账号但带登录读失败时没有这一项
+    var followed: Bool? = nil
 }
 struct HGAuthorWorks: Codable { let results: [HGSeries]; let cursor: String; let hasMore: Bool }
 struct HGFollowResult: Codable { let signedIn: Bool; var followed: Bool? = nil; var confirmed: Bool? = nil }

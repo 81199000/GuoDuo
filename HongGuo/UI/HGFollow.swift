@@ -8,8 +8,27 @@ final class HGFollowStore {
     private var states: [String: Bool] = [:]
     func isFollowed(_ id: String) -> Bool { states[id] ?? false }
     func set(_ id: String, _ on: Bool) { if states[id] != on { states[id] = on } }
+    /// 用户点关注 / 换号都算一次改动：改动前发出去的查询，回来就作废
+    @ObservationIgnored private var edits = 0
+    func edit(_ id: String, _ on: Bool) { edits += 1; set(id, on) }
     /// 换号 / 退出：上个账号的关注不能留着
-    func clear() { states = [:] }
+    func clear() { edits += 1; states = [:] }
+
+    /// 逐个用个人资料接口核对关注状态（演职员列表给的不准），4 个一批
+    func verify(_ people: [(id: String, listed: Bool?)]) async {
+        var rest = people[...]
+        while !rest.isEmpty, !Task.isCancelled {
+            let batch = rest.prefix(4); rest = rest.dropFirst(4)
+            let mark = edits
+            await withTaskGroup(of: (String, Bool?, Bool?).self) { g in
+                for p in batch { g.addTask { (p.id, p.listed, (try? await HGAPI.authorProfile(p.id))?.followed) } }
+                for await (id, listed, real) in g {
+                    HGTrace.log("author 核对 \(id) 列表=\(listed.map { "\($0)" } ?? "无") 资料=\(real.map { "\($0)" } ?? "无")")
+                    if let real, mark == edits { set(id, real) }
+                }
+            }
+        }
+    }
 }
 
 /// 关注按钮：没登录先弹登录，取消关注要确认，失败弹原因
@@ -64,7 +83,7 @@ struct HGFollowButton: View {
         do {
             let r = try await HGAPI.followAuthor(id, follow: on)
             guard r.signedIn else { showLogin = true; return }
-            store.set(id, on)
+            store.edit(id, on)
             HGTrace.log("author follow \(on ? "+" : "-") confirmed=\(r.confirmed ?? false)")
         } catch {
             note = error.localizedDescription

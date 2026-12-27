@@ -461,15 +461,20 @@ globalThis.HG = {
   // 作者（出品方）主页
   seriesAuthor(callId, sid) { wrap(callId, async () => {
     const cookie = await accountCookie().catch(() => '');
-    if (cookie) try { return { signedIn: true, ...(await accountFeed.seriesPeople({ cookie, sid })) }; } catch (_) {}
-    return { signedIn: !!cookie, ...(await authors.ofSeries({ sid })) };
+    if (cookie) try { return { signedIn: true, ...(await accountFeed.seriesPeople({ cookie, sid })) }; } catch (e) { Native.log?.(`account read 主创带登录失败，退回匿名：${e?.message || e}`); }
+    // 匿名读到的关系永远是「没关注」，有账号时不能当真
+    const r = await authors.ofSeries({ sid });
+    if (cookie) for (const p of [r.author, ...r.cast]) if (p) delete p.followed;
+    return { signedIn: !!cookie, ...r };
   }); },
   authorWorks(callId, uid, cursor) { wrap(callId, () => authors.works({ uid, cursor })); },
   authorProfile(callId, uid) { wrap(callId, async () => {
     const cookie = await accountCookie().catch(() => '');
     // 登录态读失败就退回匿名资料，页面照样能看
-    if (cookie) try { return { signedIn: true, ...(await accountFeed.authorProfile({ cookie, uid })) }; } catch (_) {}
-    return { signedIn: !!cookie, ...(await authors.profile({ uid })) };
+    if (cookie) try { return { signedIn: true, ...(await accountFeed.authorProfile({ cookie, uid })) }; } catch (e) { Native.log?.(`account read 作者资料带登录失败，退回匿名：${e?.message || e}`); }
+    const r = await authors.profile({ uid });
+    if (cookie) delete r.followed;
+    return { signedIn: !!cookie, ...r };
   }); },
   authorFollow(callId, uid, follow) { wrap(callId, async () => {
     const cookie = await accountCookie();

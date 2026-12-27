@@ -77,7 +77,7 @@ struct HGAuthorScreen: View {
         do {
             let p = try await HGAPI.authorProfile(author.id)
             profile = p
-            HGFollowStore.shared.set(author.id, p.followed)
+            if let on = p.followed { HGFollowStore.shared.set(author.id, on) }
         } catch { HGTrace.log("author 资料：\(error.localizedDescription)") }
     }
 
