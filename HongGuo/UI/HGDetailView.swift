@@ -46,6 +46,7 @@ private struct HGDetailBody: View {
     @State private var reviews: [HGSeriesReview] = []
     @State private var reviewTotal = 0
     @State private var author: HGAuthor?
+    @State private var cast: [HGCastMember] = []
     @State private var openAuthor: HGAuthor?
     @Environment(\.dismiss) private var dismiss
 
@@ -136,6 +137,7 @@ private struct HGDetailBody: View {
 
                 if let author { authorRow(author) }
                 infoBlock
+                if !cast.isEmpty { castRow }
                 if seasons.count > 1 { seasonBar }
 
                 if let text = resolvedSeries.description, !text.isEmpty {
@@ -230,9 +232,42 @@ private struct HGDetailBody: View {
         .accessibilityIdentifier("hg.detail.author")
     }
 
+    /// 演职员横排：头像、名字、饰演的角色；点演员进个人主页
+    private var castRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(cast.contains { $0.comic } ? "角色" : "演职员") \(cast.count)").font(.headline).foregroundStyle(HGTheme.textPrimary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(cast) { p in
+                        Button { openPerson(p) } label: {
+                            VStack(spacing: 4) {
+                                HGCachedImage(url: URL(string: p.avatar)) { Circle().fill(HGTheme.surfaceHigh) }
+                                    .frame(width: 60, height: 60).clipShape(Circle())
+                                Text(p.name).font(.caption.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
+                                Text(p.role).font(.caption2).foregroundStyle(HGTheme.textTertiary).lineLimit(1)
+                            }
+                            .frame(width: 76).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(p.comic)
+                        .accessibilityLabel("\(p.name)，\(p.role)")
+                        .accessibilityIdentifier("hg.detail.cast")
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func openPerson(_ p: HGCastMember) {
+        if fromAuthor == p.id { dismiss() } else { openAuthor = HGAuthor(id: p.id, name: p.name, avatar: p.avatar) }
+    }
+
     private func loadAuthor() async {
         guard series.source == .hongguo, author == nil else { return }
-        do { author = try await HGAPI.seriesAuthor(series.series_id) }
+        do {
+            let people = try await HGAPI.seriesPeople(series.series_id)
+            author = people.author; cast = people.cast
+        }
         catch { HGTrace.log("detail 作者：\(error.localizedDescription)") }
     }
 

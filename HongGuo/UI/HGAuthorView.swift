@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 作者（出品方）主页：头像、粉丝、关注，下面是全部作品（滚到底自动翻页）
+/// 作者（出品方）/ 演员主页：头像、粉丝、关注，下面是全部作品（滚到底自动翻页）
 struct HGAuthorScreen: View {
     let author: HGAuthor
     /// 从播放页一路点进来的：点播放交回播放页换剧，不再叠一个播放页
@@ -35,7 +35,7 @@ struct HGAuthorScreen: View {
                 if loading { ProgressView().frame(maxWidth: .infinity).padding() }
                 if let error { HGErrorView(message: error) { Task { await load() } } }
                 if items.isEmpty, !hasMore, error == nil {
-                    Text("这位作者暂时没有作品").font(.footnote).foregroundStyle(HGTheme.textTertiary).frame(maxWidth: .infinity).padding(.top, 30)
+                    Text("暂时没有作品").font(.footnote).foregroundStyle(HGTheme.textTertiary).frame(maxWidth: .infinity).padding(.top, 30)
                 }
             }
             .padding()
@@ -65,6 +65,7 @@ struct HGAuthorScreen: View {
                     Text(author.name).font(.title3.weight(.semibold)).foregroundStyle(HGTheme.textPrimary).lineLimit(2)
                     if let p = profile {
                         Text("\(Self.count(p.fans)) 粉丝 · \(Self.count(p.likes)) 获赞").font(.footnote).foregroundStyle(HGTheme.textSecondary)
+                            .lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }
                 Spacer(minLength: 8)

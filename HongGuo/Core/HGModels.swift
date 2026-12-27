@@ -221,6 +221,16 @@ struct HGSeriesReviews: Codable { let items: [HGSeriesReview]; let total: Int; l
 
 /// 作者 = 红果资料里的出品方
 struct HGAuthor: Codable, Hashable, Identifiable { let id: String; let name: String; var avatar: String? = nil }
+/// 演职员；漫剧里是角色（comic），没有个人主页
+struct HGCastMember: Codable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let avatar: String
+    let group: String
+    let role: String
+    let comic: Bool
+}
+struct HGSeriesPeople: Codable { var author: HGAuthor? = nil; let cast: [HGCastMember] }
 struct HGAuthorProfile: Codable, Hashable {
     let signedIn: Bool
     let name: String
@@ -431,10 +441,9 @@ enum HGAPI {
         return (try? core.decode(R.self, try await core.call("isLoginQR", [text])).ok) ?? false
     }
     static func seriesInfo(_ sid: String) async throws -> HGSeriesInfo { try core.decode(HGSeriesInfo.self, try await core.call("seriesInfo", [sid])) }
-    /// 这部剧的作者（出品方）；没有资料回 nil
-    static func seriesAuthor(_ sid: String) async throws -> HGAuthor? {
-        struct R: Codable { var author: HGAuthor? }
-        return try core.decode(R.self, try await core.call("seriesAuthor", [sid])).author
+    /// 这部剧的作者（出品方）和演职员
+    static func seriesPeople(_ sid: String) async throws -> HGSeriesPeople {
+        try core.decode(HGSeriesPeople.self, try await core.call("seriesAuthor", [sid]))
     }
     static func authorProfile(_ uid: String) async throws -> HGAuthorProfile { try core.decode(HGAuthorProfile.self, try await core.call("authorProfile", [uid])) }
     static func authorWorks(_ uid: String, cursor: String) async throws -> HGAuthorWorks {

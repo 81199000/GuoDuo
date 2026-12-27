@@ -14,17 +14,35 @@ async function call(path, query, body, what) {
   return r.data || {};
 }
 
-/** 这部剧的出品方；没有就回空对象（界面不显示入口） */
+/** 「饰 乔韫」这类小字；导演、编剧就是职务名 */
+function roleText(tag) {
+  let list = tag?.sub_title_list;
+  if (typeof list === 'string') try { list = JSON.parse(list); } catch (_) { list = []; }
+  return Array.isArray(list) ? text(list.find(x => text(x?.text))?.text) : '';
+}
+
+/** 这部剧的出品方（没有就不带 author）和演职员；漫剧里列的是角色，comic=true，没有个人主页 */
+const GROUPS = ['主演', '配角', '客串', '参演', '导演', '编剧'];
 async function ofSeries({ sid }) {
   const d = await call('/reading/user/celebrity/list/v1/', { series_id: uidOf(sid), list_type: '3', offset: '0', count: '30' }, undefined, '主创读取');
+  let author;
+  const cast = [], seen = new Set();
   for (const g of d.main_creator_user_list || []) {
-    if (!text(g.group_type).includes('出品')) continue;
+    const group = text(g.group_type);
     for (const u of g.ugc_user_infos || []) {
       const b = u.base_info || {}, id = text(b.user_id), name = text(b.user_name);
-      if (id && id !== '0' && name) return { author: { id, name, avatar: avatarUrl(b.expand_user_avatar || b.user_avatar) || '' } };
+      if (!id || id === '0' || !name) continue;
+      const person = { id, name, avatar: avatarUrl(b.expand_user_avatar || b.user_avatar) || '' };
+      if (group.includes('出品')) { author ||= person; continue; }
+      const old = seen.has(id) && cast.find(x => x.id === id);
+      if (old) { if (!old.role.includes(group)) old.role += ` / ${group}`; continue; }   // 自导自演的只列一次
+      seen.add(id);
+      cast.push({ ...person, group, role: roleText(u.user_tag) || group, comic: !!u.user_expand?.comic_celebrity_id });
     }
   }
-  return {};
+  const order = x => { const n = GROUPS.indexOf(x.group); return n < 0 ? GROUPS.length : n; };
+  cast.sort((x, y) => order(x) - order(y));
+  return { ...(author && { author }), cast };
 }
 
 /** 资料原文 → 界面用的几项；relation_type 1 = 没有关系 */
