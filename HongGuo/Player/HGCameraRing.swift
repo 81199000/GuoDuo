@@ -15,7 +15,8 @@ enum HGCameraCutout {
     @MainActor static func isInner(_ size: CGSize) -> Bool { DYDuoMetrics.isDuoHardware && min(size.width, size.height) >= 600 }
 
     /// 内屏右上角的时间信号。系统只报它占的整块区域，这里取区域里那层淡胶囊底的边缘：
-    /// 横屏区域 84×124，胶囊 53.5×86（上下排）；竖屏区域 144×82，胶囊 105.5×57（左右排，右边固定，
+    /// 横屏区域 84×124，胶囊平时 53.5×86（上下排），出现定位箭头时撑到 55×101，而系统报的区域不变、
+    /// 分不出是哪种，所以固定按大的取，圈里再垫一层底（见 HGCameraRing）；竖屏区域 144×82，胶囊 105.5×57（左右排，右边固定，
     /// 左边随时间文字宽窄差几个点，按 24 小时制的宽度取）
     @MainActor static func statusPill(in g: GeometryProxy) -> Hole? {
         guard isInner(g.size), #available(iOS 27.1, *) else { return nil }
@@ -23,7 +24,7 @@ enum HGCameraCutout {
             let f = r.frame
             guard f.minY < 10, f.midX > g.size.width / 2, f.width >= 70, f.width < 200, f.height >= 70, f.height < 200 else { continue }
             let box = f.height > f.width
-                ? CGRect(x: f.maxX - 74.5, y: f.minY + 19.5, width: 53.5, height: 86)
+                ? CGRect(x: f.maxX - 75.5, y: f.minY + 13.5, width: 55, height: 101)
                 : CGRect(x: f.maxX - 127, y: f.minY + 19.5, width: 105.5, height: 57)
             return Hole(frame: box, kind: .pill)
         }
@@ -84,12 +85,15 @@ struct HGCameraRing: View {
     var status = false
     static let gap: CGFloat = 3
     static let lineWidth: CGFloat = 2.5
+    /// 时间信号的垫底：盖住系统胶囊忽大忽小的边，圈始终贴着这层底
+    static let plateOpacity = 0.6
     var body: some View {
         GeometryReader { g in
             if let hole = status ? HGCameraCutout.statusPill(in: g) : HGCameraCutout.find(in: g) {
                 let pad = Self.gap + Self.lineWidth / 2
                 let box = hole.frame.insetBy(dx: -pad, dy: -pad)
                 HGCameraRingStroke(session: session, circle: hole.kind == .circle, lineWidth: Self.lineWidth)
+                    .background { if status { Capsule().fill(.black.opacity(Self.plateOpacity)) } }
                     .frame(width: box.width, height: box.height)
                     .position(x: box.midX, y: box.midY)
             }
