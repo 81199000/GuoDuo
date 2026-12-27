@@ -86,18 +86,33 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         attach(to: layer, enabled: true, onBackgroundClose: onBackgroundClose ?? {}, onUnavailable: onUnavailable ?? {})
         controller?.canStartPictureInPictureAutomaticallyFromInline = false
         starting = true
+        acknowledged = false
+        HGTrace.log("pip 请求 possible=\(controller?.isPictureInPicturePossible ?? false) rate=\(layer.player?.rate ?? -1)")
         fallbackTask?.cancel()
         fallbackTask = Task { [weak self] in
-            // 控制器刚建好时 isPictureInPicturePossible 还是 false，等它就绪（最多 2 秒）
-            for _ in 0..<20 {
-                guard let self, !Task.isCancelled else { return }
-                if let c = self.controller, c.isPictureInPicturePossible { c.startPictureInPicture(); return }
+            // 控制器刚建好时系统侧还没就绪：isPictureInPicturePossible 可能已是 true，
+            // 但这时调 startPictureInPicture 会被静默拒绝（没有任何代理回调）。
+            // 所以先让出一轮，调用后等系统回应，没回应就隔半秒再调，最多 3 秒
+            var lastCall = -10
+            for tick in 0..<30 {
                 try? await Task.sleep(for: .milliseconds(100))
+                guard let self, !Task.isCancelled else { return }
+                if self.acknowledged || self.active { return }
+                if let c = self.controller, c.isPictureInPicturePossible, tick - lastCall >= 5 {
+                    lastCall = tick
+                    c.startPictureInPicture()
+                }
             }
-            self?.starting = false
-            self?.invalidate()
+            guard let self, !Task.isCancelled, !self.acknowledged, !self.active else { return }
+            HGTrace.log("pip 系统未响应，放弃")
+            // 复位：不复位的话 starting 一直为 true，之后再点按钮都会被直接忽略
+            self.starting = false
+            self.invalidate()
         }
     }
+
+    /// 系统已经接手这次启动（收到 willStart / didStart / failed 任一回调）
+    private var acknowledged = false
 
     func returnToInline() {
         fallbackTask?.cancel()
@@ -121,18 +136,22 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         enabled = false
         starting = false
         restoring = false
+        acknowledged = false
         if active { active = false }
     }
 
     func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        acknowledged = true
         starting = true
         restoring = false
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        acknowledged = true
         starting = false
         active = true
         fallbackTask?.cancel()
+        HGTrace.log("pip 已开始")
         // 小窗里播到集尾不自动暂停：暂停那一下系统小窗会亮出大播放键（抖多 B256 同款）。
         // 集尾由 HGPlaybackSession 决定接下一集还是收尾，会马上接着放 / 自己停
         controller.playerLayer.player?.actionAtItemEnd = .none
@@ -143,6 +162,8 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
 
     func pictureInPictureController(_ controller: AVPictureInPictureController,
                                     failedToStartPictureInPictureWithError error: Error) {
+        acknowledged = true
+        HGTrace.log("pip 启动失败 \(error.localizedDescription)")
         starting = false
         active = false
         if !allowsAutomaticStart { Task { @MainActor [weak self] in self?.invalidate() } }
