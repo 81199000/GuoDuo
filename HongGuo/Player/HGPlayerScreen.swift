@@ -1541,11 +1541,9 @@ struct HGPlayerScreen: View {
 
     private func setOrientation(landscape on: Bool) {
         landscape = on
-        if DYDuoMetrics.isDuoHardware {
-            HGOrientation.manualMask = on ? .landscape : nil
-        } else {
-            HGOrientation.allowLandscape = on
-        }
+        // 所有机型都把方向锁进允许集合：否则切出 App / 下拉通知再回来，系统按握持姿态把界面转回竖屏
+        HGOrientation.manualMask = on ? .landscape : nil
+        HGOrientation.allowLandscape = on
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscapeRight : .portrait))
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
@@ -1830,7 +1828,7 @@ final class HGPlayerLayerView: UIView {
     nonisolated(unsafe) static var followsSensor = false
     /// 触控板「锁定」开着时，界面方向冻结在当下这个方向，不再跟握持姿态转；nil = 不冻结
     nonisolated(unsafe) static var frozenMask: UIInterfaceOrientationMask?
-    /// 播放页「更多 → 横屏」手动锁成横屏（Duo 用；普通 iPhone 走 allowLandscape）。离开播放页自动解锁
+    /// 播放页「更多 → 横屏」手动锁成横屏（各机型通用）。离开播放页自动解锁
     nonisolated(unsafe) static var manualMask: UIInterfaceOrientationMask?
     static func setFrozen(_ on: Bool) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
