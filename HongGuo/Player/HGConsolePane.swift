@@ -451,7 +451,7 @@ struct HGConsolePane: View {
                             choice(d.title, on: danmakuDensity == d.rawValue, id: "hg.console.danmaku.density.\(d.rawValue)") { danmakuDensity = d.rawValue }
                         }
                     }
-                    optionRow("透明度") {
+                    optionRow("不透明度") {
                         ForEach(DYDanmakuStyle.opacities, id: \.value) { o in
                             choice(o.title, on: abs(danmakuOpacity - o.value) < 0.01, id: "hg.console.danmaku.opacity.\(Int(o.value * 100))") { danmakuOpacity = o.value }
                         }
