@@ -132,6 +132,9 @@ struct HGAuthorScreen: View {
             guard r.signedIn else { showLogin = true; return }
             followed = on
             HGTrace.log("author follow \(on ? "+" : "-") confirmed=\(r.confirmed ?? false)")
-        } catch { note = error.localizedDescription }
+        } catch {
+            note = error.localizedDescription
+            HGTrace.log("author follow \(on ? "+" : "-") 失败 build=\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?") hot=\(HGCoreUpdater.activeVersion)：\(error.localizedDescription)")
+        }
     }
 }

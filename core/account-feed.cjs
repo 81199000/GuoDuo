@@ -394,6 +394,7 @@ async function accountWrite(cookie, apiPath, payload, what, signal) {
   const { status, json: j } = await signedPostRaw(cookie, apiPath, payload, signal);
   const code = Number(j?.code ?? j?.Code ?? -1), msg = String(j?.message || '');
   Native.log?.(`account write ${what} http=${status} code=${code}`);
+  if (code !== 0) Native.log?.(`account write ${what} 详情 msg=${msg} debug=${String(j?.debug_info || '').slice(0, 300)} base=${JSON.stringify(j?.BaseResp || null).slice(0, 300)} log_id=${j?.log_id || ''}`);
   if (code === 100004 || code === 103006 || /session_expired/i.test(msg)) throw fail('登录已失效，请重新登录', 'SESSION_EXPIRED');
   if (status !== 200 || !j) throw fail(`${what}失败（HTTP ${status}）`, 'HTTP');
   if (code !== 0) throw fail(`${what}失败（${code}${msg && !/^success$/i.test(msg) ? ' ' + msg : ''}）`, 'APP_BUSINESS');
@@ -430,7 +431,11 @@ async function authorProfile({ cookie, uid, signal } = {}) {
 async function followAuthor({ cookie, uid, follow = true, signal } = {}) {
   if (!cookie) throw fail('登录后才能关注作者', 'NOT_SIGNED_IN');
   if (!/^\d{1,30}$/.test(String(uid || ''))) throw fail('作者编号无效', 'APP_INPUT');
+  // 只记登录信息带没带上（cookie 名字），不记值
+  const names = String(cookie).split(';').map(x => x.split('=')[0].trim()).filter(Boolean);
+  Native.log?.(`account write follow 开始 uid=${uid} follow=${!!follow} loginIdentity=${!!loginIdentity} cookies=${names.join(',')}`);
   const before = await authorProfile({ cookie, uid, signal });
+  Native.log?.(`account write follow 关注前 followed=${before.followed}`);
   if (before.followed === !!follow) return { followed: !!follow, confirmed: true };
   await accountWrite(cookie, '/novel/commentapi/comment/do_action/v1/', { object_id: String(uid), object_type: 1, action_type: follow ? 25 : 26, aid: 8662, business_param: {} },
     follow ? '关注' : '取消关注', signal);
