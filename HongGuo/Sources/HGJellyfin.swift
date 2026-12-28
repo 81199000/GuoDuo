@@ -158,7 +158,7 @@ enum HGJellyfinError: LocalizedError {
     // MARK: 播放
 
     private struct Info: Decodable {
-        struct Stream: Decodable { let `Type`: String?; let IsTextSubtitleStream: Bool? }
+        struct Stream: Decodable { let `Type`: String?; let Codec: String?; let IsTextSubtitleStream: Bool? }
         struct Source: Decodable { let Id: String; let SupportsDirectPlay: Bool?; let TranscodingUrl: String?; let MediaStreams: [Stream]? }
         let MediaSources: [Source]
         let PlaySessionId: String?
@@ -168,9 +168,11 @@ enum HGJellyfinError: LocalizedError {
     /// 带文字字幕的也走 HLS，字幕才会出现在系统播放器的字幕菜单里。
     func play(_ item: HGJellyfinItem, forceConvert: Bool = false) async throws -> HGJellyfinPlay {
         guard let a = account else { throw HGJellyfinError.expired }
-        var info = try await playbackInfo(item.Id, a, direct: !forceConvert)
+        var info = try await playbackInfo(item.Id, a, direct: !forceConvert, safe: forceConvert)
         guard var s = info.MediaSources.first else { throw HGJellyfinError.noSource }
+        // 只对 H.264：HEVC 只能用 mp4 分片，那样外挂字幕出不来，不如直接放原文件
         if !forceConvert, s.SupportsDirectPlay == true, s.MediaStreams?.contains(where: { $0.IsTextSubtitleStream == true }) == true,
+           s.MediaStreams?.first(where: { $0.`Type` == "Video" })?.Codec == "h264",
            let again = try? await playbackInfo(item.Id, a, direct: false), let t = again.MediaSources.first, t.TranscodingUrl != nil {
             info = again; s = t
             return try hls(s, info, item, a)
@@ -186,17 +188,22 @@ enum HGJellyfinError: LocalizedError {
               let u = URL(string: a.base + t + (t.contains("SubtitleMethod=") ? "" : "&SubtitleMethod=Hls")) else { throw HGJellyfinError.noSource }
         return HGJellyfinPlay(url: u, itemID: item.Id, sourceID: s.Id, session: info.PlaySessionId ?? "", direct: false)
     }
-    private func playbackInfo(_ id: String, _ a: HGJellyfinAccount, direct: Bool) async throws -> Info {
+    /// safe：原来的画面编码放不了时，整个重转成 H.264（NAS 会比较吃力，所以只在放失败后用）
+    private func playbackInfo(_ id: String, _ a: HGJellyfinAccount, direct: Bool, safe: Bool = false) async throws -> Info {
+        // H.264 用 ts 分片：Jellyfin 的字幕时间是按 ts 写的，配 mp4 分片时系统播放器一条都不显示（实测）。HEVC 苹果只认 mp4 分片。
+        func hls(_ container: String, _ codec: String) -> [String: Any] {
+            ["Type": "Video", "Context": "Streaming", "Protocol": "hls", "Container": container, "VideoCodec": codec,
+             "AudioCodec": "aac,ac3,eac3", "MaxAudioChannels": "6", "MinSegments": 1, "BreakOnNonKeyFrames": true, "EnableSubtitlesInManifest": true]
+        }
         let profile: [String: Any] = [
             "MaxStreamingBitrate": 200_000_000, "MaxStaticBitrate": 200_000_000,
             "DirectPlayProfiles": [["Type": "Video", "Container": "mp4,m4v,mov", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3,mp3,alac"]],
-            "TranscodingProfiles": [["Type": "Video", "Context": "Streaming", "Protocol": "hls", "Container": "mp4", "VideoCodec": "hevc,h264",
-                                     "AudioCodec": "aac,ac3,eac3", "MaxAudioChannels": "6", "MinSegments": 1, "BreakOnNonKeyFrames": true, "EnableSubtitlesInManifest": true]],
+            "TranscodingProfiles": safe ? [hls("ts", "h264")] : [hls("ts", "h264"), hls("mp4", "hevc")],
             "SubtitleProfiles": [["Format": "vtt", "Method": "Hls"]],
         ]
         let d = try await send(a.base, "/Items/\(id)/PlaybackInfo", query: ["userId": a.userID], token: a.token,
                                body: ["DeviceProfile": profile, "MaxStreamingBitrate": 200_000_000, "EnableDirectPlay": direct, "EnableDirectStream": direct,
-                                      "EnableTranscoding": true, "AllowVideoStreamCopy": true, "AllowAudioStreamCopy": true, "AutoOpenLiveStream": false])
+                                      "EnableTranscoding": true, "AllowVideoStreamCopy": !safe, "AllowAudioStreamCopy": true, "AutoOpenLiveStream": false])
         return try JSONDecoder().decode(Info.self, from: d)
     }
 

@@ -29,8 +29,8 @@ import UIKit
             // 看到 95% 以后算看完，从头放
             let start = item.position > 30 && (item.duration == 0 || item.position < item.duration * 0.95) ? item.position : 0
             open(AVURLAsset(url: p.url), title: item.title, startAt: start, play: p, onFail: { [weak self] reason in
-                // 标着能直接放、实际放不了（少见的音轨）：换成让 NAS 转一次
-                guard let self, p.direct else { onFail(reason); return }
+                // 原文件放不了，或只换了封装但手机解不了画面编码：让 NAS 重转成 H.264 再试一次
+                guard let self, p.direct || !reason.hasPrefix("连接超时") else { onFail(reason); return }
                 Task {
                     do {
                         let q = try await HGJellyfin.shared.play(item, forceConvert: true)

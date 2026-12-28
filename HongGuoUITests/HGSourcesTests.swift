@@ -46,10 +46,10 @@ final class HGSourcesTests: XCTestCase {
         XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 20)); sleep(2); shot("4-grid")
         print("HGITEMS \(items.allElementsBoundByIndex.map { "\($0.label) \($0.frame)" })")
         // 一部能直接放的、一部要 NAS 转的（名字里带 MKV）
-        for (i, kind) in ["MKV", "MP4"].enumerated() {
+        for (i, kind) in ["MKV", "HEVC", "HI10P", "MP4"].enumerated() {
             let cell = items.matching(NSPredicate(format: "label CONTAINS %@", kind)).firstMatch
             guard cell.exists else { continue }
-            cell.tap(); sleep(40); shot("5-play-\(i)")
+            cell.tap(); sleep(22); shot("5-play-\(i)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1); shot("6-controls-\(i)")
             let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', '关闭', 'Done', '完成'} OR identifier CONTAINS[c] 'close'")).firstMatch
             if !close.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
