@@ -182,7 +182,8 @@ enum HGJellyfinError: LocalizedError {
         return try hls(s, info, item, a)
     }
     private func hls(_ s: Info.Source, _ info: Info, _ item: HGJellyfinItem, _ a: HGJellyfinAccount) throws -> HGJellyfinPlay {
-        guard let t = s.TranscodingUrl, let u = URL(string: a.base + t) else { throw HGJellyfinError.noSource }
+        guard let t = s.TranscodingUrl, // 服务端不会自己带上这个参数，少了它字幕不进播放列表
+              let u = URL(string: a.base + t + (t.contains("SubtitleMethod=") ? "" : "&SubtitleMethod=Hls")) else { throw HGJellyfinError.noSource }
         return HGJellyfinPlay(url: u, itemID: item.Id, sourceID: s.Id, session: info.PlaySessionId ?? "", direct: false)
     }
     private func playbackInfo(_ id: String, _ a: HGJellyfinAccount, direct: Bool) async throws -> Info {

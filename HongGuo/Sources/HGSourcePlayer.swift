@@ -14,11 +14,13 @@ import UIKit
     private var pip = false
     private var onFail: ((String) -> Void)?
     private var onClose: (() -> Void)?
+    private var onReady: (() -> Void)?
 
     func live(_ c: HGLiveChannel, onFail: @escaping (String) -> Void) {
         var options: [String: Any] = [:]
         if let ua = c.userAgent { options[AVURLAssetHTTPUserAgentKey] = ua }
         open(AVURLAsset(url: c.url, options: options), title: c.name, startAt: 0, play: nil, onFail: onFail, onClose: nil)
+        onReady = { HGLiveStore.shared.dead.remove(c.url) }
     }
 
     func movie(_ item: HGJellyfinItem, onFail: @escaping (String) -> Void, onClose: @escaping () -> Void) async {
@@ -59,6 +61,10 @@ import UIKit
             Task { @MainActor in
                 guard let self, self.controller?.player?.currentItem === i else { return }
                 if i.status == .failed { self.fail(i.error) }
+                if i.status == .readyToPlay { self.onReady?() }
+                #if DEBUG
+                if i.status == .readyToPlay, let g = try? await i.asset.loadMediaSelectionGroup(for: .legible) { NSLog("HGSOURCE subtitles=%d", g.options.count) }
+                #endif
             }
         }
         endWatch = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
@@ -109,7 +115,7 @@ import UIKit
         }
         vc.player?.pause(); vc.player = nil
         let closed = onClose
-        controller = nil; play = nil; onFail = nil; onClose = nil; pip = false
+        controller = nil; play = nil; onFail = nil; onClose = nil; onReady = nil; pip = false
         if vc.presentingViewController != nil { vc.dismiss(animated: animated) { closed?(); then?() } } else { closed?(); then?() }
     }
 
