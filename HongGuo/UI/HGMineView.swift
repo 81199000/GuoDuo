@@ -1046,7 +1046,7 @@ private struct HGPlaybackSettingsPage: View {
                             .accessibilityIdentifier("hg.settings.innerStatus")
                     }
                 }
-                if cameraRing || (innerStatus && DYDuoMetrics.isDuoHardware) {
+                if cameraRing || HGPadClock.supported || (innerStatus && DYDuoMetrics.isDuoHardware) {
                     NavigationLink { HGRingTintScreen() } label: {
                         HGSettingRow(icon: "paintpalette.fill", tint: HGTheme.settingOrange, title: "进度圈颜色") {
                             Text(HGRingTint.of(ringTintRaw).title).foregroundStyle(HGTheme.textSecondary)
