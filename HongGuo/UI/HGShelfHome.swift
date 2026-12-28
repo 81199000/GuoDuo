@@ -16,16 +16,20 @@ struct HGShelfItem: Identifiable, Equatable {
     let subtitle: String
     /// 继续观看那一行的断点（有就按它续播）
     var resume: HGCloudHistoryRow? = nil
+    /// 来自「我的片源」（NAS / 影视接口）：不走短剧那一套取详情和播放
+    var external: HGShelfExternal? = nil
     var id: String { series.id }
 }
 
 /// 一个分类（底部胶囊里切换）
 struct HGShelfCategory: Identifiable, Hashable {
-    enum Kind: Hashable { case continueWatching, favorites, offline, rank(zone: String, board: String) }
+    enum Kind: Hashable { case continueWatching, favorites, offline, rank(zone: String, board: String), nas(genre: String), vod(site: String, type: String) }
     let id: String
     let title: String
     let icon: String
     let kind: Kind
+    /// 来自「我的片源」
+    var isSource: Bool { switch kind { case .nas, .vod: true; default: false } }
 
     /// 离线播放模式下首页只有这一架
     static let offline = HGShelfCategory(id: "offline", title: "离线影片", icon: "arrow.down.circle", kind: .offline)
@@ -220,7 +224,21 @@ struct HGShelfHome: View {
     /// 离线播放模式（「我的 → 离线」）：首页只放下载好的剧
     @AppStorage(HGOffline.modeKey) private var offlineMode = false
     @State private var offline = HGOffline.shared
-    private var categories: [HGShelfCategory] { offlineMode ? [.offline] : HGShelfCategory.all }
+    @State private var sources = HGShelfSources.shared
+    @AppStorage(HGShelfSources.libraryKey) private var nasLibrary = ""
+    @State private var openVod: HGVodItem?
+    @State private var openNAS: HGJellyfinItem?
+    @State private var note: String?
+    /// 胶囊拉开时正在看哪一组分类（nil = 当前这组）
+    @State private var dockGroup: String?
+    private var groups: [HGShelfGroup] {
+        if offlineMode { return [HGShelfGroup(id: "offline", title: "离线", categories: [.offline])] }
+        return [HGShelfGroup(id: "guoduo", title: "短剧", categories: HGShelfCategory.all)] + sources.groups(library: nasLibrary)
+    }
+    private var group: HGShelfGroup { let c = category; return groups.first { $0.categories.contains(c) } ?? groups[0] }
+    /// 横拖只在当前这组里换，不会从短剧滑进别的片源
+    private var categories: [HGShelfCategory] { group.categories }
+    private var shownGroup: HGShelfGroup { groups.first { $0.id == dockGroup } ?? group }
 
     /// 底部胶囊收起时的高度、离底的距离；盒子 / 片名整体按它往上排
     private let dockH: CGFloat = 66
@@ -231,7 +249,7 @@ struct HGShelfHome: View {
 
     private var category: HGShelfCategory {
         if offlineMode { return .offline }
-        if let c = HGShelfCategory.all.first(where: { $0.id == categoryID }) { return c }
+        if let c = groups.lazy.flatMap(\.categories).first(where: { $0.id == categoryID }) { return c }
         // 没选过：有观看记录先给继续观看，没有给今日热播
         return continueItems.isEmpty ? HGShelfCategory.all[2] : HGShelfCategory.all[0]
     }
@@ -271,6 +289,7 @@ struct HGShelfHome: View {
             return list.map { s in
                 HGShelfItem(series: s, subtitle: watched[s.id].map { "看到第\($0)集" } ?? (s.episode_count.map { "共\($0)集" } ?? "追剧中"))
             }
+        case .nas, .vod: return sources.items(c)
         case let .rank(zone, board):
             guard let list = model.rows["\(zone)|\(board)"] else { return nil }
             return list.map { s in
@@ -376,7 +395,8 @@ struct HGShelfHome: View {
         .toolbarBackgroundVisibility(.hidden, for: .tabBar)
         .navigationTitle("首页")
         .task { await loadAccount() }
-        .task(id: category.id) { await loadCategory() }
+        .task(id: nasLibrary) { await sources.loadGenres(nasLibrary) }
+        .task(id: "\(category.id)|\(nasLibrary)") { await loadCategory() }
         .task(id: selectedItem?.id) { await loadTint() }
         .task(id: settledID) { await loadInfo() }
         .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.player == nil)") { await autoPreview() }
@@ -405,6 +425,9 @@ struct HGShelfHome: View {
             preview.cancel(); heldOrder = []
         }
         .navigationDestination(item: $openSeries) { HGDetailView(series: $0) }
+        .navigationDestination(item: $openVod) { HGVodDetail(item: $0) }
+        .navigationDestination(item: $openNAS) { HGJellyfinEpisodes(series: $0) }
+        .alert("放不了", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("好") {} } message: { Text(note ?? "") }
         .hgPresentsPlayer($playing)
         .accessibilityIdentifier("hg.shelf")
     }
@@ -610,9 +633,12 @@ struct HGShelfHome: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: category.icon).font(.system(size: 34)).foregroundStyle(.white.opacity(0.5))
-            Text(category.kind == .offline ? "还没有下载的剧\n在剧集详情页点「下载」" : category.kind == .continueWatching ? "还没有看过的剧" : category.kind == .favorites ? "还没有追的剧" : "这一架暂时是空的")
+            Text(sources.error(category) ?? (category.kind == .offline ? "还没有下载的剧\n在剧集详情页点「下载」" : category.kind == .continueWatching ? "还没有看过的剧" : category.kind == .favorites ? "还没有追的剧" : "这一架暂时是空的"))
                 .multilineTextAlignment(.center)
                 .font(.subheadline).foregroundStyle(.white.opacity(0.6))
+            if sources.error(category) != nil {
+                Button("重试") { let c = category; Task { await sources.retry(c) } }.buttonStyle(.bordered).tint(.white)
+            }
         }
     }
 
@@ -625,11 +651,16 @@ struct HGShelfHome: View {
         // 可用段 = 屏幕边 8pt 起，到竖胶囊内沿前 8pt 止
         let w = width ?? max(220, min(size.width - 2 * HGNavPlacement.reserve(left: capsuleLeft), 720))
         let narrow = w < 380
-        let rowsN = CGFloat((categories.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
-        let openH = min(size.height * 0.62, dockH + 26 + rowsN * 56)
+        let tabs: CGFloat = groups.count > 1 ? 48 : 0
+        let rowsN = CGFloat((shownGroup.categories.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
+        let openH = min(size.height * 0.62, dockH + 26 + tabs + rowsN * 56)
         VStack(spacing: 0) {
             if dockOpen {
-                dockGrid(w: w).frame(height: openH - dockH).transition(.opacity)
+                VStack(spacing: 0) {
+                    if groups.count > 1 { dockTabs.frame(height: tabs) }
+                    dockGrid(w: w)
+                }
+                .frame(height: openH - dockH).transition(.opacity)
                 Rectangle().fill(.white.opacity(0.12)).frame(height: 0.6).padding(.horizontal, 18)
             }
             dockStrip(narrow: narrow)
@@ -749,12 +780,33 @@ struct HGShelfHome: View {
         .accessibilityIdentifier(id)
     }
 
+    /// 有自己的片源时才出现：短剧 / NAS / 各影视接口
+    private var dockTabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(groups) { g in
+                    let on = g.id == shownGroup.id
+                    Button { HGShelfHaptics.shared.tick(); withAnimation(.easeInOut(duration: 0.2)) { dockGroup = g.id } } label: {
+                        Text(g.title).font(.system(size: 14, weight: on ? .bold : .medium)).lineLimit(1)
+                            .foregroundStyle(on ? AnyShapeStyle(HGShelfFont.gold) : AnyShapeStyle(Color.white.opacity(0.6)))
+                            .padding(.horizontal, 14).frame(height: 32)
+                            .background(Capsule().fill(.white.opacity(on ? 0.14 : 0.05)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("hg.shelf.group")
+                }
+            }
+            .padding(.horizontal, 14).padding(.top, 14)
+        }
+    }
+
     /// 伸出来的那块：纯文字分类列表，一眼看清有哪些分类；当前分类金色高亮
     private func dockGrid(w: CGFloat) -> some View {
         let cols = w > 420 ? 3 : 2
         return ScrollView(.vertical, showsIndicators: false) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 10) {
-                ForEach(categories) { c in
+                ForEach(shownGroup.categories) { c in
                     let on = c.id == category.id
                     Button {
                         HGShelfHaptics.shared.tick()
@@ -789,7 +841,7 @@ struct HGShelfHome: View {
     }
 
     private func setDock(_ open: Bool) {
-        if open { preloadHeads(all: true) }
+        if open { dockGroup = nil; if group.id == groups[0].id { preloadHeads(all: true) } }
         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { dockOpen = open }
     }
 
@@ -876,6 +928,7 @@ struct HGShelfHome: View {
 
     private func loadCategory() async {
         if case let .rank(zone, board) = category.kind { await model.load(zone, board) }
+        else if category.isSource { await sources.loadGenres(nasLibrary); await sources.load(category) }
         preloadHeads(all: false)
     }
 
@@ -886,12 +939,17 @@ struct HGShelfHome: View {
         for c in pick {
             if case let .rank(zone, board) = c.kind, model.rows["\(zone)|\(board)"] == nil {
                 Task { await model.load(zone, board) }
-            }
+            } else if c.isSource, !all { Task { await sources.load(c) } }
         }
     }
 
     /// 翻到离架尾还剩 6 盒时接着拉下一页（榜单分类）
     private func loadMoreIfNeeded(at i: Int) {
+        if category.isSource {
+            let c = category
+            if let n = items?.count, n > 0, i >= n - 6 { Task { await sources.more(c) } }
+            return
+        }
         guard case let .rank(zone, board) = category.kind, let n = items?.count, n > 0, i >= n - 6,
               model.hasMore(zone, board) else { return }
         Task { await model.loadMore(zone, board) }
@@ -906,7 +964,7 @@ struct HGShelfHome: View {
     }
 
     private func loadInfo() async {
-        guard !offlineMode, let it = selectedItem, settledID != nil, it.series.source == .hongguo else { return }
+        guard !offlineMode, let it = selectedItem, it.external == nil, settledID != nil, it.series.source == .hongguo else { return }
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         let sid = it.series.series_id
@@ -923,7 +981,7 @@ struct HGShelfHome: View {
 
     /// 停在一盒上就开始放（不再额外等：取详情、片源、缓冲本身就要时间）；续播的从断点放
     private func autoPreview() async {
-        guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
+        guard autoplay, let it = selectedItem, it.external == nil, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
         // 从播放页退回来：盒面已经接回了那台播放器在放，别重来
         if preview.isPlaying(it.id) || preview.awaitingReturn { return }
         preview.cancel()
@@ -931,9 +989,26 @@ struct HGShelfHome: View {
         await preview.start(it, muted: !sound)
     }
 
+    /// 电影点了就放；有好几集的先进选集页
+    private func playExternal(_ e: HGShelfExternal) async {
+        preview.cancel()
+        switch e {
+        case .nas(let i):
+            if i.isSeries { openNAS = i } else { await HGSourcePlayer.shared.movie(i, onFail: { note = $0 }, onClose: {}) }
+        case .vod(let v):
+            guard let site = HGVodStore.shared.site(v.site) else { return }
+            do {
+                let full = try await HGVodAPI.detail(v, site: site)
+                guard let l = full.lines.first else { return }
+                if full.lines.contains(where: { $0.episodes.count > 1 }) { openVod = full } else { HGVodPlay.start(full, line: l, episode: 0) { note = $0 } }
+            } catch { note = v.indirect ? HGVodError.indirect.localizedDescription : error.localizedDescription }
+        }
+    }
+
     private func play(_ it: HGShelfItem) async {
         guard !busy, it.series.upcoming != true else { return }
         busy = true; defer { busy = false }
+        if let e = it.external { await playExternal(e); return }
         // 盒面正在放这部：记下放到哪一集哪一秒，点进去接着放，不从头来
         let handoff = preview.handoff(for: it.id)
         if handoff == nil { preview.cancel() }
