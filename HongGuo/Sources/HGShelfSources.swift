@@ -33,7 +33,7 @@ struct HGShelfGroup: Identifiable, Hashable {
             // 电影类排前面，其余保持片源原来的顺序
             let movie = s.kinds.filter { $0.name.hasSuffix("片") || $0.name.contains("电影") }
             let rest = s.kinds.filter { !movie.contains($0) }
-            out.append(HGShelfGroup(id: s.id, title: s.name, categories: [HGShelfCategory(id: "vod|\(s.id)|", title: "最新更新", icon: "sparkles", kind: .vod(site: s.id, type: ""))]
+            out.append(HGShelfGroup(id: s.id, title: s.name, categories: [HGShelfCategory(id: "vod|\(s.id)|", title: s.firstKind, icon: "sparkles", kind: .vod(site: s.id, type: ""))]
                 + (movie + rest).map { HGShelfCategory(id: "vod|\(s.id)|\($0.id)", title: $0.name, icon: movie.contains($0) ? "film" : "tv", kind: .vod(site: s.id, type: $0.id)) }))
         }
         return out

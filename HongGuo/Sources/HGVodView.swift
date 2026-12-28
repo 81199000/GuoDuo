@@ -52,7 +52,7 @@ struct HGVodBrowser: View {
         ScrollView {
             if search.isEmpty, !site.kinds.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 8) { chip("最新", ""); ForEach(site.kinds) { chip($0.name, $0.id) } }.padding(.horizontal, 16)
+                    HStack(spacing: 8) { chip(site.firstKind, ""); ForEach(site.kinds) { chip($0.name, $0.id) } }.padding(.horizontal, 16)
                 }
                 .scrollIndicators(.hidden).padding(.top, 8)
             }

@@ -119,6 +119,7 @@
 		CC31E78C419C9013DC80ECC8 /* HGMineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7EA34D56203BB82C3E2F95C /* HGMineView.swift */; };
 		D1B5259E08CA48BB437AD799 /* HGDisableScrollToTop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79C8DED3D743BCB5ECDD5301 /* HGDisableScrollToTop.swift */; };
 		D31128F45578A62D3EC54966 /* HGTabletop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20261A567433EA51E32A4681 /* HGTabletop.swift */; };
+		D64FF6C3B0F3E6E27A686575 /* HGArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = D569C94A9C3565C5D9C3831F /* HGArchive.swift */; };
 		D77B3B0E8FBB3FF2B317A603 /* HGSourcesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 353CBAFF3EA763A51DE62326 /* HGSourcesTests.swift */; };
 		DA4556DFD38651A91000F771 /* HGTVDesktopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21BE0F96BAECF6477BBBE94F /* HGTVDesktopTests.swift */; };
 		DBE59A06E39EC505075D074E /* DTVInstallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A6B28C11E0442304CA6DDE /* DTVInstallView.swift */; };
@@ -270,6 +271,7 @@
 		CBCAB4BC337DAF5A6EC2653C /* MaShanZheng-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "MaShanZheng-Regular.ttf"; sourceTree = "<group>"; };
 		CBDC17F262A75AC9C9C0C5F5 /* DYDanmakuEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDanmakuEngine.swift; sourceTree = "<group>"; };
 		D308219684BFBD084EDD00CB /* HGUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGUpdateTests.swift; sourceTree = "<group>"; };
+		D569C94A9C3565C5D9C3831F /* HGArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGArchive.swift; sourceTree = "<group>"; };
 		D57829FD8C11E9A930153B36 /* HGHomeHeaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGHomeHeaderTests.swift; sourceTree = "<group>"; };
 		D67A812790283AFC4024BD49 /* FCDeviceNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FCDeviceNames.swift; sourceTree = "<group>"; };
 		D705E7BBE3F47172EC57C783 /* HGStorageRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGStorageRing.swift; sourceTree = "<group>"; };
@@ -352,6 +354,7 @@
 		3758D05F38ADA05ADB268271 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				D569C94A9C3565C5D9C3831F /* HGArchive.swift */,
 				771D690DFFB5F4C230823454 /* HGJellyfin.swift */,
 				DEAFC33D4035993E79D7457C /* HGJellyfinView.swift */,
 				2D8A2323E20B2D95A3363CF3 /* HGLiveSource.swift */,
@@ -735,6 +738,7 @@
 				C9BFC7B8891726F3567973C1 /* FCFeedback.swift in Sources */,
 				904B43F6D96F437DBC3BECFC /* FCFeedbackApp.swift in Sources */,
 				49291B3702B2357404025476 /* FCVideoCompressor.swift in Sources */,
+				D64FF6C3B0F3E6E27A686575 /* HGArchive.swift in Sources */,
 				4C696A93FC4963862C5802CD /* HGAuthorView.swift in Sources */,
 				6FC5C27C0B145F1FE7F1FF83 /* HGCameraRing.swift in Sources */,
 				885C7355B0ECE77CAA60AEAC /* HGCast.swift in Sources */,

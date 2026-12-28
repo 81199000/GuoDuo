@@ -9,6 +9,9 @@ struct HGVodSite: Codable, Identifiable, Hashable {
     var kinds: [Kind]
     /// 添加时试放没通过的原因；nil = 正常
     var problem: String?
+    var archive: String? { HGArchive.collection(api) }
+    /// 档案馆按热度排，其他接口按更新时间排
+    var firstKind: String { archive == nil ? "最新更新" : "最多人看" }
 }
 
 struct HGVodEpisode: Hashable { let name: String; let url: URL }
@@ -39,7 +42,7 @@ struct HGVodPage {
 }
 
 enum HGVodError: LocalizedError {
-    case address, http(Int), notVod, empty, indirect, dead, needHTTPS
+    case address, http(Int), notVod, empty, indirect, dead, needHTTPS, noFile
     var errorDescription: String? {
         switch self {
         case .address: "地址不对，要以 http:// 或 https:// 开头"
@@ -47,6 +50,7 @@ enum HGVodError: LocalizedError {
         case .notVod: "返回的内容认不出来"
         case .empty: "片源里没有影片"
         case .indirect: "这个源要另外解析才能播，暂不支持"
+        case .noFile: "这部片没有能直接播放的文件"
         case .dead: "片单能打开，但影片放不出来"
         case .needHTTPS: "这个地址只有 http，公网片源要用 https"
         }
@@ -102,8 +106,12 @@ enum HGVodAPI {
         return c.url
     }
 
-    static func home(_ site: HGVodSite) async throws -> HGVodPage { try await fetch(site, ["ac": "list"]) }
+    static func home(_ site: HGVodSite) async throws -> HGVodPage {
+        if site.archive != nil { return try await list(site, kind: nil, page: 1) }
+        return try await fetch(site, ["ac": "list"])
+    }
     static func list(_ site: HGVodSite, kind: String?, page: Int, search: String = "") async throws -> HGVodPage {
+        if let c = site.archive { return try await HGArchive.list(c, site: site.id, kind: kind, page: page, search: search) }
         var q = ["ac": "videolist", "pg": "\(page)"]
         if let kind, !kind.isEmpty { q["t"] = kind }
         if !search.isEmpty { q["wd"] = search }
@@ -111,6 +119,7 @@ enum HGVodAPI {
     }
     static func detail(_ item: HGVodItem, site: HGVodSite) async throws -> HGVodItem {
         if !item.lines.isEmpty { return item }
+        if site.archive != nil { return try await HGArchive.detail(item) }
         guard let full = try await fetch(site, ["ac": "videolist", "ids": item.vod]).items.first(where: { $0.vod == item.vod }) else { throw HGVodError.empty }
         if full.lines.isEmpty { throw full.indirect ? HGVodError.indirect : HGVodError.empty }
         return full
@@ -201,7 +210,7 @@ enum HGVodAPI {
         var tried = 0
         for item in list.prefix(3) {
             let full: HGVodItem
-            do { full = try await detail(item, site: site) } catch HGVodError.indirect { continue }
+            do { full = try await detail(item, site: site) } catch HGVodError.indirect { continue } catch HGVodError.noFile { continue }
             for l in full.lines.prefix(2) {
                 guard let u = l.episodes.first?.url else { continue }
                 tried += 1
@@ -303,6 +312,10 @@ enum HGSourceDetector {
     static func detect(_ raw: String, name: String, step: @escaping @MainActor (String) -> Void) async throws -> HGSourceFound {
         guard let url = address(raw) else { throw HGVodError.address }
         let title = name.isEmpty ? (url.host() ?? "片源") : name
+        if let c = HGArchive.collection(url.absoluteString) {
+            await step("是互联网档案馆，正在试放…")
+            return .vod([try await site("https://archive.org/details/\(c)", name: name.isEmpty ? "互联网档案馆" : name)], note: "")
+        }
         await step("正在打开地址…")
         var first: Error?
         do {

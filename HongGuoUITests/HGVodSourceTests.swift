@@ -83,7 +83,17 @@ final class HGVodSourceTests: XCTestCase {
         _ = add(openSources(), url, wait: 120)
     }
 
-    private func play(_ app: XCUIApplication, group: String, kind: String, series: Bool) {
+    /// 真的点播源：贴地址 → 首页分组 → 选分类 → 播放
+    func test5Archive() throws {
+        guard let url = env["HG_ARCHIVE_URL"] else { throw XCTSkip("没给 HG_ARCHIVE_URL") }
+        var app = openSources()
+        let got = add(app, url, wait: 120)
+        XCTAssertTrue(got.contains("已添加 1 个站"), got)
+        app.terminate(); app = launch("discover")
+        play(app, group: "互联网档案馆", kind: "科幻片", series: false, wait: 40)
+    }
+
+    private func play(_ app: XCUIApplication, group: String, kind: String, series: Bool, wait: UInt32 = 12) {
         let dock = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", ".+, [0-9]+/[0-9]+")).firstMatch
         XCTAssertTrue(dock.waitForExistence(timeout: 30), "没有分类胶囊")
         let ok = app.buttons["知道了"].firstMatch
@@ -101,8 +111,9 @@ final class HGVodSourceTests: XCTestCase {
             let e = app.buttons.matching(identifier: "hg.vod.episode").element(boundBy: 1)
             XCTAssertTrue(e.waitForExistence(timeout: 10), "没进选集页"); shot("detail"); e.tap()
         }
-        sleep(12); shot("playing-\(kind)")
+        sleep(wait); shot("playing-\(kind)")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1); shot("controls-\(kind)")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "没放出来")
         let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', '关闭', 'Done', '完成'} OR identifier CONTAINS[c] 'close'")).firstMatch
         if !close.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         XCTAssertTrue(close.waitForExistence(timeout: 5), "播放器没打开"); close.tap(); sleep(2)
