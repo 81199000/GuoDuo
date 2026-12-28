@@ -39,6 +39,7 @@
 		3A7ABFDB6148135D0BB37A29 /* DTVDouyinPermit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A363304521658689DD80B4B5 /* DTVDouyinPermit.swift */; };
 		3A9EC27C1A804BB0D5532186 /* DYVideoAmbient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC544D830B88BFE876EB5C83 /* DYVideoAmbient.swift */; };
 		3C0FAFCB3407BFCE26669F19 /* HGSettingsGroupsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC1264340702E015EFEC64A /* HGSettingsGroupsTests.swift */; };
+		3CEEA540287A48F7478A03C5 /* HGPadClockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E45ACB1D47FA83A1A97BE73 /* HGPadClockTests.swift */; };
 		3D2FC6CB034D422F15BCE87C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E1A08138DB57EA101DA32C4E /* Assets.xcassets */; };
 		4333D747EADBFAA931839304 /* HGFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5077CA7284996E39E525152 /* HGFlowTests.swift */; };
 		43812D0C967124C6477C695F /* HGTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95E7DA217FFBE4ABFD88FC15 /* HGTrace.swift */; };
@@ -217,6 +218,7 @@
 		6D2DE53E75330A9D095AB67D /* HGVodView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGVodView.swift; sourceTree = "<group>"; };
 		6DD84CA46862BBFCAF7442B3 /* HGStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGStream.swift; sourceTree = "<group>"; };
 		6E3E44C02B343DF5B884F2B7 /* HGDiscoverColumnsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGDiscoverColumnsTests.swift; sourceTree = "<group>"; };
+		6E45ACB1D47FA83A1A97BE73 /* HGPadClockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGPadClockTests.swift; sourceTree = "<group>"; };
 		713E6EDFF2D60896235A2A32 /* DYDuoLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDuoLayout.swift; sourceTree = "<group>"; };
 		734656AB064DDD880E3510F9 /* HGPostureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGPostureTests.swift; sourceTree = "<group>"; };
 		771D690DFFB5F4C230823454 /* HGJellyfin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGJellyfin.swift; sourceTree = "<group>"; };
@@ -412,6 +414,7 @@
 				94E0D00CA110AAFF7DF6B466 /* HGMineShelfTests.swift */,
 				0A417B22183D09F0AD9E5EFF /* HGMoreGlassTests.swift */,
 				EB3E115478B934ADA4452ABD /* HGMoreMenuTests.swift */,
+				6E45ACB1D47FA83A1A97BE73 /* HGPadClockTests.swift */,
 				DC347922F734F03DCC9EC290 /* HGPhoneSendProbe.swift */,
 				734656AB064DDD880E3510F9 /* HGPostureTests.swift */,
 				AF1789A12B0088CFC69C1422 /* HGRailMeasure.swift */,
@@ -676,6 +679,7 @@
 				B561F5F63197372870E0DA18 /* HGMineShelfTests.swift in Sources */,
 				A8711E556B42B35E2939A432 /* HGMoreGlassTests.swift in Sources */,
 				F24969C8CD8E90D8237A89F6 /* HGMoreMenuTests.swift in Sources */,
+				3CEEA540287A48F7478A03C5 /* HGPadClockTests.swift in Sources */,
 				A36C4D3A29D503B6A5EFBFEA /* HGPhoneSendProbe.swift in Sources */,
 				C112F43131630C8E740D19F9 /* HGPostureTests.swift in Sources */,
 				19FC9B42D5463244E12BAF0A /* HGRailMeasure.swift in Sources */,

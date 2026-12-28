@@ -96,6 +96,7 @@ struct HGPlayerScreen: View {
     /// 单击圆键弹菜单、按住看标题，点屏幕暂停时显示详情
     @AppStorage("hg.minimal") private var minimal = false
     @AppStorage(HGTapGuard.key) private var tapGuard = false
+    @AppStorage(HGPadClock.key) private var padClock = true
     /// 防误触：单击后画面中间的暂停键正露着
     @State private var tapKey = false
     /// 菜单栏顶边（屏幕坐标，未下推前）；外屏竖屏信号圈比安全区伸得更下，栏顶要躲开它
@@ -341,7 +342,8 @@ struct HGPlayerScreen: View {
         // 沉浸式（菜单藏起、状态栏也藏）：进度画成一圈套在灵动岛 / 外屏前摄外面；半折叠触控板有自己的进度条，不画
         .overlay {
             if clean && !consoleShown {
-                if keepsStatus { HGCameraRing(session: session, status: true) }
+                if HGPadClock.supported { if padClock && !commentsInPane { HGPadClockPill(session: session) } }
+                else if keepsStatus { HGCameraRing(session: session, status: true) }
                 else if cameraRing { HGCameraRing(session: session) }
             }
         }
@@ -1149,6 +1151,12 @@ struct HGPlayerScreen: View {
             },
             HGNavMoreItem(id: "hg.more.tapGuard", title: "防误触", icon: "hand.raised.slash", isOn: tapGuard) { toggleTapGuard() },
         ]
+        if HGPadClock.supported {
+            m.append(HGNavMoreItem(id: "hg.more.clock", title: "时间进度", icon: "clock", isOn: padClock) {
+                padClock.toggle()
+                flash(padClock ? "沉浸式时右上角显示时间和进度" : "已关闭时间和进度")
+            })
+        }
         if session.pip.supported {
             m.append(HGNavMoreItem(id: "hg.more.pip", title: "画中画", icon: "pip.enter") { session.pip.start() })
         }
