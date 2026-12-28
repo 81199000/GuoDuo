@@ -102,6 +102,12 @@ struct PlayerGestureView: UIViewRepresentable {
         return v
     }
 
+    /// 按住 2 倍速 / 捏合时把外层分页停了：这一集放完自动换下一部，这一页整个被拆掉，
+    /// 松手的回调再也收不到——拆的时候把外层滑动还回去，否则推荐页再也滑不动
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.releaseFrozenScroll()
+    }
+
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.parent = self   // 刷新闭包，回调读到最新 @State
         // 双指竖滑要留给「沉浸 / 更多」：外层分页只认单指，两根手指不再翻集
@@ -142,6 +148,11 @@ struct PlayerGestureView: UIViewRepresentable {
         private var longActive = false
         private weak var frozenScroll: UIScrollView?
         init(_ p: PlayerGestureView) { parent = p }
+
+        func releaseFrozenScroll() {
+            frozenScroll?.panGestureRecognizer.isEnabled = true; frozenScroll = nil
+            releaseTwoFingerScroll()
+        }
 
         @objc func handleSingle(_ g: UITapGestureRecognizer) {
             // UIKit may deliver a tap when a recognized hold ends.
