@@ -70,12 +70,19 @@ final class HGVodSourceTests: XCTestCase {
             let u = app.textFields["用户名"]; XCTAssertTrue(u.waitForExistence(timeout: 5)); u.tap(); u.typeText("t")
             app.buttons["hg.nas.submit"].tap()
         }
-        let lib = app.descendants(matching: .any)["hg.sources.nas.library"].firstMatch
-        for _ in 0..<4 where !(lib.exists && lib.isHittable) { app.swipeUp() }
-        XCTAssertTrue(lib.waitForExistence(timeout: 10)); sleep(1); lib.tap()
-        let pick = app.buttons["大片库"].firstMatch; XCTAssertTrue(pick.waitForExistence(timeout: 5)); pick.tap(); sleep(1); shot("nas-library")
+        // 登录完自动弹出挑影库，默认全开；关掉第二个
+        let done = app.buttons["hg.nas.pick.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 20), "登录后没弹出挑影库")
+        let picks = app.switches.matching(identifier: "hg.nas.pick")
+        XCTAssertTrue(picks.element(boundBy: 1).waitForExistence(timeout: 20))
+        XCTAssertEqual(picks.element(boundBy: 0).value as? String, "1"); XCTAssertEqual(picks.element(boundBy: 1).value as? String, "1")
+        let off = picks.element(boundBy: 1)
+        off.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); sleep(1); shot("nas-pick")
+        XCTAssertEqual(off.value as? String, "0")
+        done.tap(); sleep(2); shot("nas-library")
         app.terminate(); app = launch("discover")
-        play(app, group: "NAS", kind: "动作", series: false)
+        play(app, group: "大片库", kind: "动作", series: false)
+        XCTAssertFalse(app.buttons["别的库"].exists)
     }
 
     func test3Real() throws {
@@ -94,6 +101,9 @@ final class HGVodSourceTests: XCTestCase {
     }
 
     private func play(_ app: XCUIApplication, group: String, kind: String, series: Bool, wait: UInt32 = 12) {
+        // 全新安装第一次打开会弹通知，先关掉再点
+        let notice = app.buttons["知道了"].firstMatch
+        if notice.waitForExistence(timeout: 8) { notice.tap(); sleep(1) }
         let dock = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", ".+, [0-9]+/[0-9]+")).firstMatch
         XCTAssertTrue(dock.waitForExistence(timeout: 30), "没有分类胶囊")
         let ok = app.buttons["知道了"].firstMatch

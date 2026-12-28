@@ -23,7 +23,7 @@ struct HGShelfItem: Identifiable, Equatable {
 
 /// 一个分类（底部胶囊里切换）
 struct HGShelfCategory: Identifiable, Hashable {
-    enum Kind: Hashable { case continueWatching, favorites, offline, rank(zone: String, board: String), nas(genre: String), vod(site: String, type: String) }
+    enum Kind: Hashable { case continueWatching, favorites, offline, rank(zone: String, board: String), nas(library: String, genre: String), vod(site: String, type: String) }
     let id: String
     let title: String
     let icon: String
@@ -225,7 +225,6 @@ struct HGShelfHome: View {
     @AppStorage(HGOffline.modeKey) private var offlineMode = false
     @State private var offline = HGOffline.shared
     @State private var sources = HGShelfSources.shared
-    @AppStorage(HGShelfSources.libraryKey) private var nasLibrary = ""
     @State private var openVod: HGVodItem?
     @State private var openNAS: HGJellyfinItem?
     @State private var note: String?
@@ -233,7 +232,7 @@ struct HGShelfHome: View {
     @State private var dockGroup: String?
     private var groups: [HGShelfGroup] {
         if offlineMode { return [HGShelfGroup(id: "offline", title: "离线", categories: [.offline])] }
-        return [HGShelfGroup(id: "guoduo", title: "短剧", categories: HGShelfCategory.all)] + sources.groups(library: nasLibrary)
+        return [HGShelfGroup(id: "guoduo", title: "短剧", categories: HGShelfCategory.all)] + sources.groups()
     }
     private var group: HGShelfGroup { let c = category; return groups.first { $0.categories.contains(c) } ?? groups[0] }
     /// 横拖只在当前这组里换，不会从短剧滑进别的片源
@@ -395,8 +394,8 @@ struct HGShelfHome: View {
         .toolbarBackgroundVisibility(.hidden, for: .tabBar)
         .navigationTitle("首页")
         .task { await loadAccount() }
-        .task(id: nasLibrary) { await sources.loadGenres(nasLibrary) }
-        .task(id: "\(category.id)|\(nasLibrary)") { await loadCategory() }
+        .task(id: sources.libraries.map(\.id)) { await sources.loadGenres() }
+        .task(id: category.id) { await loadCategory() }
         .task(id: selectedItem?.id) { await loadTint() }
         .task(id: settledID) { await loadInfo() }
         .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.player == nil)") { await autoPreview() }
@@ -928,7 +927,7 @@ struct HGShelfHome: View {
 
     private func loadCategory() async {
         if case let .rank(zone, board) = category.kind { await model.load(zone, board) }
-        else if category.isSource { await sources.loadGenres(nasLibrary); await sources.load(category) }
+        else if category.isSource { await sources.load(category) }
         preloadHeads(all: false)
     }
 

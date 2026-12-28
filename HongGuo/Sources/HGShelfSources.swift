@@ -13,21 +13,44 @@ struct HGShelfGroup: Identifiable, Hashable {
 /// 「我的片源」在首页专辑架上的分类和片单
 @MainActor @Observable final class HGShelfSources {
     static let shared = HGShelfSources()
-    /// 放到首页的 NAS 影库（空 = 不放）。由用户自己挑，不把整台 NAS 都摆上首页
-    static let libraryKey = "hg.shelf.nas.library"
+    /// 放到首页的 NAS 影库，每个影库一组；题材一起存下来，开 App 时不用等 NAS 回应
+    struct Library: Codable, Hashable, Identifiable { var id: String; var name: String; var genres: [String] = [] }
+    private static let key = "hg.shelf.nas.libraries.v2", oldKey = "hg.shelf.nas.library"
+    private(set) var libraries: [Library] = []
+    /// 连上 NAS 后还没挑过影库
+    private(set) var needsChoice = true
 
     private struct Shelf { var items: [HGShelfItem] = []; var next = 0; var more = true }
     private var shelves: [String: Shelf] = [:]
     private var errors: [String: String] = [:]
-    private var genres: [String] = []
     @ObservationIgnored private var loading = Set<String>()
-    @ObservationIgnored private var genreLibrary = ""
+    @ObservationIgnored private var refreshed = Set<String>()
 
-    func groups(library: String) -> [HGShelfGroup] {
+    private init() {
+        let d = UserDefaults.standard
+        if let x = d.data(forKey: Self.key), let l = try? JSONDecoder().decode([Library].self, from: x) { libraries = l; needsChoice = false }
+        else if let old = d.string(forKey: Self.oldKey), !old.isEmpty { libraries = [Library(id: old, name: "NAS")] }
+    }
+
+    func choose(_ l: [Library]) {
+        libraries = l.map { n in Library(id: n.id, name: n.name, genres: libraries.first { $0.id == n.id }?.genres ?? []) }
+        needsChoice = false; refreshed = []; save()
+    }
+    /// 断开 NAS：影库和片单都清掉，下次连上重新挑
+    func forgetNAS() {
+        libraries = []; needsChoice = true; refreshed = []
+        for k in Set(shelves.keys).union(errors.keys) where k.hasPrefix("nas|") { shelves[k] = nil; errors[k] = nil }
+        UserDefaults.standard.removeObject(forKey: Self.key); UserDefaults.standard.removeObject(forKey: Self.oldKey)
+    }
+    private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(libraries), forKey: Self.key) }
+
+    func groups() -> [HGShelfGroup] {
         var out: [HGShelfGroup] = []
-        if !library.isEmpty, HGJellyfin.shared.account != nil {
-            out.append(HGShelfGroup(id: "nas", title: "NAS", categories: [HGShelfCategory(id: "nas|", title: "最近加入", icon: "externaldrive", kind: .nas(genre: ""))]
-                + genres.map { HGShelfCategory(id: "nas|\($0)", title: $0, icon: "film", kind: .nas(genre: $0)) }))
+        if HGJellyfin.shared.account != nil {
+            for l in libraries {
+                out.append(HGShelfGroup(id: "nas|\(l.id)", title: l.name, categories: [HGShelfCategory(id: "nas|\(l.id)|", title: "最近加入", icon: "externaldrive", kind: .nas(library: l.id, genre: ""))]
+                    + l.genres.map { HGShelfCategory(id: "nas|\(l.id)|\($0)", title: $0, icon: "film", kind: .nas(library: l.id, genre: $0)) }))
+            }
         }
         for s in HGVodStore.shared.sites where s.problem == nil {
             // 电影类排前面，其余保持片源原来的顺序
@@ -42,11 +65,14 @@ struct HGShelfGroup: Identifiable, Hashable {
     func items(_ c: HGShelfCategory) -> [HGShelfItem]? { shelves[c.id]?.items ?? (errors[c.id] == nil ? nil : []) }
     func error(_ c: HGShelfCategory) -> String? { errors[c.id] }
 
-    /// NAS 的题材；换了影库就把旧片单清掉
-    func loadGenres(_ library: String) async {
-        if library != genreLibrary { genreLibrary = library; genres = []; for k in shelves.keys where k.hasPrefix("nas|") { shelves[k] = nil; errors[k] = nil } }
-        guard !library.isEmpty, HGJellyfin.shared.account != nil, genres.isEmpty else { return }
-        if let g = try? await HGJellyfin.shared.genres(in: library), library == genreLibrary { genres = g }
+    /// 每次打开 App 更新一遍各影库的题材
+    func loadGenres() async {
+        guard HGJellyfin.shared.account != nil else { return }
+        for id in libraries.map(\.id) where !refreshed.contains(id) {
+            guard let g = try? await HGJellyfin.shared.genres(in: id), let i = libraries.firstIndex(where: { $0.id == id }) else { continue }
+            refreshed.insert(id)
+            if libraries[i].genres != g { libraries[i].genres = g; if !needsChoice { save() } }
+        }
     }
 
     func load(_ c: HGShelfCategory) async {
@@ -66,10 +92,9 @@ struct HGShelfGroup: Identifiable, Hashable {
                 let p = try await HGVodAPI.list(v, kind: type, page: s.next + 1)
                 fresh = p.items.map(Self.box)
                 s.next += 1; s.more = !p.items.isEmpty && s.next < p.pages
-            case let .nas(genre):
-                let library = genreLibrary
+            case let .nas(library, genre):
                 let p = try await HGJellyfin.shared.items(in: library, start: s.next, genre: genre)
-                guard library == genreLibrary else { return }
+                guard libraries.contains(where: { $0.id == library }) else { return }
                 fresh = p.Items.map(Self.box)
                 s.next += p.Items.count; s.more = !p.Items.isEmpty && s.next < (p.TotalRecordCount ?? 0)
             default: return
