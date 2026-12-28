@@ -28,6 +28,7 @@ struct HGMineView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header
                     quickRow
+                    sourcesRow
                     VStack(alignment: .leading, spacing: 12) {
                         shelfTabs
                         if shelf == .history { filterRow }
@@ -165,6 +166,27 @@ struct HGMineView: View {
         .padding(.vertical, 12)
         .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radius + 4, style: .continuous))
         .padding(.horizontal, 16)
+    }
+
+    /// 我的片源：自己添加的直播源、家里 NAS 的影库
+    private var sourcesRow: some View {
+        NavigationLink { HGSourcesScreen() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "play.tv").font(.system(size: 20)).foregroundStyle(HGTheme.textPrimary).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("我的片源").font(.footnote.weight(.medium)).foregroundStyle(HGTheme.textPrimary)
+                    Text("自己添加的直播源、NAS 影库").font(.caption2).foregroundStyle(HGTheme.textTertiary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(HGTheme.textTertiary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radius + 4, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier("hg.mine.sources")
     }
 
     /// 图标在上、名字、一行小字；四格均分整行宽
@@ -1046,7 +1068,7 @@ private struct HGPlaybackSettingsPage: View {
                             .accessibilityIdentifier("hg.settings.innerStatus")
                     }
                 }
-                if cameraRing || (innerStatus && DYDuoMetrics.isDuoHardware) {
+                if cameraRing || HGPadClock.supported || (innerStatus && DYDuoMetrics.isDuoHardware) {
                     NavigationLink { HGRingTintScreen() } label: {
                         HGSettingRow(icon: "paintpalette.fill", tint: HGTheme.settingOrange, title: "进度圈颜色") {
                             Text(HGRingTint.of(ringTintRaw).title).foregroundStyle(HGTheme.textSecondary)

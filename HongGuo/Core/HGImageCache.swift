@@ -117,6 +117,8 @@ final class HGImageCache: @unchecked Sendable {
 /// AsyncImage 的替身：内存命中第一帧就出图（不闪占位），否则磁盘 / 网络加载后淡入
 struct HGCachedImage<Placeholder: View>: View {
     let url: URL?
+    /// true = 完整显示不裁切（台标）；默认铺满
+    var fit = false
     @ViewBuilder var placeholder: () -> Placeholder
     @State private var loaded: UIImage?
     @State private var loadedURL: URL?
@@ -125,7 +127,7 @@ struct HGCachedImage<Placeholder: View>: View {
         let now = (loadedURL == url ? loaded : nil) ?? url.flatMap { HGImageCache.shared.cached($0) }
         ZStack {
             if let now {
-                Image(uiImage: now).resizable().scaledToFill()
+                Image(uiImage: now).resizable().aspectRatio(contentMode: fit ? .fit : .fill)
             } else {
                 placeholder()
             }
