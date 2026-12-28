@@ -789,8 +789,11 @@ struct HGSearchView: View {
     @State private var error: String?
     /// 边打字边出的联想（红果官方搜索联想，剧名条带封面）
     @State private var suggestions: [HGSuggestItem] = []
-    /// 没输入时：热门搜索 + 为你推荐
+    /// 没输入时：最近搜索 + 热门搜索 + 为你推荐
     @State private var home = HGHomeModel.shared
+    /// 最近搜索：最多 12 条，新的在前
+    @State private var history: [String] = UserDefaults.standard.stringArray(forKey: HGSearchView.historyKey) ?? []
+    private static let historyKey = "hg.search.history"
     @State private var playing: HGPlayerRequest?
     @FocusState private var focused: Bool
     @State private var linked: HGSeries?
@@ -807,9 +810,11 @@ struct HGSearchView: View {
                             .onSubmit { submit(query) }
                             .accessibilityIdentifier("hg.search.field")
                         if !query.isEmpty {
-                            Button { query = ""; suggestions = []; focused = true } label: {
+                            // 清空 = 回到没输入的样子（最近搜索 / 热门搜索），不留着上一次的结果
+                            Button { query = ""; suggestions = []; submitted = ""; items = []; error = nil; focused = true } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(HGTheme.textTertiary)
                             }
+                            .accessibilityIdentifier("hg.search.clear")
                         }
                     }
                     .padding(.horizontal, 14).frame(height: 42)
@@ -873,6 +878,41 @@ struct HGSearchView: View {
     @ViewBuilder private func discoverIdle(width: CGFloat) -> some View {
         let hot = Array((home.rows["all|ranklist_hot_search_sc"] ?? []).prefix(10))
         let rec = home.rows["all|ranklist_hot_sc"] ?? []
+        if !history.isEmpty {
+            HStack {
+                Text("最近搜索").font(.headline).foregroundStyle(HGTheme.textPrimary)
+                Spacer()
+                Button("清空") { forget(nil) }
+                    .font(.subheadline).foregroundStyle(HGTheme.textTertiary)
+                    .accessibilityIdentifier("hg.search.history.clear")
+            }
+            .padding(.horizontal, 16).padding(.top, 6)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(history, id: \.self) { w in
+                        HStack(spacing: 2) {
+                            Button { query = w; submit(w) } label: {
+                                Text(w).font(.subheadline).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
+                                    .padding(.leading, 12).frame(height: 32)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("hg.search.history")
+                            Button { forget(w) } label: {
+                                Image(systemName: "xmark").font(.caption2.weight(.semibold)).foregroundStyle(HGTheme.textTertiary)
+                                    .frame(width: 30, height: 32).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("删除 \(w)")
+                            .accessibilityIdentifier("hg.search.history.remove")
+                        }
+                        .frame(maxWidth: 220, alignment: .leading)
+                        .background(HGTheme.surface, in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
         if !hot.isEmpty {
             Text("热门搜索").font(.headline).foregroundStyle(HGTheme.textPrimary).padding(.horizontal, 16).padding(.top, 6)
             // 一行横滑（不占竖向空间，「为你推荐」留在首屏，奈飞搜索页同款）
@@ -959,7 +999,22 @@ struct HGSearchView: View {
             }
             return
         }
+        remember(submitted)
         Task { await load(more: false) }
+    }
+
+    private func remember(_ word: String) {
+        guard !word.isEmpty else { return }
+        history.removeAll { $0 == word }
+        history.insert(word, at: 0)
+        if history.count > 12 { history.removeLast(history.count - 12) }
+        UserDefaults.standard.set(history, forKey: Self.historyKey)
+    }
+
+    /// 传 nil = 全清
+    private func forget(_ word: String?) {
+        if let word { history.removeAll { $0 == word } } else { history = [] }
+        UserDefaults.standard.set(history, forKey: Self.historyKey)
     }
 
     private func load(more: Bool) async {
