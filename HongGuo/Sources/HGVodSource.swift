@@ -439,7 +439,10 @@ enum HGSourceDetector {
 
     private init() {
         let d = UserDefaults.standard
-        if let x = d.data(forKey: Self.key), let s = try? JSONDecoder().decode([HGVodSite].self, from: x) { sites = s }
+        if let x = d.data(forKey: Self.key), let s = try? JSONDecoder().decode([HGVodSite].self, from: x) {
+            // 档案馆的分类是写在 App 里的，更新后跟着换
+            sites = s.map { var v = $0; if v.archive != nil { v.kinds = HGArchive.kinds }; return v }
+        }
         if let x = d.data(forKey: Self.seenKey), let s = try? JSONDecoder().decode([String: Seen].self, from: x) { seen = s }
     }
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(sites), forKey: Self.key) }

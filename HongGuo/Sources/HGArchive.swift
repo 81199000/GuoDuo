@@ -2,8 +2,9 @@ import Foundation
 
 /// 互联网档案馆（archive.org）的影片合集：只列上传者标了公版的，按题材分类，点播 MP4
 enum HGArchive {
+    private static let chinese = "zh"
     static let kinds: [HGVodSite.Kind] = [
-        ("sci-fi", "科幻片"), ("action", "动作片"), ("comedy", "喜剧片"), ("horror", "恐怖片"), ("western", "西部片"),
+        (chinese, "国产老片"), ("sci-fi", "科幻片"), ("action", "动作片"), ("comedy", "喜剧片"), ("horror", "恐怖片"), ("western", "西部片"),
         ("film noir", "黑色电影"), ("mystery", "悬疑片"), ("drama", "剧情片"), ("war", "战争片"), ("adventure", "冒险片")
     ].map { HGVodSite.Kind(id: $0.0, name: $0.1) }
     private static let size = 40
@@ -17,8 +18,13 @@ enum HGArchive {
     }
 
     static func list(_ collection: String, site: String, kind: String?, page: Int, search: String) async throws -> HGVodPage {
-        var q = "collection:\(collection) AND mediatype:movies AND licenseurl:*publicdomain*"
-        if let kind, !kind.isEmpty { q += " AND subject:\"\(kind)\"" }
+        var q = "collection:\(collection) AND mediatype:movies"
+        if kind == chinese {
+            // 1949 年以前的老片多数没填授权栏，按年份收；之后的只收标了公版的。去掉两部带中文标签的美国片
+            q += " AND language:(chi OR zho OR cmn OR Chinese OR Mandarin) AND (year:[1900 TO 1949] OR (licenseurl:*publicdomain* AND year:[1950 TO 1975]))"
+            q += " AND NOT identifier:(\"mr-wu_1927\" OR \"son-of-the-gods_1930\")"
+        } else { q += " AND licenseurl:*publicdomain*" }
+        if let kind, !kind.isEmpty, kind != chinese { q += " AND subject:\"\(kind)\"" }
         if !search.isEmpty {
             let words = search.split { !$0.isLetter && !$0.isNumber }.map { "\"\($0)\"" }
             guard !words.isEmpty else { return HGVodPage() }
@@ -34,7 +40,7 @@ enum HGArchive {
         out.kinds = kinds; out.page = page
         out.pages = max(1, ((resp["numFound"] as? Int ?? 0) + size - 1) / size)
         out.items = docs.compactMap { d in
-            let id = HGVodAPI.str(d["identifier"]), title = text(d["title"])
+            let id = HGVodAPI.str(d["identifier"]), title = name(text(d["title"]))
             guard !id.isEmpty, !title.isEmpty else { return nil }
             var i = HGVodItem(site: site, vod: id, title: title)
             i.cover = URL(string: "https://archive.org/services/img/\(id)")
@@ -65,5 +71,9 @@ enum HGArchive {
         return out
     }
 
+    /// 「Street Angel (馬路天使)」这种中英混写的，只显示中文名
+    private static func name(_ s: String) -> String {
+        s.range(of: "\\p{Han}{2,}", options: .regularExpression).map { String(s[$0]) } ?? s
+    }
     private static func text(_ v: Any?) -> String { (v as? [Any]).map { $0.map(HGVodAPI.str).joined(separator: "\n") } ?? HGVodAPI.str(v) }
 }

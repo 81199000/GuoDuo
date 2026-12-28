@@ -90,7 +90,7 @@ final class HGVodSourceTests: XCTestCase {
         let got = add(app, url, wait: 120)
         XCTAssertTrue(got.contains("已添加 1 个站"), got)
         app.terminate(); app = launch("discover")
-        play(app, group: "互联网档案馆", kind: "科幻片", series: false, wait: 40)
+        play(app, group: "互联网档案馆", kind: env["HG_ARCHIVE_KIND"] ?? "国产老片", series: false, wait: 40)
     }
 
     private func play(_ app: XCUIApplication, group: String, kind: String, series: Bool, wait: UInt32 = 12) {
