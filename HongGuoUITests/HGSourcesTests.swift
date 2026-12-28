@@ -22,9 +22,16 @@ final class HGSourcesTests: XCTestCase {
         app.buttons["hg.sources.add"].tap()
         let f = app.textFields["hg.live.url"]; XCTAssertTrue(f.waitForExistence(timeout: 5)); f.tap(); f.typeText(url)
         app.buttons["hg.live.save"].tap()
+        let m = app.staticTexts["hg.source.message"]
+        let done = expectation(for: NSPredicate(format: "label CONTAINS '已添加'"), evaluatedWith: m)
+        wait(for: [done], timeout: 60)
+        app.buttons["hg.live.save"].tap()
         let s = app.descendants(matching: .any)["hg.sources.live"].firstMatch
-        XCTAssertTrue(s.waitForExistence(timeout: 40)); sleep(1); shot("3-added"); s.tap()
-        let c = app.buttons["hg.channel"].firstMatch
+        XCTAssertTrue(s.waitForExistence(timeout: 10)); sleep(3); shot("3-added")
+        s.tap()
+        // 可以指定一个台（要在第一屏里）：TEST_RUNNER_HG_LIVE_CHANNEL
+        let all = app.buttons.matching(identifier: "hg.channel")
+        let c = env["HG_LIVE_CHANNEL"].map { all.matching(NSPredicate(format: "label CONTAINS %@", $0)).firstMatch } ?? all.firstMatch
         XCTAssertTrue(c.waitForExistence(timeout: 30)); sleep(3); shot("4-channels"); c.tap()
         sleep(18); shot("5-playing")
     }
