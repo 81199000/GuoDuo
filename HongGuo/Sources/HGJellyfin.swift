@@ -23,6 +23,8 @@ struct HGJellyfinItem: Decodable, Identifiable, Hashable {
     let SeriesName: String?
     let ParentIndexNumber: Int?
     let IndexNumber: Int?
+    let Overview: String?
+    let CommunityRating: Double?
     var id: String { Id }
     var title: String { Name ?? "未命名" }
     var isSeries: Bool { `Type` == "Series" }
@@ -138,12 +140,18 @@ enum HGJellyfinError: LocalizedError {
         let p: HGJellyfinPage = try await get("/Users/{u}/Items/Resume", ["Limit": "12", "MediaTypes": "Video"])
         return p.Items
     }
-    func items(in library: String?, search: String = "", byName: Bool = false, start: Int = 0) async throws -> HGJellyfinPage {
+    func items(in library: String?, search: String = "", byName: Bool = false, start: Int = 0, genre: String = "") async throws -> HGJellyfinPage {
         var q = ["Recursive": "true", "IncludeItemTypes": "Movie,Series,Video", "StartIndex": "\(start)", "Limit": "60",
                  "SortBy": byName ? "SortName" : "DateCreated,SortName", "SortOrder": byName ? "Ascending" : "Descending"]
         if let library { q["ParentId"] = library }
         if !search.isEmpty { q["SearchTerm"] = search }
+        if !genre.isEmpty { q["Genres"] = genre }
+        q["Fields"] = "Overview"
         return try await get("/Users/{u}/Items", q)
+    }
+    func genres(in library: String) async throws -> [String] {
+        let p: HGJellyfinPage = try await get("/Genres", ["userId": account?.userID ?? "", "ParentId": library, "SortBy": "SortName"])
+        return p.Items.compactMap(\.Name)
     }
     func episodes(_ series: String) async throws -> [HGJellyfinItem] {
         let p: HGJellyfinPage = try await get("/Shows/\(series)/Episodes", ["userId": account?.userID ?? ""])

@@ -1,0 +1,111 @@
+import XCTest
+
+/// 贴地址自动识别 → 首页专辑架选分类 → 播放。
+/// 测试片源的地址从环境变量传，不写进仓库：TEST_RUNNER_HG_VOD_BASE（本机假片源）/ TEST_RUNNER_HG_VOD_URL（任意一个真地址）
+@MainActor
+final class HGVodSourceTests: XCTestCase {
+    private let env = ProcessInfo.processInfo.environment
+    private func shot(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
+    private func launch(_ tab: String) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["HG_START_TAB"] = tab
+        app.launchEnvironment["HG_GESTURE_GUIDE"] = "0"
+        app.launchArguments += ["-hg.home.style.v1", "shelf", "-hg.home.style.migrated.v2", "YES"]
+        app.launch()
+        return app
+    }
+    /// 贴一个地址，返回识别结果那句话
+    private func add(_ app: XCUIApplication, _ url: String, wait: TimeInterval = 60) -> String {
+        let b = app.buttons["hg.sources.add"]; XCTAssertTrue(b.waitForExistence(timeout: 15)); b.tap()
+        let f = app.textFields["hg.live.url"]; XCTAssertTrue(f.waitForExistence(timeout: 5)); f.tap(); f.typeText(url)
+        app.buttons["hg.live.save"].tap()
+        let m = app.staticTexts["hg.source.message"]
+        let end = Date().addingTimeInterval(wait)
+        var text = ""
+        repeat { sleep(1); text = m.exists ? m.label : "" } while Date() < end && (text.isEmpty || text.hasPrefix("正在") || text.hasPrefix("试放") || text.contains("正在"))
+        print("HGFOUND \(url) => \(text)")
+        shot("found-\(text.prefix(12))")
+        app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'取消', '关闭'}")).firstMatch.tap()
+        sleep(1)
+        return text
+    }
+    private func openSources() -> XCUIApplication {
+        let app = launch("mine")
+        let row = app.descendants(matching: .any)["hg.mine.sources"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20)); row.tap()
+        return app
+    }
+
+    func test1Detect() throws {
+        guard let base = env["HG_VOD_BASE"] else { throw XCTSkip("没给 HG_VOD_BASE") }
+        let app = openSources()
+        for (path, want) in [("/jar.json", "安卓插件"), ("/parse/", "解析"), ("/dead/", "放不出来"), ("/live.m3u", "1 个频道"),
+                             ("/xml/", "已添加 1 个站"), ("/", "已添加 1 个站"), ("/tvbox.json", "已添加 2 个站")] {
+            let got = add(app, base + path)
+            XCTAssertTrue(got.contains(want), "\(path) 得到：\(got)")
+        }
+        shot("list")
+    }
+
+    func test2ShelfPlay() throws {
+        guard env["HG_VOD_BASE"] != nil else { throw XCTSkip("没给 HG_VOD_BASE") }
+        let app = launch("discover")
+        play(app, group: "好站", kind: "动作片", series: false)
+        play(app, group: "好站", kind: "国产剧", series: true)
+    }
+
+    /// 贴 NAS 地址 → 自动跳到登录 → 挑影库放到首页 → 选题材播放
+    func test4NAS() throws {
+        guard let base = env["HG_VOD_BASE"] else { throw XCTSkip("没给 HG_VOD_BASE") }
+        var app = openSources()
+        let b = app.buttons["hg.sources.add"]; XCTAssertTrue(b.waitForExistence(timeout: 15))
+        if !app.descendants(matching: .any)["hg.sources.nas.library"].firstMatch.waitForExistence(timeout: 3) {
+            b.tap()
+            let f = app.textFields["hg.live.url"]; XCTAssertTrue(f.waitForExistence(timeout: 5)); f.tap(); f.typeText(base + "/jf/")
+            app.buttons["hg.live.save"].tap()
+            let a = app.textFields["hg.nas.address"]; XCTAssertTrue(a.waitForExistence(timeout: 20), "没跳到 NAS 登录"); shot("nas-login")
+            XCTAssertTrue((a.value as? String ?? "").contains("/jf"))
+            app.buttons["密码登录"].firstMatch.tap()
+            let u = app.textFields["用户名"]; XCTAssertTrue(u.waitForExistence(timeout: 5)); u.tap(); u.typeText("t")
+            app.buttons["hg.nas.submit"].tap()
+        }
+        let lib = app.descendants(matching: .any)["hg.sources.nas.library"].firstMatch
+        for _ in 0..<4 where !(lib.exists && lib.isHittable) { app.swipeUp() }
+        XCTAssertTrue(lib.waitForExistence(timeout: 10)); sleep(1); lib.tap()
+        let pick = app.buttons["大片库"].firstMatch; XCTAssertTrue(pick.waitForExistence(timeout: 5)); pick.tap(); sleep(1); shot("nas-library")
+        app.terminate(); app = launch("discover")
+        play(app, group: "NAS", kind: "动作", series: false)
+    }
+
+    func test3Real() throws {
+        guard let url = env["HG_VOD_URL"] else { throw XCTSkip("没给 HG_VOD_URL") }
+        _ = add(openSources(), url, wait: 120)
+    }
+
+    private func play(_ app: XCUIApplication, group: String, kind: String, series: Bool) {
+        let dock = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", ".+, [0-9]+/[0-9]+")).firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 30), "没有分类胶囊")
+        let ok = app.buttons["知道了"].firstMatch
+        if ok.waitForExistence(timeout: 5) { ok.tap(); _ = ok.waitForNonExistence(timeout: 5) }
+        dock.tap(); sleep(1)
+        let g = app.buttons[group].firstMatch; XCTAssertTrue(g.waitForExistence(timeout: 5), "没有分组 \(group)"); g.tap(); sleep(1)
+        shot("dock-\(kind)")
+        let k = app.buttons[kind].firstMatch; XCTAssertTrue(k.waitForExistence(timeout: 5), "没有分类 \(kind)"); k.tap()
+        sleep(4); shot("shelf-\(kind)")
+        XCTAssertTrue(dock.label.hasPrefix(kind), dock.label)
+        // 横屏时盒子更靠上
+        let wide = app.frame.width > app.frame.height
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: wide ? 0.25 : 0.42)).tap()
+        if series {
+            let e = app.buttons.matching(identifier: "hg.vod.episode").element(boundBy: 1)
+            XCTAssertTrue(e.waitForExistence(timeout: 10), "没进选集页"); shot("detail"); e.tap()
+        }
+        sleep(12); shot("playing-\(kind)")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1); shot("controls-\(kind)")
+        let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', '关闭', 'Done', '完成'} OR identifier CONTAINS[c] 'close'")).firstMatch
+        if !close.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "播放器没打开"); close.tap(); sleep(2)
+        if series { shot("detail-after") }
+    }
+}

@@ -15,12 +15,21 @@ import UIKit
     private var onFail: ((String) -> Void)?
     private var onClose: (() -> Void)?
     private var onReady: (() -> Void)?
+    private var onTick: ((Double, Double) -> Void)?
+    private var onEnd: (() -> Void)?
 
     func live(_ c: HGLiveChannel, onFail: @escaping (String) -> Void) {
         var options: [String: Any] = [:]
         if let ua = c.userAgent { options[AVURLAssetHTTPUserAgentKey] = ua }
         open(AVURLAsset(url: c.url, options: options), title: c.name, startAt: 0, play: nil, onFail: onFail, onClose: nil)
         onReady = { HGLiveStore.shared.dead.remove(c.url) }
+    }
+
+    /// 影视接口的片：进度记在本机，放完回调接下一集
+    func vod(_ url: URL, title: String, startAt: Double, onTick: @escaping (Double, Double) -> Void, onEnd: @escaping () -> Void, onFail: @escaping (String) -> Void) {
+        open(AVURLAsset(url: url), title: title, startAt: startAt, play: nil, onFail: onFail, onClose: nil)
+        guard controller != nil else { return }
+        self.onTick = onTick; self.onEnd = onEnd
     }
 
     func movie(_ item: HGJellyfinItem, onFail: @escaping (String) -> Void, onClose: @escaping () -> Void) async {
@@ -68,7 +77,10 @@ import UIKit
             }
         }
         endWatch = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finish(animated: true) }
+            MainActor.assumeIsolated {
+                let next = self?.onEnd
+                self?.finish(animated: next == nil) { next?() }
+            }
         }
         if startAt > 0 { player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .positiveInfinity) }
         top.present(vc, animated: true) { player.play() }
@@ -85,6 +97,7 @@ import UIKit
                 #if DEBUG
                 if n % 3 == 0 { NSLog("HGSOURCE t=%.1f status=%d rate=%.1f size=%@ direct=%d", player.currentTime().seconds, item.status.rawValue, player.rate, NSCoder.string(for: item.presentationSize), p?.direct == true ? 1 : 0) }
                 #endif
+                if n % 5 == 0, item.status == .readyToPlay { self.onTick?(player.currentTime().seconds, item.duration.seconds) }
                 if n % 10 == 0, let p, item.status == .readyToPlay {
                     HGJellyfin.shared.report(.progress, p, seconds: player.currentTime().seconds, paused: player.rate == 0)
                 }
@@ -113,9 +126,10 @@ import UIKit
         if let p = play, let player = vc.player, player.currentItem?.status == .readyToPlay {
             HGJellyfin.shared.report(.stop, p, seconds: player.currentTime().seconds, paused: true)
         }
+        if let t = onTick, let i = vc.player?.currentItem, i.status == .readyToPlay { t(i.currentTime().seconds, i.duration.seconds) }
         vc.player?.pause(); vc.player = nil
         let closed = onClose
-        controller = nil; play = nil; onFail = nil; onClose = nil; onReady = nil; pip = false
+        controller = nil; play = nil; onFail = nil; onClose = nil; onReady = nil; onTick = nil; onEnd = nil; pip = false
         if vc.presentingViewController != nil { vc.dismiss(animated: animated) { closed?(); then?() } } else { closed?(); then?() }
     }
 
