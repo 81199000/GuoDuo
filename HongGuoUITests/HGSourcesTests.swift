@@ -34,6 +34,8 @@ final class HGSourcesTests: XCTestCase {
         let c = env["HG_LIVE_CHANNEL"].map { all.matching(NSPredicate(format: "label CONTAINS %@", $0)).firstMatch } ?? all.firstMatch
         XCTAssertTrue(c.waitForExistence(timeout: 30)); sleep(3); shot("4-channels"); c.tap()
         sleep(18); shot("5-playing")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "没放出来：\(app.alerts.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label))")
+        XCTAssertFalse(c.isHittable, "播放器没打开")
     }
 
     func testNAS() throws {
