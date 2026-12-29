@@ -62,6 +62,18 @@ enum DYDanmakuPolicy {
         var title: String { switch self { case .top: "顶部飘入"; case .bubble: "气泡弹幕" } }
         var linesKey: String { switch self { case .top: DYDanmakuPolicy.topLinesKey; case .bubble: DYDanmakuPolicy.bubbleLinesKey } }
         var defaultLines: Int { switch self { case .top: 2; case .bubble: 5 } }
+        /// 这种位置能选的行数。0 = 自动：顶部飘入按密度；气泡按屏幕高度算能放几行
+        var lineOptions: [(title: String, value: Int)] {
+            switch self {
+            case .top: [("自动", 0), ("1行", 1), ("2行", 2), ("3行", 3), ("4行", 4), ("5行", 5)]
+            case .bubble: [("自动", 0), ("3行", 3), ("5行", 5), ("7行", 7)]
+            }
+        }
+        /// 存着的行数不在可选项里（旧版本留下的）就靠到最近的一档，往多了靠
+        func snapped(_ v: Int) -> Int {
+            let all = lineOptions.map(\.value)
+            return all.contains(v) ? v : (all.first { $0 >= v } ?? all.last ?? 0)
+        }
         var note: String {
             switch self {
             case .top: "顶部飘入：弹幕从画面上方横着飘过。"
@@ -72,9 +84,6 @@ enum DYDanmakuPolicy {
     static let styleKey = "hg.danmaku.style.v1"
     static let topLinesKey = "hg.danmaku.lines.top.v1"
     static let bubbleLinesKey = "hg.danmaku.lines.bubble.v1"
-    /// 显示行数上限：0 = 不限（顶部飘入按密度，气泡有多少地方摞多少），其余为最多几行
-    static let lineOptions: [(title: String, value: Int)] = [("不限", 0), ("1行", 1), ("2行", 2), ("3行", 3), ("4行", 4), ("5行", 5)]
-
     /// 旧设置搬过来：气泡选过「一直开」的换成气泡弹幕；两边选过的行数各归各位
     static func migrateStyle(_ d: UserDefaults = .standard) {
         if d.object(forKey: styleKey) == nil, d.string(forKey: "hg.danmaku.bubble.v1") == "always" {
@@ -82,7 +91,11 @@ enum DYDanmakuPolicy {
         }
         for (old, new) in [("hg.danmaku.lines.v1", topLinesKey), ("hg.danmaku.bubble.rows.v1", bubbleLinesKey)]
         where d.object(forKey: new) == nil && d.object(forKey: old) != nil {
-            d.set(min(5, max(0, d.integer(forKey: old))), forKey: new)
+            d.set(max(0, d.integer(forKey: old)), forKey: new)
+        }
+        for st in Style.allCases where d.object(forKey: st.linesKey) != nil {
+            let v = d.integer(forKey: st.linesKey), fixed = st.snapped(v)
+            if fixed != v { d.set(fixed, forKey: st.linesKey) }
         }
     }
 

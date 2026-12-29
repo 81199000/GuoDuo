@@ -1349,8 +1349,8 @@ struct HGPlayerScreen: View {
                         sheetPill(st.title, on: danmakuStyle == st, id: "hg.danmaku.style.\(st.rawValue)") { danmakuStyleRaw = st.rawValue }
                     }
                 }
-                optionRow("显示行数", DYDanmakuPolicy.lineOptions.count) {
-                    ForEach(DYDanmakuPolicy.lineOptions, id: \.value) { o in
+                optionRow("显示行数", danmakuStyle.lineOptions.count) {
+                    ForEach(danmakuStyle.lineOptions, id: \.value) { o in
                         sheetPill(o.title, on: danmakuLines == o.value, id: "hg.danmaku.lines.\(o.value)") { setDanmakuLines(o.value) }
                     }
                 }
@@ -2141,16 +2141,19 @@ struct HGDanmakuHost: View {
         let wide = page.width > page.height
         // 垫在画面上时：横屏用横屏那套让位，竖屏用竖屏那套
         let overLeading = wide ? leading : portraitLeading, overBottom = wide ? bottomInset : portraitBottom
+        let size = CGFloat(font > 0 ? font : 17) - 2
         return Group {
-            if bubble, let w = HGSideDanmaku.width(page: page, videoAspect: session.videoAspect, leading: widthLeading, fontSize: CGFloat(font) - 2) {
-                // 横屏看竖屏视频：放左边空白处
+            if bubble, let w = HGSideDanmaku.width(page: page, videoAspect: session.videoAspect, leading: widthLeading, fontSize: size) {
+                // 横屏看竖屏视频：放左边空白处，自动时一直能摞到顶
+                let room = page.height - bottomInset - max(page.height * 0.12, sideTop)
                 HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: leading, width: w, bottomInset: bottomInset, topInset: sideTop,
-                                   maxRows: rows)
+                                   maxRows: rows > 0 ? rows : HGSideDanmaku.autoRows(height: room, fontSize: size))
                     .allowsHitTesting(false)
             } else if bubble, let w = HGSideDanmaku.overVideoWidth(page: page, leading: wide ? widthLeading : portraitWidthLeading) {
+                let room = HGSideDanmaku.overVideoHeight(page: page, videoAspect: session.videoAspect, immersive: immersive, bottom: overBottom)
                 HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: overLeading, width: w, bottomInset: overBottom, topInset: wide ? sideTop : 0,
-                                   maxHeight: rows > 0 ? 0 : HGSideDanmaku.overVideoHeight(page: page, videoAspect: session.videoAspect, immersive: immersive, bottom: overBottom),
-                                   maxRows: rows, fill: HGSideDanmaku.fillOverVideo)
+                                   maxHeight: rows > 0 ? 0 : room,
+                                   maxRows: rows > 0 ? rows : HGSideDanmaku.autoRows(height: room, fontSize: size), fill: HGSideDanmaku.fillOverVideo)
                     .allowsHitTesting(false)
             } else {
                 DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: topInset, fullPane: fullPane)

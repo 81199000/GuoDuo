@@ -1125,14 +1125,14 @@ private struct HGDanmakuSettingsPage: View {
                 }
                 HGSettingRow(icon: "list.number", tint: HGTheme.settingOrange, title: "显示行数") {
                     Picker("显示行数", selection: Binding(get: { danmakuLines }, set: { setDanmakuLines($0) })) {
-                        ForEach(DYDanmakuPolicy.lineOptions, id: \.value) { Text($0.title).tag($0.value) }
+                        ForEach(danmakuStyle.lineOptions, id: \.value) { Text($0.title).tag($0.value) }
                     }
                     .labelsHidden()
                     .disabled(!danmakuOn)
                     .accessibilityIdentifier("hg.settings.danmakuLines")
                 }
             } footer: {
-                Text(danmakuStyle.note + "行数两种位置各记各的，切过去就换成那一种上次选的行数。")
+                Text(danmakuStyle.note + (danmakuStyle == .bubble ? "行数选「自动」就按屏幕高度算能放几行。" : "") + "行数两种位置各记各的，切过去就换成那一种上次选的行数。")
             }
             .listRowBackground(HGTheme.groupedRow)
         }

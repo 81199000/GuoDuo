@@ -27,7 +27,7 @@ enum HGSideDanmaku {
     }
     /// 短剧自带的字幕，下沿大多不低于画面高度的这个位置
     static let subtitleFloor: CGFloat = 0.81
-    /// 行数选「自动」时气泡最多往上堆多高。
+    /// 行数选「自动」时气泡最多往上堆多高，行数就按这个高度算。
     /// 竖屏沉浸式看竖屏视频：只用自带字幕下面那一截。画面是铺满裁切的，屏越方上下裁得越多，字幕在屏上就越靠下，留给气泡的越少。
     /// 其它情况：屏高三成
     static func overVideoHeight(page: CGSize, videoAspect: Double, immersive: Bool, bottom: CGFloat) -> CGFloat {
@@ -35,6 +35,12 @@ enum HGSideDanmaku {
         let shownHeight = max(page.height, page.width / CGFloat(max(videoAspect, 0.1)))
         let subtitleBottom = page.height / 2 + (subtitleFloor - 0.5) * shownHeight
         return max(60, page.height - subtitleBottom - bottom)
+    }
+
+    /// 行数选「自动」：这么高的地方能摞下几条单行气泡
+    static func autoRows(height: CGFloat, fontSize: CGFloat) -> Int {
+        let pitch = ceil(UIFont.systemFont(ofSize: fontSize, weight: .medium).lineHeight) + padY * 2 + gap
+        return max(1, Int((height + gap) / pitch))
     }
 
     static func interval(_ d: DYDanmakuPolicy.Density) -> Double {

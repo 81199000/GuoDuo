@@ -472,7 +472,7 @@ struct HGConsolePane: View {
                         }
                     }
                     optionRow("显示行数") {
-                        ForEach(DYDanmakuPolicy.lineOptions, id: \.value) { o in
+                        ForEach(danmakuStyle.lineOptions, id: \.value) { o in
                             choice(o.title, on: danmakuLines == o.value, id: "hg.console.danmaku.lines.\(o.value)") { setDanmakuLines(o.value) }
                         }
                     }
