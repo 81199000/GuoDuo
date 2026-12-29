@@ -1,6 +1,6 @@
 import XCTest
 
-/// 旋转片塔：上下滑只动当前分类、左右滑只换分类、记住每列位置、停下来自动预览、点封面播放、双指缩放、胶囊进详情
+/// 旋转片塔：往哪个方向都能滑、转过去停在同一层、底部胶囊选分类和片源、停下来自动预览、点封面播放、双指缩放、胶囊进详情
 @MainActor
 final class HGWallTests: XCTestCase {
     private func shot(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
@@ -59,6 +59,52 @@ final class HGWallTests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.maxY + 55)).tap()
         waitPlaying(app); closePlayer(app)
         XCTAssertNotEqual(focused(app).label, was, "点旁边的没转到正中")
+    }
+
+    private func row(_ app: XCUIApplication) -> String { focused(app).label }
+    /// 甩一下连转几列；转过去不回第一部；转一圈回来还在原来那部；斜着拖两个方向一起动
+    func testFree() {
+        let app = launch("")      // 启动参数会锁死分类，这里要来回换
+        pick(app, "hot")
+        for _ in 0..<3 { drag(app, 0, -230) }
+        let deep = row(app); shot("30-deep")
+        drag(app, -190, 0); let next = row(app); shot("31-next")
+        XCTAssertEqual(category(app), "为你推荐")
+        app.swipeRight(velocity: .fast); sleep(4); shot("32-spun")
+        let spun = category(app); print("HGFOUND 甩到 \(spun)")
+        XCTAssertFalse(["今日热播", "为你推荐"].contains(spun), "甩一下只转了一列")
+        pick(app, "foryou")
+        XCTAssertEqual(category(app), "为你推荐")
+        XCTAssertNotEqual(row(app), next, "转过去停在了第一部")
+        drag(app, 190, 0); let top = row(app)
+        XCTAssertNotEqual(top, deep)
+        drag(app, -170, -200); shot("33-diagonal")
+        XCTAssertEqual(category(app), "为你推荐", "斜着拖没换列")
+        drag(app, 190, 0)
+        XCTAssertNotEqual(row(app), top, "斜着拖没换部")
+    }
+
+    /// 底部就是专辑那颗胶囊：点开 / 上拉选分类和片源，横拖换分类
+    func testDock() {
+        let app = launch("")
+        pick(app, "hot")
+        let dock = app.descendants(matching: .any)["hg.shelf.category"].firstMatch
+        dock.tap(); sleep(1); shot("34-dock")
+        app.buttons["hg.shelf.pick.comic"].firstMatch.tap(); sleep(4)
+        XCTAssertEqual(category(app), "漫剧推荐"); XCTAssertTrue(dock.label.hasPrefix("漫剧推荐"), dock.label)
+        let c = dock.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: 0, dy: -90))); sleep(1)
+        let tabs = app.buttons.matching(identifier: "hg.shelf.group")
+        XCTAssertTrue(app.buttons["hg.shelf.pick.hot"].firstMatch.isHittable, "上拉没展开")
+        if tabs.count > 1 {
+            tabs.element(boundBy: 1).tap(); sleep(1); shot("35-source")
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'hg.shelf.pick.'")).firstMatch.tap(); sleep(6); shot("36-source-tower")
+            XCTAssertNotEqual(category(app), "漫剧推荐", "没切到别的片源")
+            pick(app, "comic")
+        } else { print("HGFOUND 没有别的片源"); app.buttons["hg.shelf.pick.comic"].firstMatch.tap(); sleep(2) }
+        let was = category(app)
+        c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: -110, dy: 0))); sleep(4)
+        XCTAssertNotEqual(category(app), was, "胶囊横拖没换分类")
     }
 
     private func waitPlaying(_ app: XCUIApplication) {
@@ -144,8 +190,10 @@ final class HGWallTests: XCTestCase {
 
     func testSetting() {
         let app = XCUIApplication()
-        app.launchEnvironment["HG_START_TAB"] = "mine"
+        app.launchEnvironment["HG_GESTURE_GUIDE"] = "0"
         app.launch()
+        let mine = app.buttons["hg.nav.tab.mine"].firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 20)); sleep(3); mine.tap()
         let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "设置")).firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 20)); entry.tap()
         let b = app.buttons["片塔"].firstMatch

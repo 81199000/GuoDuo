@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import AVFoundation
 
-// 旋转片塔：竖着一列是一个分类，上下滑挑片；左右滑塔转一格，换到相邻分类（首尾相连）。
-// 一次滑动只认一个方向；每一列记住自己看到哪。停下来就在封面里放预览，点封面进播放；双指捏合放大缩小。
+// 旋转片塔：竖着一列是一个分类。整座塔是一整面，往哪个方向都能拖、能甩：上下挑片，左右转分类（首尾相连），
+// 转过去还停在同一层，不回第一部。停下来就在封面里放预览，点封面进播放；双指捏合放大缩小。
 // 分类、片单、播放都用专辑架那一套（HGShelfHome），这里只管摆和手势。
 
 extension HGShelfItem {
@@ -17,6 +17,8 @@ extension HGShelfItem {
 struct HGTower: UIViewRepresentable {
     let categories: [HGShelfCategory]
     let current: String
+    /// 变一次 = 从分类列表里点选的，从那个分类的第一部看起
+    let top: Int
     /// 当前和左右几列的片单；没给的列沿用上次的
     let lists: [String: [HGShelfItem]]
     /// 塔占的那块（不含顶上分类名）
@@ -38,7 +40,7 @@ struct HGTower: UIViewRepresentable {
     func makeUIView(context: Context) -> HGTowerView { HGTowerView() }
     func updateUIView(_ v: HGTowerView, context: Context) {
         v.onTurn = onTurn; v.onSettle = onSettle; v.onNeedMore = onNeedMore; v.onPlay = onPlay; v.onPick = onPick; v.onMove = onMove; v.onSpan = onSpan
-        v.apply(categories: categories, current: current, lists: lists, region: region, headerY: headerY)
+        v.apply(categories: categories, current: current, top: top, lists: lists, region: region, headerY: headerY)
         v.setVideo(video, id: videoID)
     }
     static func dismantleUIView(_ v: HGTowerView, coordinator: ()) { v.stop() }
@@ -73,20 +75,28 @@ final class HGTowerView: UIView {
     private var region = CGRect.zero
     private var headerY: CGFloat = 0
 
-    /// 转到第几列 / 每列滑到第几部
+    /// 转到第几列 / 滑到第几层（整座塔共用）/ 拉过头的那一点
     private var rot: CGFloat = 0
-    private var scr: [String: CGFloat] = [:]
+    private var depth: CGFloat = 0
+    private var over: CGFloat = 0
     private var turning: Spring?
-    private var sliding: [String: Spring] = [:]
+    private var sliding: Spring?
+    /// 外面最后给的分类；自己转出去、外面还没跟上的那几个
+    private var given = ""
+    private var pending: [String] = []
+    private var top = 0
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
     private var told: (String, Int)?
     private var ticked = 0
+    private var tickedCol = 0
 
-    private enum Axis { case turn, slide }
+    private enum Axis { case turn, slide, both }
     private var axis: Axis?
-    private var origin: CGFloat = 0
-    private var originCol = 0
+    private var originRot: CGFloat = 0
+    private var originDepth: CGFloat = 0
+    /// 手指按住了正在飞的塔
+    private var held = false
     private var stoppedAt: CFTimeInterval = 0
 
     /// 双指缩放，记住上次的大小
@@ -130,9 +140,14 @@ final class HGTowerView: UIView {
     private func mod(_ k: Int) -> Int { let n = max(1, cats.count); return ((k % n) + n) % n }
     private func cat(_ k: Int) -> String { cats[mod(k)].id }
     private var col: Int { Int((turning?.target ?? rot).rounded()) }
+    /// 这一列现在看到第几部：短的列停在最后一部
+    private func at(_ id: String) -> CGFloat {
+        guard let n = lists[id]?.count else { return depth }
+        return min(depth, CGFloat(max(0, n - 1)))
+    }
     private var fast: Bool { UIAccessibility.isReduceMotionEnabled }
 
-    func apply(categories: [HGShelfCategory], current: String, lists new: [String: [HGShelfItem]], region: CGRect, headerY: CGFloat) {
+    func apply(categories: [HGShelfCategory], current: String, top: Int, lists new: [String: [HGShelfItem]], region: CGRect, headerY: CGFloat) {
         guard !categories.isEmpty else { return }
         var dirty = region != self.region || headerY != self.headerY
         self.region = region; self.headerY = headerY
@@ -141,11 +156,12 @@ final class HGTowerView: UIView {
             // 换了一组（短剧 / 某个影库）：从选中的那列开始；只是多了几个题材就留在原来那列
             let same = categories.contains { c in cats.contains { $0.id == c.id } }
             cats = categories
-            if !same { lists = [:]; wide = [:]; scr = [:] }
+            if !same { lists = [:]; wide = [:]; depth = 0; over = 0; sliding = nil }
             clear()
-            rot = CGFloat(index); turning = nil; sliding = [:]; axis = nil; told = nil
+            rot = CGFloat(index); turning = nil; axis = nil; held = false; told = nil
+            pending = []; tickedCol = index
             dirty = true
-        } else if axis != .turn, mod(col) != index {
+        } else if current != given, !pending.contains(current), mod(col) != index {
             // 从列表里选的：走近的那边转过去；离得远的只转最后两格，不用一路转过几百列
             let n = cats.count
             var d = mod(index - mod(col))
@@ -155,17 +171,21 @@ final class HGTowerView: UIView {
             turning = Spring(target: CGFloat(to), v: 0, w: fast ? 40 : 7)
             run(); dirty = true
         }
+        given = current
+        if pending.last == current { pending = [] }
+        if top != self.top { self.top = top; depth = 0; over = 0; sliding = nil; dirty = true }
         for (id, items) in new where lists[id] != items {
             let old = lists[id]
             lists[id] = items
             let known = items.prefix(60).compactMap(\.coverAspect)
             wide[id] = known.filter { $0 > 1 }.count * 2 > known.count
-            if let old, !old.isEmpty, let s = scr[id] {
-                let i = min(old.count - 1, max(0, Int(s.rounded())))
+            if let old, !old.isEmpty, id == cat(col) {
+                let end = CGFloat(old.count - 1), i = min(old.count - 1, max(0, Int(depth.rounded())))
                 // 继续观看：刚看的那部排到最前，跟过去；其余重排时别跳到别的片
-                if id == "continue", old.first?.id != items.first?.id { scr[id] = 0; sliding[id] = nil }
-                else if let j = items.firstIndex(where: { $0.id == old[i].id }), j != i { scr[id] = CGFloat(j); sliding[id] = nil }
-                else if i >= items.count { scr[id] = CGFloat(max(0, items.count - 1)); sliding[id] = nil }
+                if id == "continue", old.first?.id != items.first?.id { depth = 0; sliding = nil }
+                else if let j = items.firstIndex(where: { $0.id == old[i].id }), j != i { depth = CGFloat(j); sliding = nil }
+                // 停在最后一部时后面又拉到了新的：还停在这部
+                else if depth > end { depth = end; sliding = nil }
             }
             for (s, t) in tiles where cat(s.col) == id { fill(t, s) }
             dirty = true
@@ -220,7 +240,7 @@ final class HGTowerView: UIView {
         var mid = CGPoint(x: region.midX, y: min(region.midY - 12, region.minY + ha * 0.5 + max(24, region.height * 0.1)))
         // 缩小后往下看过几部，正中那排就回到中间，上下都有片
         if zoom < 1 {
-            let sa = scr[cat(Int(rot.rounded(.down)))] ?? 0, sb = scr[cat(Int(rot.rounded(.up)))] ?? 0
+            let sa = at(cat(Int(rot.rounded(.down)))), sb = at(cat(Int(rot.rounded(.up))))
             let down = min(1, max(0, (sa + (sb - sa) * t) / 3)) * min(1, (1 - zoom) / 0.3)
             mid.y += (region.midY - 12 - mid.y) * down
         }
@@ -229,8 +249,8 @@ final class HGTowerView: UIView {
             let d = CGFloat(k) - rot
             // 分类不够一圈时，同一个分类别在两边各出现一次
             guard d > -n / 2 && d <= n / 2 else { continue }
-            let id = cat(k), z = size(id), s = scr[id] ?? 0
-            let count = lists[id]?.count ?? 4       // 还没拉到：先摆几张空的
+            let id = cat(k), z = size(id), s = at(id) + over
+            let count = lists[id]?.count ?? 100_000       // 还没拉到：先摆空的
             guard count > 0 else { continue }
             let angle = d * step, face = max(0, cos(angle))
             // 侧到只剩一条边的不画，否则是一道锯齿黑线
@@ -265,7 +285,7 @@ final class HGTowerView: UIView {
     }
 
     private func report() {
-        let now = axis != nil || turning != nil || !sliding.isEmpty || pinching
+        let now = axis != nil || held || turning != nil || sliding != nil || over != 0 || pinching
         guard now != moving else { return }
         moving = now
         DispatchQueue.main.async { self.onMove(now) }
@@ -360,7 +380,7 @@ final class HGTowerView: UIView {
     func stop() { link?.invalidate(); link = nil }
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { stop() } else if turning != nil || !sliding.isEmpty { run() }
+        if window == nil { stop() } else if turning != nil || sliding != nil || over != 0 { run() }
     }
 
     @objc private func tick(_ l: CADisplayLink) {
@@ -370,68 +390,84 @@ final class HGTowerView: UIView {
             rot = s.step(rot, dt)
             if abs(rot - s.target) < 0.002, abs(s.v) < 0.02 { rot = s.target; turning = nil } else { turning = s }
         }
-        for (id, spring) in sliding {
-            var s = spring
-            let x = s.step(scr[id] ?? 0, dt)
-            if abs(x - s.target) < 0.002, abs(s.v) < 0.02 { scr[id] = s.target; sliding[id] = nil } else { scr[id] = x; sliding[id] = s }
+        if var s = sliding {
+            depth = s.step(depth, dt)
+            if abs(depth - s.target) < 0.002, abs(s.v) < 0.02 { depth = s.target; sliding = nil } else { sliding = s }
         }
+        if axis == nil, over != 0 { over *= exp(-11 * dt); if abs(over) < 0.002 { over = 0 } }
         arrange()
         clicks()
         tell()
         report()
-        if turning == nil, sliding.isEmpty { stop() }
+        if turning == nil, sliding == nil, over == 0 || axis != nil { stop() }
     }
 
-    /// 每过一部轻轻「哒」一下
+    /// 每过一部、每转过一列轻轻「哒」一下
     private func clicks() {
-        let r = Int((scr[cat(col)] ?? 0).rounded())
-        if r != ticked { ticked = r; if axis == .slide || !sliding.isEmpty { HGShelfHaptics.shared.tick() } }
+        let c = Int(rot.rounded()), r = Int(at(cat(c)).rounded())
+        guard c != tickedCol || r != ticked else { return }
+        tickedCol = c; ticked = r
+        HGShelfHaptics.shared.tick()
     }
 
-    /// 慢下来就报一次停在哪部，下面的片名跟着换；飞快滑过的不报
+    /// 慢下来就报一次停在哪部；飞快滑过的不报
     private func tell() {
         guard !cats.isEmpty else { return }
         let id = cat(col), n = lists[id]?.count ?? 0
-        guard n > 0, axis == nil, abs(sliding[id]?.v ?? 0) < 2.5 else { return }
-        let r = min(n - 1, max(0, Int((scr[id] ?? 0).rounded())))
+        guard n > 0, axis == nil, !held, abs(sliding?.v ?? 0) < 2.5 else { return }
+        let r = min(n - 1, max(0, Int(at(id).rounded())))
         // 没转动时才换清楚的大图
-        if turning == nil, sliding[id] == nil { tiles[Slot(col: col, row: r)]?.sharpen() }
+        if turning == nil, sliding == nil { tiles[Slot(col: col, row: r)]?.sharpen() }
         guard told?.0 != id || told?.1 != r else { return }
         told = (id, r)
         DispatchQueue.main.async { self.onSettle(id, r) }
     }
 
-    private func turn(to k: Int, v: CGFloat) {
-        let changed = mod(k) != mod(col) || turning == nil
-        turning = Spring(target: CGFloat(k), v: v, w: fast ? 40 : 9)
+    /// 带着松手的速度滑过去，但不冲过头
+    private func spring(from x: CGFloat, to: CGFloat, v: CGFloat, w: CGFloat) -> Spring {
+        let d = to - x, w = fast ? 40 : w
+        return Spring(target: to, v: v * d > 0 ? (d > 0 ? 1 : -1) * min(abs(v), abs(d) * w) : 0, w: w)
+    }
+
+    private func turn(to k: Int, v: CGFloat, w: CGFloat = 9) {
+        turning = spring(from: rot, to: CGFloat(k), v: v, w: w)
         run()
-        guard changed else { return }
         let id = cat(k)
-        ticked = Int((scr[id] ?? 0).rounded())
+        guard id != (pending.last ?? given) else { return }
+        pending.append(id)
         DispatchQueue.main.async { self.onTurn(id) }
     }
 
-    private func slide(_ id: String, to r: CGFloat, v: CGFloat, w: CGFloat) {
-        let n = lists[id]?.count ?? 1
-        sliding[id] = Spring(target: min(CGFloat(max(0, n - 1)), max(0, r.rounded())), v: v, w: fast ? 40 : w)
+    private func slide(to r: CGFloat, v: CGFloat, w: CGFloat) {
+        let n = lists[cat(col)]?.count ?? 1
+        sliding = spring(from: depth, to: min(CGFloat(max(0, n - 1)), max(0, r.rounded())), v: v, w: w)
         run()
         if Int(r) >= n - 8 { DispatchQueue.main.async { self.onNeedMore() } }
+    }
+
+    /// 停在两格中间的，归到最近那格
+    private func settle() {
+        if turning == nil, abs(rot - rot.rounded()) > 0.001 { turn(to: Int(rot.rounded()), v: 0) }
+        if sliding == nil, abs(depth - depth.rounded()) > 0.001 { slide(to: depth, v: 0, w: 9) }
+        if over != 0 { run() }
     }
 
     // MARK: 手势
 
     override func touchesBegan(_ touches: Set<UITouch>, with e: UIEvent?) {
         super.touchesBegan(touches, with: e)
-        // 正在飞快滑：手指按下就停住，这一下不算点击
-        let id = cats.isEmpty ? "" : cat(col)
-        if let s = sliding[id], abs(s.v) > 1.5 { sliding[id] = nil; stoppedAt = CACurrentMediaTime() }
+        // 正在飞快地滑 / 转：手指按下就停住，这一下不算点击
+        if let s = sliding, abs(s.v) > 1.5 { sliding = nil; held = true }
+        if let s = turning, abs(s.v) > 0.8 { turning = nil; held = true }
+        if held { stoppedAt = CACurrentMediaTime() }
     }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { super.touchesEnded(t, with: e); released() }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { super.touchesCancelled(t, with: e); released() }
     private func released() {
+        if held { stoppedAt = CACurrentMediaTime() }
+        held = false
         guard axis == nil, !cats.isEmpty else { return }
-        let id = cat(col), s = scr[id] ?? 0
-        if sliding[id] == nil, abs(s - s.rounded()) > 0.001 { slide(id, to: s, v: 0, w: 9) }
+        settle()
         report()
     }
 
@@ -465,44 +501,55 @@ final class HGTowerView: UIView {
         let t = g.translation(in: self), v = g.velocity(in: self)
         switch g.state {
         case .began:
-            let across = abs(t.x) + abs(v.x) * 0.02 > abs(t.y) + abs(v.y) * 0.02
-            if across, cats.count > 1 {
-                axis = .turn; originCol = col; origin = rot; turning = nil
-            } else if !across {
-                let id = cat(col)
-                axis = .slide; origin = scr[id] ?? 0; originCol = col; sliding[id] = nil
-            }
+            // 明显横着 / 竖着就只走那个方向，免得手抖带歪；斜着拖两个方向一起走
+            let x = abs(t.x) + abs(v.x) * 0.02, y = abs(t.y) + abs(v.y) * 0.02
+            axis = cats.count < 2 || y > x * 2 ? .slide : x > y * 2 ? .turn : .both
+            if axis != .slide { turning = nil }
+            if axis != .turn { depth = at(cat(col)); sliding = nil }
+            originRot = rot; originDepth = depth + over / 0.3
+            settleOther()
             g.setTranslation(.zero, in: self)
         case .changed:
-            if axis == .turn {
-                // 一次最多转一格
-                let p = origin - t.x / (size(cat(originCol)).w * 1.05)
-                rot = min(CGFloat(originCol) + 1.15, max(CGFloat(originCol) - 1.15, p))
-            } else if axis == .slide {
-                let id = cat(originCol), end = CGFloat(max(0, (lists[id]?.count ?? 1) - 1))
-                var p = origin - t.y / size(id).pitch
-                if p < 0 { p *= 0.3 } else if p > end { p = end + (p - end) * 0.3 }
-                scr[id] = p
-                clicks()
+            guard let axis else { return }
+            if axis != .slide { rot = originRot - t.x / turnWidth }
+            if axis != .turn {
+                let id = cat(col), end = CGFloat(max(0, (lists[id]?.count ?? 1) - 1))
+                let p = originDepth - t.y / size(id).pitch
+                depth = min(end, max(0, p))
+                over = (p - depth) * 0.3
             }
+            clicks()
             arrange()
         case .ended, .cancelled, .failed:
-            let was = axis
-            axis = nil
-            if was == .turn {
-                let w = size(cat(originCol)).w * 1.05, vr = -v.x / w
-                let p = rot + vr * 0.12
-                let to = p > CGFloat(originCol) + 0.3 ? originCol + 1 : p < CGFloat(originCol) - 0.3 ? originCol - 1 : originCol
-                if to != originCol { HGShelfHaptics.shared.tick() }
-                turn(to: to, v: min(14, max(-14, vr)))
-            } else if was == .slide {
-                let id = cat(originCol), vr = -v.y / size(id).pitch
-                // 慢推停得利索，甩得越快滑得越远
-                let w = 8 - 5 * min(1, abs(v.y) / 2500)
-                slide(id, to: (scr[id] ?? 0) + vr / w, v: vr, w: w)
+            guard let was = axis else { return }
+            axis = nil; held = false
+            // 慢推停得利索，甩得越快滑得越远
+            if was != .slide {
+                // 大屏封面宽，按封面算会甩不动：惯性最多按 260 宽算
+                let vr = -v.x / min(260, turnWidth), w = 8 - 5 * min(1, abs(v.x) / 1400), start = originRot.rounded()
+                let p = rot + min(8, max(-8, vr / w))
+                var to = p.rounded()
+                if to == start, abs(p - start) > 0.3 { to += p > start ? 1 : -1 }
+                turn(to: Int(to), v: vr, w: w)
             }
+            if was != .turn {
+                let vr = -v.y / size(cat(col)).pitch, w = 8 - 5 * min(1, abs(v.y) / 2500)
+                // 跟横着一样：拖过三成就走一格，大屏封面高也不会弹回原位
+                let start = originDepth.rounded(), p = depth + vr / w
+                var to = p.rounded()
+                if to == start, abs(p - start) > 0.3 { to += p > start ? 1 : -1 }
+                slide(to: to, v: vr, w: w)
+            }
+            settle()
+            report()
         default: break
         }
+    }
+    private var turnWidth: CGFloat { max(90, size(cat(Int(originRot.rounded()))).w * 1.05) }
+    /// 只拖一个方向时，另一个方向若被按停在半路，先归位
+    private func settleOther() {
+        if axis == .slide, turning == nil, abs(rot - rot.rounded()) > 0.001 { turn(to: Int(rot.rounded()), v: 0) }
+        if axis == .turn, sliding == nil, abs(depth - depth.rounded()) > 0.001 { slide(to: depth, v: 0, w: 9) }
     }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
@@ -519,10 +566,10 @@ final class HGTowerView: UIView {
             if s.col != col { turn(to: s.col, v: 0) }
             return
         }
-        if s.col != col || Int((sliding[id]?.target ?? scr[id] ?? 0).rounded()) != s.row {
+        if s.col != col || Int((sliding?.target ?? at(id)).rounded()) != s.row {
             HGShelfHaptics.shared.tick()
-            slide(id, to: CGFloat(s.row), v: 0, w: 8)
             if s.col != col { turn(to: s.col, v: 0) }
+            slide(to: CGFloat(s.row), v: 0, w: 8)
         }
         onPlay(list[s.row])
     }
