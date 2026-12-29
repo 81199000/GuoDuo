@@ -1,27 +1,5 @@
 import SwiftUI
 
-/// 播一部：电影直接放，放不出来自动换线路；剧集放完接下一集
-@MainActor enum HGVodPlay {
-    static func start(_ item: HGVodItem, line: HGVodLine, episode: Int, onFail: @escaping (String) -> Void) {
-        play(item, line: line, episode: episode, tried: [line.name], onFail: onFail)
-    }
-    private static func play(_ item: HGVodItem, line: HGVodLine, episode: Int, tried: Set<String>, onFail: @escaping (String) -> Void) {
-        guard line.episodes.indices.contains(episode) else { return }
-        let e = line.episodes[episode], store = HGVodStore.shared
-        var at = 0.0
-        if let s = store.seen[item.id], s.episode == episode, s.position > 30, s.duration == 0 || s.position < s.duration * 0.95 { at = s.position }
-        let title = line.episodes.count > 1 ? "\(item.title) \(e.name)" : item.title
-        HGSourcePlayer.shared.vod(e.url, title: title, startAt: at, onTick: { t, d in
-            store.mark(item, line: line.name, episode: episode, position: t, duration: d)
-        }, onEnd: {
-            if line.episodes.indices.contains(episode + 1) { play(item, line: line, episode: episode + 1, tried: [line.name], onFail: onFail) }
-        }, onFail: { reason in
-            guard let other = item.lines.first(where: { !tried.contains($0.name) && $0.episodes.indices.contains(episode) }) else { onFail(reason); return }
-            play(item, line: other, episode: episode, tried: tried.union([other.name]), onFail: onFail)
-        })
-    }
-}
-
 /// 给浮在上面的导航胶囊让位：横屏让出一侧，竖屏在底部留空
 struct HGVodNavInset: ViewModifier {
     @AppStorage(HGNavMetrics.leftKey) private var left = false
@@ -170,7 +148,7 @@ struct HGVodDetail: View {
         .task { await load() }
         .alert("放不了", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("好") {} } message: { Text(note ?? "") }
     }
-    private func play(_ l: HGVodLine, _ i: Int) { HGVodPlay.start(item, line: l, episode: i) { note = $0 } }
+    private func play(_ l: HGVodLine, _ i: Int) { HGExternalPlayback.vod(item, line: l, episode: i) }
     private func load() async {
         error = nil
         if item.lines.isEmpty {

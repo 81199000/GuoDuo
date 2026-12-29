@@ -183,6 +183,7 @@ struct HGConsolePane: View {
                 guard tapToggled, !locked else { return }
                 tapToggled = false
                 if tapGuard { hideTapKey() } else { session.togglePlay() }   // 撤回第一下的暂停
+                if session.external != nil { return }
                 if !library.isLiked(session.episode.vid) { library.toggleLike(session.episode.vid, series: session.series) }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onLikeBurst()
@@ -324,15 +325,15 @@ struct HGConsolePane: View {
     private var morePanel: some View {
         VStack(spacing: 10) {
             if let sub { subPanel(sub).transition(.opacity.combined(with: .move(edge: .bottom))) }
-            socialRow
+            if session.external == nil { socialRow }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    tile("list.number", "选集", id: "hg.console.episodes") { onEpisodes() }
-                    tile("sparkles.tv", quality == .auto ? "清晰度" : quality.title, on: sub == .quality, id: "hg.console.quality") { toggleSub(.quality) }
+                    if session.external == nil || session.episodes.count > 1 { tile("list.number", "选集", id: "hg.console.episodes") { onEpisodes() } }
+                    if session.external == nil { tile("sparkles.tv", quality == .auto ? "清晰度" : quality.title, on: sub == .quality, id: "hg.console.quality") { toggleSub(.quality) } }
                     tile("gauge.with.dots.needle.33percent", session.rate == 1 ? "倍速" : String(format: "%g×", session.rate),
                          on: sub == .rate, id: "hg.console.rate") { toggleSub(.rate) }
-                    tile(danmakuOn ? "text.bubble" : "text.bubble.badge.xmark", danmakuOn ? "弹幕" : "弹幕关",
-                         on: sub == .danmaku, id: "hg.console.danmakuButton") { toggleSub(.danmaku) }
+                    if session.external == nil { tile(danmakuOn ? "text.bubble" : "text.bubble.badge.xmark", danmakuOn ? "弹幕" : "弹幕关",
+                         on: sub == .danmaku, id: "hg.console.danmakuButton") { toggleSub(.danmaku) } }
                     tile("timer", sleepTimer.title, on: sub == .sleep || sleepTimer.active, id: "hg.console.sleep") { toggleSub(.sleep) }
                     tile(fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
                          fillWidth ? "完整画面" : "铺满", id: "hg.console.fill") { onToggleFill() }
@@ -348,7 +349,7 @@ struct HGConsolePane: View {
                         withAnimation(.easeOut(duration: 0.3)) { deskLight.toggle() }
                         flash(deskLight ? "环境光投影：开" : "环境光投影：关")
                     }
-                    tile("tv", castActive ? "停止投屏" : "投到电视", on: castActive, id: "hg.console.tv") { onCast() }
+                    if session.external == nil { tile("tv", castActive ? "停止投屏" : "投到电视", on: castActive, id: "hg.console.tv") { onCast() } }
                     VStack(spacing: 4) {
                         HGAirPlayButton().frame(width: 30, height: 26)
                         Text("隔空播放").font(.system(size: 11, weight: .medium)).lineLimit(1)
@@ -647,7 +648,7 @@ struct HGConsolePane: View {
                     Text(fmt(target)).font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
                     Text("/ " + fmt(session.duration)).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.6))
                 }
-                Text("第 \(session.episode.number) 集").font(.footnote).foregroundStyle(.white.opacity(0.85))
+                Text(session.episodeName).font(.footnote).foregroundStyle(.white.opacity(0.85))
             }
             .foregroundStyle(.white)
             Spacer(minLength: 6)

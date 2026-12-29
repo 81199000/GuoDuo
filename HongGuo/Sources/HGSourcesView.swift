@@ -8,8 +8,8 @@ struct HGSourcesScreen: View {
     @State private var connecting = false
     @State private var confirmOut = false
     @State private var vod = HGVodStore.shared
-    @State private var libraries: [HGJellyfinItem] = []
-    @AppStorage(HGShelfSources.libraryKey) private var nasLibrary = ""
+    @State private var shelf = HGShelfSources.shared
+    @State private var choosing = false
 
     var body: some View {
         List {
@@ -62,11 +62,10 @@ struct HGSourcesScreen: View {
                         HGSettingRow(icon: "externaldrive.connected.to.line.below.fill", tint: HGTheme.settingBlue, title: a.server, subtitle: a.userName) { EmptyView() }
                     }
                     .accessibilityIdentifier("hg.sources.nas")
-                    Picker("放到首页的影库", selection: $nasLibrary) {
-                        Text("不放").tag("")
-                        ForEach(libraries) { Text($0.title).tag($0.Id) }
+                    Button { choosing = true } label: {
+                        LabeledContent("放到首页的影库", value: shelf.libraries.isEmpty ? "不放" : shelf.libraries.map(\.name).joined(separator: "、"))
+                            .foregroundStyle(HGTheme.textPrimary).lineLimit(1)
                     }
-                    .foregroundStyle(HGTheme.textPrimary)
                     .accessibilityIdentifier("hg.sources.nas.library")
                     Button("断开连接", role: .destructive) { confirmOut = true }
                 } else {
@@ -75,7 +74,7 @@ struct HGSourcesScreen: View {
                     }
                     .accessibilityIdentifier("hg.sources.connect")
                 }
-            } header: { Text("NAS 影库") } footer: { Text("NAS 上要先装好 Jellyfin。手机和 NAS 在同一个 Wi-Fi 下就能看。") }
+            } header: { Text("NAS 影库") } footer: { Text("NAS 上要先装好 Jellyfin。手机和 NAS 在同一个 Wi-Fi 下就能看。放到首页的影库，在「专辑」样式的底部分类里选。") }
             .listRowBackground(HGTheme.groupedRow)
 
             Section {} footer: { Text("果多不提供任何直播源和影片。请只添加你有权观看的内容，链接和登录信息只存在这台设备上。") }
@@ -89,11 +88,74 @@ struct HGSourcesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.visible, for: .navigationBar)
         .sheet(isPresented: $adding) { HGAddSourceSheet { connecting = true }.presentationDetents([.medium, .large]) }
-        .sheet(isPresented: $connecting) { HGJellyfinLogin().presentationDetents([.large]) }
+        .sheet(isPresented: $connecting, onDismiss: askLibraries) { HGJellyfinLogin().presentationDetents([.large]) }
         .confirmationDialog("断开后要重新登录才能看 NAS 上的片", isPresented: $confirmOut, titleVisibility: .visible) {
-            Button("断开连接", role: .destructive) { nas.signOut(); nasLibrary = ""; libraries = [] }
+            Button("断开连接", role: .destructive) { nas.signOut(); shelf.forgetNAS() }
         }
-        .task(id: nas.account?.token) { if nas.account != nil { libraries = (try? await nas.libraries()) ?? [] } }
+        .sheet(isPresented: $choosing) { HGLibraryPicker().presentationDetents([.medium, .large]) }
+        .onAppear { askLibraries() }
+    }
+
+    /// 刚连上、还没挑过影库：直接弹出来挑
+    private func askLibraries() { if nas.account != nil, shelf.needsChoice { choosing = true } }
+}
+
+/// 挑哪些 NAS 影库放到首页专辑架；第一次默认全勾上
+struct HGLibraryPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var shelf = HGShelfSources.shared
+    @State private var rows: [(library: HGShelfSources.Library, count: Int)]?
+    @State private var on = Set<String>()
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let rows {
+                    List {
+                        Section {
+                            ForEach(rows, id: \.library.id) { r in
+                                Toggle(isOn: Binding(get: { on.contains(r.library.id) }, set: { if $0 { on.insert(r.library.id) } else { on.remove(r.library.id) } })) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(r.library.name).foregroundStyle(HGTheme.textPrimary)
+                                        Text("\(r.count) 部").font(.caption).foregroundStyle(HGTheme.textTertiary)
+                                    }
+                                }
+                                .tint(HGTheme.accent)
+                                .accessibilityIdentifier("hg.nas.pick")
+                            }
+                        } footer: { Text(rows.isEmpty ? "NAS 上还没有能看的影片" : "打开的影库会出现在首页专辑架，按题材分类。不想让别人看到的，关掉就行。") }
+                        .listRowBackground(HGTheme.groupedRow)
+                    }
+                    .listStyle(.insetGrouped).scrollContentBackground(.hidden)
+                } else if let error {
+                    HGErrorView(message: error) { Task { await load() } }
+                } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            .background(HGTheme.groupedBackground)
+            .navigationTitle("放到首页的影库").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { shelf.choose((rows ?? []).map(\.library).filter { on.contains($0.id) }); dismiss() }
+                        .disabled(rows == nil).accessibilityIdentifier("hg.nas.pick.done")
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        error = nil
+        do {
+            var out: [(library: HGShelfSources.Library, count: Int)] = []
+            for l in try await HGJellyfin.shared.libraries() {
+                let n = try await HGJellyfin.shared.items(in: l.Id).TotalRecordCount ?? 0
+                if n > 0 { out.append((HGShelfSources.Library(id: l.Id, name: l.title), n)) }
+            }
+            on = shelf.needsChoice && shelf.libraries.isEmpty ? Set(out.map(\.library.id)) : Set(shelf.libraries.map(\.id))
+            rows = out
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 

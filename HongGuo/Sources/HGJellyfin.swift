@@ -25,6 +25,7 @@ struct HGJellyfinItem: Decodable, Identifiable, Hashable {
     let IndexNumber: Int?
     let Overview: String?
     let CommunityRating: Double?
+    let PrimaryImageAspectRatio: Double?
     var id: String { Id }
     var title: String { Name ?? "未命名" }
     var isSeries: Bool { `Type` == "Series" }
@@ -146,7 +147,7 @@ enum HGJellyfinError: LocalizedError {
         if let library { q["ParentId"] = library }
         if !search.isEmpty { q["SearchTerm"] = search }
         if !genre.isEmpty { q["Genres"] = genre }
-        q["Fields"] = "Overview"
+        q["Fields"] = "Overview,PrimaryImageAspectRatio"
         return try await get("/Users/{u}/Items", q)
     }
     func genres(in library: String) async throws -> [String] {
@@ -157,10 +158,14 @@ enum HGJellyfinError: LocalizedError {
         let p: HGJellyfinPage = try await get("/Shows/\(series)/Episodes", ["userId": account?.userID ?? ""])
         return p.Items
     }
+    /// 片塔用的小图；不是 NAS 封面就原样返回
+    static func small(_ u: URL) -> URL {
+        URL(string: u.absoluteString.replacingOccurrences(of: "fillWidth=1000&fillHeight=1500", with: "fillWidth=480&fillHeight=720")) ?? u
+    }
     /// 封面接口不用登录，地址里不带令牌
     func poster(_ i: HGJellyfinItem) -> URL? {
         guard let a = account, let tag = i.ImageTags?["Primary"] else { return nil }
-        return URL(string: "\(a.base)/Items/\(i.Id)/Images/Primary?fillWidth=360&quality=85&tag=\(tag)")
+        return URL(string: "\(a.base)/Items/\(i.Id)/Images/Primary?fillWidth=1000&fillHeight=1500&quality=90&tag=\(tag)")
     }
 
     // MARK: 播放

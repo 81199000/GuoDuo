@@ -29,10 +29,12 @@ struct HGSeries: Codable, Identifiable, Hashable {
 }
 
 enum HGSourceKind: String, CaseIterable, Identifiable {
-    case hongguo, xifan, hema
-    init(id: String) { self = id.hasPrefix("xifan:") ? .xifan : id.hasPrefix("hema:") ? .hema : .hongguo }
+    case hongguo, xifan, hema, external
+    /// 搜索里能选的来源；external = 「我的片源」里的 NAS / 影视接口
+    static let allCases: [HGSourceKind] = [.hongguo, .xifan, .hema]
+    init(id: String) { self = id.hasPrefix("nas:") || id.hasPrefix("vod:") ? .external : id.hasPrefix("xifan:") ? .xifan : id.hasPrefix("hema:") ? .hema : .hongguo }
     var id: String { rawValue }
-    var title: String { switch self { case .hongguo: "红果"; case .xifan: "西饭"; case .hema: "河马" } }
+    var title: String { switch self { case .hongguo: "红果"; case .xifan: "西饭"; case .hema: "河马"; case .external: "我的片源" } }
 }
 
 struct HGGenre: Codable, Hashable, Identifiable {
@@ -195,6 +197,8 @@ struct HGSeriesInfo: Codable, Hashable {
     let season: Int?
     let status: String?
     let album: String?
+    /// 真正的剧情简介（片单里的 description 有时是热评）
+    var intro: String?
 }
 /// 系列剧的一季
 struct HGSeason: Codable, Hashable, Identifiable {
