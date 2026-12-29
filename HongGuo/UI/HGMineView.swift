@@ -1128,8 +1128,8 @@ private struct HGDanmakuSettingsPage: View {
                     .disabled(!danmakuOn)
                     .accessibilityIdentifier("hg.settings.danmakuPlacement")
                 }
-                HGSettingRow(icon: "rectangle.portrait.bottomleft.inset.filled", tint: HGTheme.settingOrange, title: "竖屏剧竖着看") {
-                    Picker("竖屏剧竖着看", selection: $danmakuPortrait) {
+                HGSettingRow(icon: "rectangle.portrait.bottomleft.inset.filled", tint: HGTheme.settingOrange, title: "沉浸式竖屏剧") {
+                    Picker("沉浸式竖屏剧", selection: $danmakuPortrait) {
                         ForEach(HGSideDanmaku.portraitOptions, id: \.value) { Text($0.title).tag($0.value) }
                     }
                     .labelsHidden()

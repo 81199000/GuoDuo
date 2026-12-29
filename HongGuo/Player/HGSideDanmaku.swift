@@ -16,9 +16,9 @@ enum HGSideDanmaku {
         let w = (page.width - page.height * videoAspect) / 2 - leading - inner
         return w - padX * 2 >= fontSize * 6 ? w : nil
     }
-    /// 竖屏看竖屏视频：true = 左下角气泡往上顶（默认），false = 照旧横飞
+    /// 沉浸式竖屏看竖屏视频：true = 气泡从屏幕最底下往上顶（默认），false = 照旧横飞。没进沉浸式一律横飞
     static let portraitKey = "hg.danmaku.portrait.v1"
-    static let portraitOptions: [(title: String, value: Bool)] = [("左下角", true), ("横飞", false)]
+    static let portraitOptions: [(title: String, value: Bool)] = [("底部气泡", true), ("横飞", false)]
     /// 竖屏时气泡垫在画面上，底色要透一些；横屏时垫在黑边上，用实底
     static let fillSolid: CGFloat = 0.9, fillOverVideo: CGFloat = 0.46
 
@@ -27,8 +27,14 @@ enum HGSideDanmaku {
         guard page.height >= page.width, page.width > 1, videoAspect > 0, videoAspect < 1 else { return nil }
         return min(300, page.width * 0.6) - max(0, leading - 12)
     }
-    /// 竖屏时气泡最多往上堆多高：屏高的三成，够放五六条，再往上就淡出
-    static func portraitHeight(page: CGSize) -> CGFloat { min(280, page.height * 0.3) }
+    /// 短剧自带的字幕，下沿大多不低于画面高度的这个位置
+    static let subtitleFloor: CGFloat = 0.81
+    /// 竖屏时气泡最多往上堆多高：只用自带字幕下面那一截。画面是铺满裁切的，屏越方上下裁得越多，字幕在屏上就越靠下，留给气泡的越少
+    static func portraitHeight(page: CGSize, videoAspect: Double, bottom: CGFloat) -> CGFloat {
+        let shownHeight = max(page.height, page.width / CGFloat(max(videoAspect, 0.1)))
+        let subtitleBottom = page.height / 2 + (subtitleFloor - 0.5) * shownHeight
+        return max(60, page.height - subtitleBottom - bottom)
+    }
 
     static func interval(_ d: DYDanmakuPolicy.Density) -> Double {
         switch d { case .sparse: 1.8; case .standard: 0.9; case .dense: 0.6 }
@@ -164,7 +170,8 @@ final class HGSideDanmakuView: UIView {
         let base = bottomNow.map { $0 + (target - $0) * CGFloat(dt > 0 ? 1 - exp(-dt / 0.12) : 0) } ?? target
         bottomNow = base
 
-        let top = max(bounds.height * 0.12, topInset, maxHeight > 0 ? base - maxHeight : 0), fadeZone: CGFloat = 48
+        let top = max(bounds.height * 0.12, topInset, maxHeight > 0 ? base - maxHeight : 0)
+        let fadeZone: CGFloat = maxHeight > 0 ? min(48, maxHeight * 0.3) : 48
         var bottom = base + push
         var keep: [Bubble] = []
         for b in shown.reversed() {
