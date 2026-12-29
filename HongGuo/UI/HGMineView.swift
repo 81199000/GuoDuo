@@ -890,7 +890,7 @@ struct HGMineSettings: View {
                         Text("奈飞").tag(HGHomeStyle.netflix.rawValue)
                         Text("红果").tag(HGHomeStyle.classic.rawValue)
                         Text("专辑").tag(HGHomeStyle.shelf.rawValue)
-                        Text("封面").tag(HGHomeStyle.wall.rawValue)
+                        Text("片塔").tag(HGHomeStyle.wall.rawValue)
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 164)
@@ -899,7 +899,7 @@ struct HGMineSettings: View {
             } header: { Text("外观") } footer: {
                 Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
                      : homeStyle == HGHomeStyle.shelf.rawValue ? "专辑：一排影碟盒左右翻，点中间那盒播放；底部胶囊切换继续观看 / 我的追剧 / 各榜单。"
-                     : homeStyle == HGHomeStyle.wall.rawValue ? "封面墙：满屏封面上下滑，两指捏合换大小，长按看简介；点「随便逛逛」往任意方向拖着看。"
+                     : homeStyle == HGHomeStyle.wall.rawValue ? "片塔：上下滑挑片，左右滑转到别的分类；点正中的封面看详情，点顶上的分类名列出全部。"
                      : "奈飞：大海报 + 一行一个榜单，横着滑。")
             }
             .listRowBackground(HGTheme.groupedRow)

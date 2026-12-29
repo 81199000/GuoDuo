@@ -219,7 +219,7 @@ struct HGRootView: View {
     @AppStorage(HGOffline.modeKey) private var offlineMode = false
     /// 离线播放模式：首页固定用专辑架（只放下载好的剧）
     private var homeStyle: String { offlineMode ? HGHomeStyle.shelf.rawValue : homeStyleRaw }
-    /// 专辑和封面墙都是黑玻璃台面，不跟浅色模式走
+    /// 专辑和片塔都是黑玻璃台面，不跟浅色模式走
     private var darkHome: Bool { homeStyle == HGHomeStyle.shelf.rawValue || homeStyle == HGHomeStyle.wall.rawValue }
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @State private var settingsSignedIn = false

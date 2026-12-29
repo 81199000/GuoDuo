@@ -193,10 +193,11 @@ struct HGShelfGeometry: Equatable {
 // MARK: - 首页
 
 struct HGShelfHome: View {
-    /// true = 封面墙：同样的分类和播放，盒子换成满屏封面
+    /// true = 旋转片塔：同样的分类和播放，盒子换成一座塔
     var wall = false
-    @AppStorage("hg.wall.level") private var wallLevel = 1
-    @State private var wander = false
+    /// 片塔每一列看到第几部
+    @State private var wallRows: [String: Int] = [:]
+    @State private var wallInfo: HGShelfItem?
     @State private var model = HGHomeModel.shared
     @State private var library = HGLibrary.shared
     @State private var preview = HGShelfPreview.shared
@@ -335,11 +336,15 @@ struct HGShelfHome: View {
                 HGShelfGeometry(width: size.width, top: max(geo.safeAreaInsets.top, 20) + 8, boxBottom: c.top)
             } ?? (wide ? HGShelfGeometry(regionX: inL, regionW: shelfW, top: 18, bottom: 14, height: size.height) : nil) ?? HGShelfGeometry(size: size, top: top, bottom: dockBottom + dockH + 14, captionH: tall ? tallCaptionH : captionH)
             ZStack(alignment: .topLeading) {
-                if let items {
+                if wall {
+                    ZStack(alignment: .topLeading) { wallStage(size: size, safe: geo.safeAreaInsets, crease: crease) }
+                        .frame(width: size.width, height: size.height, alignment: .topLeading)
+                        // 自成一个容器：外层的 hg.shelf 别盖掉里面按钮的标识
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("hg.tower")
+                } else if let items {
                     if items.isEmpty {
                         emptyState.frame(width: size.width, height: g.center.y + g.h / 2)
-                    } else if wall {
-                        wallStage(items, size: size, safe: geo.safeAreaInsets)
                     } else {
                         HGShelfStage(position: position, items: items, geo: g,
                                      video: preview.player ?? preview.linger, videoID: preview.id ?? preview.lingerID)
@@ -375,7 +380,8 @@ struct HGShelfHome: View {
             .gesture(drag(g), isEnabled: !wall)
             .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location, g: g) }, isEnabled: !wall)
             .overlay {
-                if dockOpen {
+                // 片塔的分类列表在里面自带遮罩，这层会盖住它
+                if dockOpen, !wall {
                     Color.black.opacity(0.35).contentShape(Rectangle())
                         .onTapGesture { setDock(false) }
                         .transition(.opacity)
@@ -385,10 +391,10 @@ struct HGShelfHome: View {
                 // 在「屏幕边 → 竖胶囊内沿」这一段里居中（不是整屏居中），宽度跟着这一段走
                 // 原长度；在「屏幕边 → 竖胶囊内沿」这段里居中；底边跟竖胶囊底边对齐
                 let sb = geo.safeAreaInsets.bottom
-                dock(size, width: wide ? infoW : nil).padding(.bottom, max(0, HGNavPlacement.bottom - sb))
+                if !wall { dock(size, width: wide ? infoW : nil).padding(.bottom, max(0, HGNavPlacement.bottom - sb))
                     .offset(x: wide ? infoX + infoW / 2 - size.width / 2
                                     : (capsuleLeft ? 1 : -1) * (HGNavPlacement.reserve(left: capsuleLeft) - 8) / 2,
-                            y: max(0, sb - HGNavPlacement.bottom))
+                            y: max(0, sb - HGNavPlacement.bottom)) }
             }
             .offset(x: -geo.safeAreaInsets.leading, y: -geo.safeAreaInsets.top)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -405,10 +411,10 @@ struct HGShelfHome: View {
         .task(id: selectedItem?.id) { await loadTint() }
         .task(id: settledID) { await loadInfo() }
         .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.player == nil)") { await autoPreview() }
-        .onChange(of: category.id) { _, _ in position = 0; anchorID = nil; heldOrder = [] }
+        .onChange(of: category.id) { _, id in position = wall ? CGFloat(wallRows[id] ?? 0) : 0; anchorID = nil; heldOrder = [] }
         .onChange(of: settledID) { _, id in if let id { anchorID = id } }
         .onChange(of: items?.map(\.id) ?? []) { old, ids in
-            guard dragOrigin == nil else { return }
+            guard dragOrigin == nil, !wall else { return }   // 片塔自己跟着挪
             // 继续观看：刚看的那部排到了第一个，盒子跟过去；本来就停在第一个的，重排后还停在第一个
             if category.kind == .continueWatching, let first = ids.first, first != old.first,
                selected == 0 || first == library.history.first?.series.id {
@@ -433,34 +439,158 @@ struct HGShelfHome: View {
         .navigationDestination(item: $openVod) { HGVodDetail(item: $0) }
         .navigationDestination(item: $openNAS) { HGJellyfinEpisodes(series: $0) }
         .alert("放不了", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("好") {} } message: { Text(note ?? "") }
+        .sheet(item: $wallInfo) { it in HGTowerInfo(item: it) { Task { await play(it) } } }
         .hgPresentsPlayer($playing)
         .accessibilityIdentifier("hg.shelf")
     }
 
-    // MARK: 封面墙
+    // MARK: 旋转片塔
 
-    private func wallStage(_ items: [HGShelfItem], size: CGSize, safe: EdgeInsets) -> some View {
-        HGWall(key: category.id, items: items, wander: wander, level: $wallLevel,
-               insets: UIEdgeInsets(top: max(safe.top, 20) + 6, left: safe.leading + 10, bottom: dockBottom + dockH + 34 + safe.bottom, right: safe.trailing + 10),
-               onSettle: { position = CGFloat($0) },
-               onNeedMore: { loadMoreIfNeeded(at: items.count - 1) },
-               open: { await play($0) }, menu: wallMenu)
-            .frame(width: size.width, height: size.height + safe.bottom)
-            // 状态栏底下压暗，时间电量看得清
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
-                    .frame(height: max(safe.top, 20) + 24).allowsHitTesting(false)
+    /// 竖着用：塔在上、片名和播放在底下一条；横着用：塔在左、信息在右；半折叠：塔在上半屏、信息在下半屏
+    @ViewBuilder private func wallStage(size: CGSize, safe: EdgeInsets, crease: (top: CGFloat, bottom: CGFloat)?) -> some View {
+        let nav = HGNavPlacement.reserve(left: capsuleLeft)
+        let x0 = capsuleLeft ? nav : max(8, safe.leading), x1 = size.width - (capsuleLeft ? 12 : nav)
+        let side = crease == nil && size.width > size.height * 1.15 && size.width >= 640
+        let headerY = max(safe.top, 14) + 24
+        let top = headerY + 26
+        let towerW = side ? (x1 - x0) * 0.62 : x1 - x0
+        let barY = size.height - dockH - max(6, dockBottom - safe.bottom)
+        let region = CGRect(x: x0, y: top, width: towerW, height: (crease?.top ?? (side ? size.height - 4 : barY - 6)) - top)
+        let i = categoryIndex, n = categories.count
+        let near = Set((-2...2).map { categories[((i + $0) % n + n) % n] })
+        let lists = Dictionary(uniqueKeysWithValues: near.compactMap { c in items(for: c).map { (c.id, $0) } })
+        HGTower(categories: categories, current: category.id, lists: lists, region: region, headerY: headerY,
+                onTurn: { categoryID = $0 },
+                onSettle: { id, r in wallRows[id] = r; if id == category.id { position = CGFloat(r) } },
+                onNeedMore: { loadMoreIfNeeded(at: (items?.count ?? 0) - 1) },
+                onDetail: wallDetail, onPick: { setDock(true) })
+            .frame(width: size.width, height: (crease?.top ?? size.height + safe.bottom))
+            .mask {
+                // 横着用时右边淡进信息栏
+                if side {
+                    LinearGradient(stops: [.init(color: .black, location: (region.maxX - 30) / size.width),
+                                           .init(color: .clear, location: (region.maxX + 14) / size.width)], startPoint: .leading, endPoint: .trailing)
+                } else { Color.black }
             }
+        if let list = items, list.isEmpty {
+            emptyState.frame(width: region.width, height: region.height).offset(x: region.minX, y: region.minY)
+        }
+        if let it = selectedItem {
+            if side {
+                wallPanel(it, center: false).frame(width: x1 - region.maxX - 26, height: size.height - 40, alignment: .leading)
+                    .offset(x: region.maxX + 18, y: 20)
+            } else if let crease {
+                wallPanel(it, center: true).frame(width: x1 - x0 - 24, height: size.height - crease.bottom - 20, alignment: .top)
+                    .offset(x: x0 + 12, y: crease.bottom + 14)
+            } else {
+                wallBar(it).frame(width: min(x1 - x0 - 8, 560), height: dockH)
+                    .frame(width: x1 - x0).offset(x: x0, y: barY)
+            }
+        }
+        if dockOpen {
+            Color.black.opacity(0.45).frame(width: size.width, height: size.height + safe.bottom).contentShape(Rectangle())
+                .onTapGesture { setDock(false) }.transition(.opacity)
+            wallPicker(w: min(towerW - 8, 520), h: min(size.height - top - 12, 520))
+                .frame(width: towerW).offset(x: x0, y: top)
+                .transition(.opacity.combined(with: .offset(y: -14)))
+        }
     }
 
-    private func wallMenu(_ it: HGShelfItem) -> [UIAction] {
-        var out: [UIAction] = []
-        if it.series.upcoming != true { out.append(UIAction(title: "播放", image: UIImage(systemName: "play.fill")) { _ in Task { await play(it) } }) }
-        guard it.external == nil, !offlineMode else { return out }
-        out.append(UIAction(title: "详情", image: UIImage(systemName: "info.circle")) { _ in openSeries = it.series })
+    /// 点分类名落下来的全部分类
+    private func wallPicker(w: CGFloat, h: CGFloat) -> some View {
+        let rows = CGFloat((shownGroup.categories.count + (w > 420 ? 2 : 1)) / (w > 420 ? 3 : 2))
+        let tabs: CGFloat = groups.count > 1 ? 48 : 0
+        return VStack(spacing: 0) {
+            if groups.count > 1 { dockTabs.frame(height: tabs) }
+            dockGrid(w: w)
+        }
+        .frame(width: w, height: min(h, tabs + 26 + rows * 56))
+        .background { Color.clear.hgGlassPill(26).overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.black.opacity(0.45))) }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.2), lineWidth: 0.8).allowsHitTesting(false))
+    }
+
+    private func wallBar(_ it: HGShelfItem) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(it.series.series_title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                Text(it.subtitle.isEmpty ? "再点封面看详情" : it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if it.external == nil, !offlineMode { wallHeart(it) }
+            wallPlay(it)
+        }
+        .padding(.leading, 18).padding(.trailing, 11)
+        .frame(maxHeight: .infinity)
+        .background { Color.clear.hgGlassPill(dockH / 2).overlay(Capsule().fill(.black.opacity(0.35))) }
+        .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 0.8).allowsHitTesting(false))
+    }
+
+    /// 红果片单里的 description 有时是网友热评：等详情里的真简介，没拿到就先不显示
+    private func wallIntro(_ it: HGShelfItem) -> String? {
+        it.external == nil && it.series.source == .hongguo && !offlineMode ? infos[it.id]?.intro : it.series.description
+    }
+
+    private func wallPanel(_ it: HGShelfItem, center: Bool) -> some View {
+        let info = infos[it.id]
+        let list = seasons[it.id] ?? []
+        return VStack(alignment: center ? .center : .leading, spacing: 11) {
+            if !center { Spacer(minLength: 0) }
+            Text(it.series.series_title).font(HGShelfFont.brush(32)).foregroundStyle(HGShelfFont.gold)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 1).lineLimit(center ? 1 : 2).minimumScaleFactor(0.6)
+            if it.external == nil { stats(it, info: info) }
+            let tags = info?.tags?.prefix(3).joined(separator: " · ") ?? ""
+            if !tags.isEmpty || !it.subtitle.isEmpty {
+                Text(tags.isEmpty ? it.subtitle : tags).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            }
+            if let d = wallIntro(it), !d.isEmpty {
+                Text(d).font(.system(size: 14)).lineSpacing(4).foregroundStyle(.white.opacity(0.72)).lineLimit(center ? 3 : 6)
+            }
+            if list.count > 1 { seasonBar(list, current: it.id, leading: !center) }
+            HStack(spacing: 10) {
+                wallPlay(it)
+                if it.external == nil, !offlineMode { wallHeart(it) }
+                Button { wallDetail(it) } label: {
+                    Text("详情").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 16).frame(height: 44)
+                        .background(Capsule().fill(.white.opacity(0.14)))
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("hg.tower.detail")
+            }
+            .padding(.top, 4)
+            Spacer(minLength: 0)
+        }
+        .animation(.easeOut(duration: 0.2), value: it.id)
+    }
+
+    private func wallPlay(_ it: HGShelfItem) -> some View {
+        let soon = it.series.upcoming == true
+        return Button { Task { await play(it) } } label: {
+            HStack(spacing: 6) {
+                if !soon { Image(systemName: "play.fill").font(.system(size: 13, weight: .bold)).opacity(busy ? 0 : 1).overlay { if busy { ProgressView().controlSize(.small).tint(.black) } } }
+                Text(soon ? "待上线" : it.resume != nil ? "续播" : "播放").font(.system(size: 16, weight: .bold)).fixedSize()
+            }
+            .foregroundStyle(.black.opacity(soon ? 0.5 : 0.88)).padding(.horizontal, 17).frame(height: 44)
+            .background(Capsule().fill(HGShelfFont.gold)).opacity(soon ? 0.6 : 1)
+        }
+        .buttonStyle(.plain).disabled(soon).accessibilityIdentifier("hg.tower.play")
+    }
+
+    private func wallHeart(_ it: HGShelfItem) -> some View {
         let on = library.isFavorite(it.series.id)
-        out.append(UIAction(title: on ? "取消追剧" : "追剧", image: UIImage(systemName: on ? "heart.slash" : "heart")) { _ in library.toggleFavorite(it.series) })
-        return out
+        return Button { HGShelfHaptics.shared.tick(); library.toggleFavorite(it.series) } label: {
+            Image(systemName: on ? "heart.fill" : "heart").font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(on ? AnyShapeStyle(HGShelfFont.gold) : AnyShapeStyle(Color.white.opacity(0.85)))
+                .frame(width: 44, height: 44).background(Circle().fill(.white.opacity(0.12))).contentShape(Circle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(on ? "取消追剧" : "追剧").accessibilityIdentifier("hg.tower.heart")
+    }
+
+    private func wallDetail(_ it: HGShelfItem) {
+        switch it.external {
+        case nil: openSeries = it.series
+        case .vod(let v)?: openVod = v
+        case .nas(let i)?: if i.isSeries { openNAS = i } else { wallInfo = it }
+        }
     }
 
     // MARK: 横屏右栏：片名（点了播放）/ 热度 / 标签 / 简介 / 选季，竖着居中；左右滑 = 翻专辑
@@ -727,16 +857,10 @@ struct HGShelfHome: View {
         let all = categories
         let btn: CGFloat = narrow ? 34 : 42
         return HStack(spacing: narrow ? 6 : 10) {
-            if wall {
-                dockButton(size: btn, ["square.grid.4x3.fill", "square.grid.3x3.fill", "square.grid.2x2.fill"][min(2, max(0, wallLevel))], on: false, id: "hg.wall.level",
-                           label: "封面大小：\(["密铺", "中图", "大图"][min(2, max(0, wallLevel))])") { wallLevel = (wallLevel + 1) % HGWallView.levels }
-                dockButton(size: btn, "hand.draw.fill", on: wander, id: "hg.wall.wander", label: wander ? "随便逛逛开" : "随便逛逛") { wander.toggle() }
-            } else {
             dockButton(size: btn, sound ? "speaker.wave.2.fill" : "speaker.slash.fill", on: sound, id: "hg.shelf.sound",
                        label: sound ? "出声" : "静音") { sound.toggle() }
             dockButton(size: btn, autoplay ? "play.rectangle.fill" : "play.slash.fill", on: autoplay, id: "hg.shelf.autoplay",
                        label: autoplay ? "自动播放开" : "自动播放关") { autoplay.toggle() }
-            }
             Rectangle().fill(.white.opacity(0.14)).frame(width: 0.7, height: 28)
             HStack(spacing: narrow ? 8 : 10) {
                 // 圆窗：头牌封面的上半截局部
@@ -972,7 +1096,7 @@ struct HGShelfHome: View {
     /// 胶囊要露头牌封面：当前分类左右两个（横拖马上看到），拉开时全部
     private func preloadHeads(all: Bool) {
         let list = categories, n = list.count, i = categoryIndex
-        let pick = all ? list : [list[(i + 1) % n], list[(i + n - 1) % n]]
+        let pick = all ? list : (wall ? [1, -1, 2, -2] : [1, -1]).map { list[((i + $0) % n + n) % n] }
         for c in pick {
             if case let .rank(zone, board) = c.kind, model.rows["\(zone)|\(board)"] == nil {
                 Task { await model.load(zone, board) }
@@ -1001,12 +1125,19 @@ struct HGShelfHome: View {
         }
     }
 
+    private static func fetchInfo(_ sid: String) async -> HGSeriesInfo? {
+        do { return try await HGAPI.seriesInfo(sid) } catch {
+            if !Task.isCancelled { HGTrace.log("shelf 详情补充失败 sid=\(sid.suffix(6)) \(error)") }
+            return nil
+        }
+    }
+
     private func loadInfo() async {
         guard !offlineMode, let it = selectedItem, it.external == nil, settledID != nil, it.series.source == .hongguo else { return }
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
         let sid = it.series.series_id
-        async let i: HGSeriesInfo? = infos[sid] == nil ? (try? await HGAPI.seriesInfo(sid)) : nil
+        async let i: HGSeriesInfo? = infos[sid] == nil ? await Self.fetchInfo(sid) : nil
         async let s: [HGSeason]? = seasons[sid] == nil ? await HGDetailView.seasons(sid) : nil
         if let i = await i { infos[sid] = i }
         if let s = await s {
@@ -1037,15 +1168,14 @@ struct HGShelfHome: View {
             guard let site = HGVodStore.shared.site(v.site) else { return }
             do {
                 let full = try await HGVodAPI.detail(v, site: site)
-                if Task.isCancelled { return }
                 guard let l = full.lines.first else { return }
                 if full.lines.contains(where: { $0.episodes.count > 1 }) { openVod = full } else { HGExternalPlayback.vod(full, line: l, episode: 0) }
-            } catch where Task.isCancelled {} catch { note = v.indirect ? HGVodError.indirect.localizedDescription : error.localizedDescription }
+            } catch { note = v.indirect ? HGVodError.indirect.localizedDescription : error.localizedDescription }
         }
     }
 
     private func play(_ it: HGShelfItem) async {
-        guard wall || !busy, it.series.upcoming != true else { return }
+        guard !busy, it.series.upcoming != true else { return }
         busy = true; defer { busy = false }
         if let e = it.external { await playExternal(e); return }
         // 盒面正在放这部：记下放到哪一集哪一秒，点进去接着放，不从头来
@@ -1054,7 +1184,6 @@ struct HGShelfHome: View {
         let local = offlineMode ? offline.detail(it.series.id) : nil
         var fetched = local
         if fetched == nil { fetched = try? await HGAPI.detail(it.series.id) }
-        if Task.isCancelled { return }   // 封面墙等的时候点空白处取消了
         guard let d = fetched, !d.episodes.isEmpty else {
             if let h = handoff { h.0.player.pause(); h.0.player.replaceCurrentItem(with: nil) }
             openSeries = it.series; return

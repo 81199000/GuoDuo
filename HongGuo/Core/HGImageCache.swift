@@ -85,7 +85,7 @@ final class HGImageCache: @unchecked Sendable {
         return img
     }
 
-    // MARK: 小图（封面墙）
+    // MARK: 小图（片塔）
 
     private func thumbKey(_ url: URL, _ longest: CGFloat) -> NSString { "\(key(url))@\(Int(longest))" as NSString }
     func cachedThumb(_ url: URL, longest: CGFloat) -> UIImage? { memory.object(forKey: thumbKey(url, longest)) }

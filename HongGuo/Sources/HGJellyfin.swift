@@ -158,7 +158,7 @@ enum HGJellyfinError: LocalizedError {
         let p: HGJellyfinPage = try await get("/Shows/\(series)/Episodes", ["userId": account?.userID ?? ""])
         return p.Items
     }
-    /// 封面墙小格子用的小图；不是 NAS 封面就原样返回
+    /// 片塔用的小图；不是 NAS 封面就原样返回
     static func small(_ u: URL) -> URL {
         URL(string: u.absoluteString.replacingOccurrences(of: "fillWidth=1000&fillHeight=1500", with: "fillWidth=480&fillHeight=720")) ?? u
     }

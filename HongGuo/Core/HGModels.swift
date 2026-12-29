@@ -197,6 +197,8 @@ struct HGSeriesInfo: Codable, Hashable {
     let season: Int?
     let status: String?
     let album: String?
+    /// 真正的剧情简介（片单里的 description 有时是热评）
+    var intro: String?
 }
 /// 系列剧的一季
 struct HGSeason: Codable, Hashable, Identifiable {
