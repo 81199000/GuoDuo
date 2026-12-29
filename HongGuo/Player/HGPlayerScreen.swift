@@ -87,7 +87,10 @@ struct HGPlayerScreen: View {
     @AppStorage(DYDanmakuStyle.fontKey) private var danmakuFont = 17.0
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
-    @AppStorage(HGSideDanmaku.key) private var danmakuSide = true
+    @AppStorage(HGSideDanmaku.modeKey) private var danmakuBubble = HGSideDanmaku.Mode.auto.rawValue
+    @AppStorage(HGSideDanmaku.rowsKey) private var danmakuBubbleRows = 0
+    /// 左下角剧名 + 那一排按钮实际多高：竖屏气泡弹幕贴着它的顶边往上堆
+    @State private var bottomStackHeight: CGFloat = 0
     @AppStorage("hg.fillWidth") private var fillWidth = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     /// 环境光：本剧封面做的静止模糊图
@@ -698,7 +701,9 @@ struct HGPlayerScreen: View {
                 // 沉浸式只藏菜单，弹幕照常
                 if danmakuOn && (!consoleShown || !danmakuInConsole) {
                     HGDanmakuHost(session: session, topInset: safeTop, fullPane: consoleShown, page: size,
-                                  leading: sideDanmakuLeading, widthLeading: sideDanmakuWidthLeading, bottomInset: sideDanmakuBottom, sideTop: sideDanmakuTop)
+                                  leading: sideDanmakuLeading, widthLeading: sideDanmakuWidthLeading, bottomInset: sideDanmakuBottom, sideTop: sideDanmakuTop,
+                                  immersive: clean, portraitLeading: portraitDanmakuLeading, portraitWidthLeading: portraitDanmakuWidthLeading,
+                                  portraitBottom: portraitDanmakuBottom)
                 }
                 PlayerGestureView(
                     onSingleTap: { singleTap() },
@@ -838,6 +843,7 @@ struct HGPlayerScreen: View {
                 if showInfo { info(ep).transition(.opacity).accessibilityIdentifier("hg.player.info") }
                 tikTokBar
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomStackHeight = $0 }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, capsuleLeft ? HGNavPlacement.reserve(left: true) : DDMedia.chromeSidePadding)
             .padding(.trailing, capsuleLeft ? DDMedia.chromeSidePadding : HGNavPlacement.reserve(left: false))
@@ -960,6 +966,18 @@ struct HGPlayerScreen: View {
     private var sideDanmakuTop: CGFloat {
         DYDuoMetrics.isDuoHardware && HGNavPlacement.windowInsets.left > 20 ? 84 : 0
     }
+    /// 竖屏气泡弹幕：菜单在时左边跟剧名对齐、底边贴着剧名那一块的顶；
+    /// 沉浸式菜单都藏了，贴着屏幕最底下出，留的这点边只为躲开屏幕圆角
+    private var portraitDanmakuLeading: CGFloat { clean ? DDMedia.chromeSidePadding + 4 : portraitDanmakuWidthLeading }
+    /// 折行宽度一直按菜单在时的算：宽度一变气泡会全部清掉
+    private var portraitDanmakuWidthLeading: CGFloat {
+        capsuleLeft ? HGNavPlacement.reserve(left: true) : DDMedia.chromeSidePadding
+    }
+    private var portraitDanmakuBottom: CGFloat {
+        if clean { return max(safeBottom - 10, 14) }
+        return max(safeBottom - 12, 12) + max(bottomStackHeight, DYTikTokBar.rowHeight) + 10
+    }
+
     /// 底边让开左下角的剧名和那一排按钮；沉浸时都藏了，落到底
     private var sideDanmakuBottom: CGFloat {
         if clean { return 24 }
@@ -1368,11 +1386,17 @@ struct HGPlayerScreen: View {
                         sheetPill(p.title, on: danmakuPlacement == p.rawValue, id: "hg.danmaku.placement.\(p.rawValue)") { danmakuPlacement = p.rawValue }
                     }
                 }
-                optionRow("竖屏剧横着看", HGSideDanmaku.options.count) {
-                    ForEach(HGSideDanmaku.options, id: \.value) { o in
-                        sheetPill(o.title, on: danmakuSide == o.value, id: "hg.danmaku.side.\(o.value)") { danmakuSide = o.value }
+                optionRow("气泡弹幕", HGSideDanmaku.Mode.allCases.count) {
+                    ForEach(HGSideDanmaku.Mode.allCases) { m in
+                        sheetPill(m.title, on: danmakuBubble == m.rawValue, id: "hg.danmaku.bubble.\(m.rawValue)") { danmakuBubble = m.rawValue }
                     }
                 }
+                optionRow("气泡行数", HGSideDanmaku.rowOptions.count) {
+                    ForEach(HGSideDanmaku.rowOptions, id: \.value) { o in
+                        sheetPill(o.title, on: danmakuBubbleRows == o.value, id: "hg.danmaku.bubbleRows.\(o.value)") { danmakuBubbleRows = o.value }
+                    }
+                }
+                .disabled(danmakuBubble == HGSideDanmaku.Mode.off.rawValue).opacity(danmakuBubble == HGSideDanmaku.Mode.off.rawValue ? 0.45 : 1)
             }
             .disabled(!danmakuOn).opacity(danmakuOn ? 1 : 0.45)
         }
@@ -2148,12 +2172,30 @@ struct HGDanmakuHost: View {
     let widthLeading: CGFloat
     let bottomInset: CGFloat
     let sideTop: CGFloat
+    /// 沉浸式（菜单全藏）
+    let immersive: Bool
+    let portraitLeading: CGFloat
+    let portraitWidthLeading: CGFloat
+    let portraitBottom: CGFloat
     @AppStorage(DYDanmakuStyle.fontKey) private var font = 17.0
-    @AppStorage(HGSideDanmaku.key) private var side = true
+    @AppStorage(HGSideDanmaku.modeKey) private var modeRaw = HGSideDanmaku.Mode.auto.rawValue
+    @AppStorage(HGSideDanmaku.rowsKey) private var rows = 0
     var body: some View {
-        Group {
-            if side, !fullPane, let w = HGSideDanmaku.width(page: page, videoAspect: session.videoAspect, leading: widthLeading, fontSize: CGFloat(font) - 2) {
-                HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: leading, width: w, bottomInset: bottomInset, topInset: sideTop)
+        let mode = HGSideDanmaku.Mode(rawValue: modeRaw) ?? .auto
+        let wide = page.width > page.height
+        // 垫在画面上时：横屏用横屏那套让位，竖屏用竖屏那套
+        let overLeading = wide ? leading : portraitLeading, overBottom = wide ? bottomInset : portraitBottom
+        return Group {
+            if mode != .off, !fullPane, let w = HGSideDanmaku.width(page: page, videoAspect: session.videoAspect, leading: widthLeading, fontSize: CGFloat(font) - 2) {
+                // 横屏看竖屏视频：放左边空白处
+                HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: leading, width: w, bottomInset: bottomInset, topInset: sideTop,
+                                   maxRows: rows)
+                    .allowsHitTesting(false)
+            } else if !fullPane, let w = HGSideDanmaku.overVideoWidth(mode: mode, page: page, videoAspect: session.videoAspect, immersive: immersive,
+                                                                     leading: wide ? widthLeading : portraitWidthLeading) {
+                HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: overLeading, width: w, bottomInset: overBottom, topInset: wide ? sideTop : 0,
+                                   maxHeight: rows > 0 ? 0 : HGSideDanmaku.overVideoHeight(page: page, videoAspect: session.videoAspect, immersive: immersive, bottom: overBottom),
+                                   maxRows: rows, fill: HGSideDanmaku.fillOverVideo)
                     .allowsHitTesting(false)
             } else {
                 DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: topInset, fullPane: fullPane)

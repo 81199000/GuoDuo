@@ -1,11 +1,36 @@
 import SwiftUI
 import QuartzCore
 
-/// 横屏看竖屏视频：弹幕放画面左边的空白处，一条一个气泡，新的从底部进来把旧的往上顶（跟电视版一致）
+/// 气泡弹幕：一条一个气泡，新的从左下角进来把旧的往上顶（跟电视版一致）
 enum HGSideDanmaku {
-    /// 竖屏弹幕：true = 左侧气泡（默认），false = 照旧横飞
-    static let key = "hg.danmaku.side.v1"
-    static let options: [(title: String, value: Bool)] = [("左侧", true), ("横飞", false)]
+    /// 什么时候用气泡
+    enum Mode: String, CaseIterable, Identifiable {
+        /// 横屏看竖屏视频放左边空白处；竖屏沉浸式看竖屏视频从屏幕最底下出；其它时候横飞
+        case auto
+        /// 不管横竖屏、什么视频，都从左下角往上顶
+        case always
+        /// 全部横飞
+        case off
+        var id: String { rawValue }
+        var title: String { switch self { case .auto: "自动"; case .always: "一直开"; case .off: "关闭" } }
+        var note: String {
+            switch self {
+            case .auto: "自动：横屏看竖屏剧时，弹幕放在画面左边的空白处；竖屏进了沉浸式，从屏幕最底下往上顶，不压字幕。其它时候横飞。"
+            case .always: "一直开：不管横屏竖屏、什么剧，弹幕都从左下角一条条往上顶。"
+            case .off: "关闭：弹幕全部横飞。"
+            }
+        }
+    }
+    static let modeKey = "hg.danmaku.bubble.v1"
+    /// 最多同时摞几条：0 = 自动（有多少地方摞多少）
+    static let rowsKey = "hg.danmaku.bubble.rows.v1"
+    static let rowOptions: [(title: String, value: Int)] = [("自动", 0), ("1行", 1), ("2行", 2), ("3行", 3), ("4行", 4), ("5行", 5)]
+    /// 旧开关「竖屏剧横着看：左侧 / 横飞」，关过的人换成「关闭」
+    private static let legacySideKey = "hg.danmaku.side.v1"
+    static func migrate(_ d: UserDefaults = .standard) {
+        guard d.object(forKey: modeKey) == nil, d.object(forKey: legacySideKey) != nil, !d.bool(forKey: legacySideKey) else { return }
+        d.set(Mode.off.rawValue, forKey: modeKey)
+    }
     static let padX: CGFloat = 10, padY: CGFloat = 5, gap: CGFloat = 7, inner: CGFloat = 12
     static let life = 14.0, fadeIn = 0.22, fadeOut = 0.7, maxWait = 5.0
     static let pendingCap = 8, maxLines = 2
@@ -16,6 +41,35 @@ enum HGSideDanmaku {
         let w = (page.width - page.height * videoAspect) / 2 - leading - inner
         return w - padX * 2 >= fontSize * 6 ? w : nil
     }
+    /// 气泡垫在画面上时底色要透一些；垫在黑边上用实底
+    static let fillSolid: CGFloat = 0.9, fillOverVideo: CGFloat = 0.46
+
+    private static func portraitVideoOnPortraitPage(_ page: CGSize, _ videoAspect: Double) -> Bool {
+        page.height >= page.width && videoAspect > 0 && videoAspect < 1
+    }
+    /// 气泡垫在画面上时那一列的宽度：竖屏占屏宽六成，横屏占三成半，给右边的画面和菜单留出来；这种情况不出气泡就返回 nil
+    static func overVideoWidth(mode: Mode, page: CGSize, videoAspect: Double, immersive: Bool, leading: CGFloat) -> CGFloat? {
+        guard page.width > 1, page.height > 1 else { return nil }
+        switch mode {
+        case .off: return nil
+        case .auto: guard immersive, portraitVideoOnPortraitPage(page, videoAspect) else { return nil }
+        case .always: break
+        }
+        if page.width > page.height { return min(320, page.width * 0.36) }
+        return min(300, page.width * 0.6) - max(0, leading - 12)
+    }
+    /// 短剧自带的字幕，下沿大多不低于画面高度的这个位置
+    static let subtitleFloor: CGFloat = 0.81
+    /// 行数选「自动」时气泡最多往上堆多高。
+    /// 竖屏沉浸式看竖屏视频：只用自带字幕下面那一截。画面是铺满裁切的，屏越方上下裁得越多，字幕在屏上就越靠下，留给气泡的越少。
+    /// 其它情况：屏高三成
+    static func overVideoHeight(page: CGSize, videoAspect: Double, immersive: Bool, bottom: CGFloat) -> CGFloat {
+        guard immersive, portraitVideoOnPortraitPage(page, videoAspect) else { return max(96, min(280, page.height * 0.3)) }
+        let shownHeight = max(page.height, page.width / CGFloat(max(videoAspect, 0.1)))
+        let subtitleBottom = page.height / 2 + (subtitleFloor - 0.5) * shownHeight
+        return max(60, page.height - subtitleBottom - bottom)
+    }
+
     static func interval(_ d: DYDanmakuPolicy.Density) -> Double {
         switch d { case .sparse: 1.8; case .standard: 0.9; case .dense: 0.6 }
     }
@@ -28,6 +82,12 @@ struct HGSideDanmakuLayer: UIViewRepresentable {
     let width: CGFloat
     let bottomInset: CGFloat
     let topInset: CGFloat
+    /// 气泡最多往上堆多高，0 = 不限（一直堆到顶）
+    var maxHeight: CGFloat = 0
+    /// 最多同时摞几条，0 = 不限
+    var maxRows = 0
+    /// 气泡底色的不透明度
+    var fill: CGFloat = HGSideDanmaku.fillSolid
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuPolicy.deduplicateKey) private var deduplicate = true
     @AppStorage(DYDanmakuStyle.opacityKey) private var opacity = 1.0
@@ -36,6 +96,7 @@ struct HGSideDanmakuLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> HGSideDanmakuView { HGSideDanmakuView() }
     func updateUIView(_ v: HGSideDanmakuView, context: Context) {
         v.update(items: items, clock: clock, leading: leading, width: width, bottomInset: bottomInset, topInset: topInset,
+                 maxHeight: maxHeight, maxRows: maxRows, fill: fill,
                  interval: HGSideDanmaku.interval(.init(rawValue: density) ?? .standard),
                  deduplicate: deduplicate, opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17) - 2)
     }
@@ -56,6 +117,9 @@ final class HGSideDanmakuView: UIView {
     private var push: CGFloat = 0
     private var leading: CGFloat = 0, width: CGFloat = 0, bottomInset: CGFloat = 24, topInset: CGFloat = 0, bottomNow: CGFloat?
     private var interval = 0.9, deduplicate = true, fontSize: CGFloat = 15
+    private var maxHeight: CGFloat = 0, fill = HGSideDanmaku.fillSolid
+    /// 行数上限，和最近进来的那条把整摞顶起了多高（超出行数的那条跟着这一下淡掉）
+    private var maxRows = 0, pushSpan: CGFloat = 1
     private var link: CADisplayLink?
     private var lastTS: CFTimeInterval = 0
 
@@ -67,12 +131,13 @@ final class HGSideDanmakuView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     func update(items new: [DYDanmaku], clock c: DYDanmakuClock, leading l: CGFloat, width w: CGFloat, bottomInset b: CGFloat, topInset tp: CGFloat,
+                maxHeight mh: CGFloat, maxRows mr: Int, fill fl: CGFloat,
                 interval i: Double, deduplicate dd: Bool, opacity: Double, fontSize f: CGFloat) {
         let jumped = c.epoch != clock.epoch
-        clock = c; leading = l; bottomInset = b; topInset = tp; interval = i; deduplicate = dd
+        clock = c; leading = l; bottomInset = b; topInset = tp; interval = i; deduplicate = dd; maxHeight = mh; maxRows = mr
         alpha = max(0.1, min(1, opacity))
         let t = clock.now(Date())
-        if w != width || f != fontSize { width = w; fontSize = f; restart(at: t) }
+        if w != width || f != fontSize || fl != fill { width = w; fontSize = f; fill = fl; restart(at: t) }
         if new != items {
             // 弹幕分段到达：接着当前位置往后看，过去的不倒着补
             items = new.filter { $0.offset.isFinite && $0.offset >= 0 }.sorted { $0.offset < $1.offset }
@@ -143,16 +208,22 @@ final class HGSideDanmakuView: UIView {
         let base = bottomNow.map { $0 + (target - $0) * CGFloat(dt > 0 ? 1 - exp(-dt / 0.12) : 0) } ?? target
         bottomNow = base
 
-        let top = max(bounds.height * 0.12, topInset), fadeZone: CGFloat = 48
+        let top = max(bounds.height * 0.12, topInset, maxHeight > 0 ? base - maxHeight : 0)
+        let fadeZone: CGFloat = maxHeight > 0 ? min(48, maxHeight * 0.3) : 48
         var bottom = base + push
         var keep: [Bubble] = []
         for b in shown.reversed() {
             let y = bottom - b.height, age = life - b.born
             bottom = y - HGSideDanmaku.gap
-            if y <= top || age >= HGSideDanmaku.life { b.layer.removeFromSuperlayer(); continue }
+            // 超出行数的那一条：新气泡把整摞往上顶的这一下里淡掉，顶完就拿走
+            let extra = maxRows > 0 && keep.count >= maxRows
+            if y <= top || age >= HGSideDanmaku.life || (extra && (keep.count > maxRows || push <= 0)) {
+                b.layer.removeFromSuperlayer(); continue
+            }
             b.layer.position = CGPoint(x: leading, y: y)
             b.layer.opacity = Float(max(0, min(1, Double((y - top) / fadeZone), age / HGSideDanmaku.fadeIn,
-                                               (HGSideDanmaku.life - age) / HGSideDanmaku.fadeOut)))
+                                               (HGSideDanmaku.life - age) / HGSideDanmaku.fadeOut,
+                                               extra ? Double(push / max(pushSpan, 1)) : 1)))
             keep.append(b)
         }
         shown = keep.reversed()
@@ -171,6 +242,7 @@ final class HGSideDanmakuView: UIView {
         layer.addSublayer(l)
         shown.append(Bubble(layer: l, height: img.size.height, born: life))
         push += img.size.height + HGSideDanmaku.gap
+        pushSpan = push
         lastEnter = life
     }
 
@@ -186,7 +258,7 @@ final class HGSideDanmakuView: UIView {
         let r = str.boundingRect(with: CGSize(width: maxW, height: maxH), options: opts, context: nil)
         let size = CGSize(width: ceil(min(r.width, maxW)) + HGSideDanmaku.padX * 2, height: ceil(min(r.height, maxH)) + HGSideDanmaku.padY * 2)
         return UIGraphicsImageRenderer(size: size).image { _ in
-            UIColor(red: 0.173, green: 0.173, blue: 0.188, alpha: 0.9).setFill()
+            UIColor(red: 0.173, green: 0.173, blue: 0.188, alpha: fill).setFill()
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 11).fill()
             str.draw(with: CGRect(x: HGSideDanmaku.padX, y: HGSideDanmaku.padY, width: size.width - HGSideDanmaku.padX * 2 + 1, height: maxH),
                      options: opts, context: nil)

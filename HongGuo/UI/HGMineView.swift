@@ -1105,7 +1105,9 @@ private struct HGDanmakuSettingsPage: View {
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0
     @AppStorage(DYDanmakuPolicy.placementKey) private var danmakuPlacement = DYDanmakuPolicy.Placement.top.rawValue
-    @AppStorage(HGSideDanmaku.key) private var danmakuSide = true
+    @AppStorage(HGSideDanmaku.modeKey) private var danmakuBubble = HGSideDanmaku.Mode.auto.rawValue
+    @AppStorage(HGSideDanmaku.rowsKey) private var danmakuBubbleRows = 0
+    private var bubbleMode: HGSideDanmaku.Mode { .init(rawValue: danmakuBubble) ?? .auto }
 
     var body: some View {
         List {
@@ -1129,14 +1131,28 @@ private struct HGDanmakuSettingsPage: View {
                     .disabled(!danmakuOn)
                     .accessibilityIdentifier("hg.settings.danmakuPlacement")
                 }
-                HGSettingRow(icon: "rectangle.lefthalf.inset.filled", tint: HGTheme.settingOrange, title: "竖屏剧横着看") {
-                    Picker("竖屏剧横着看", selection: $danmakuSide) {
-                        ForEach(HGSideDanmaku.options, id: \.value) { Text($0.title).tag($0.value) }
+            }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                HGSettingRow(icon: "rectangle.portrait.bottomleft.inset.filled", tint: HGTheme.settingOrange, title: "气泡弹幕") {
+                    Picker("气泡弹幕", selection: $danmakuBubble) {
+                        ForEach(HGSideDanmaku.Mode.allCases) { Text($0.title).tag($0.rawValue) }
                     }
                     .labelsHidden()
                     .disabled(!danmakuOn)
-                    .accessibilityIdentifier("hg.settings.danmakuSide")
+                    .accessibilityIdentifier("hg.settings.danmakuBubble")
                 }
+                HGSettingRow(icon: "list.bullet", tint: HGTheme.settingOrange, title: "气泡行数") {
+                    Picker("气泡行数", selection: $danmakuBubbleRows) {
+                        ForEach(HGSideDanmaku.rowOptions, id: \.value) { Text($0.title).tag($0.value) }
+                    }
+                    .labelsHidden()
+                    .disabled(!danmakuOn || bubbleMode == .off)
+                    .accessibilityIdentifier("hg.settings.danmakuBubbleRows")
+                }
+            } header: { Text("气泡弹幕") } footer: {
+                Text(bubbleMode == .off ? bubbleMode.note : bubbleMode.note + "行数选「自动」就是有多少地方摞多少。")
             }
             .listRowBackground(HGTheme.groupedRow)
         }
