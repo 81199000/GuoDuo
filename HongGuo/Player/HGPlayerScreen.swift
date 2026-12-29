@@ -180,6 +180,7 @@ struct HGPlayerScreen: View {
     @State private var careSeen = HGWatchCare.shared.firedCount
     @State private var heartBurst = false
     @State private var landscape = false
+    @State private var phoneWide = false           // 直板机横屏：时间 / 静音图标会压在画面上，一直藏状态栏
 
     private static let rates = HGLibrary.rates
 
@@ -343,7 +344,10 @@ struct HGPlayerScreen: View {
         .modifier(DYHingeStateRoot())
         .ignoresSafeArea()
         .background {
-            GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { _, v in onInner = HGCameraCutout.isInner(v) } }.ignoresSafeArea()
+            GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { _, v in
+                onInner = HGCameraCutout.isInner(v)
+                phoneWide = UIDevice.current.userInterfaceIdiom == .phone && !DYDuoMetrics.isDuoHardware && v.width > v.height
+            } }.ignoresSafeArea()
         }
         // 沉浸式（菜单藏起、状态栏也藏）：进度画成一圈套在灵动岛 / 外屏前摄外面；半折叠触控板有自己的进度条，不画
         .overlay {
@@ -353,7 +357,7 @@ struct HGPlayerScreen: View {
                 else if cameraRing { HGCameraRing(session: session) }
             }
         }
-        .statusBarHidden(clean && !keepsStatus)
+        .statusBarHidden((clean && !keepsStatus) || phoneWide)
         .persistentSystemOverlays(clean ? .hidden : .automatic)
         .overlay(alignment: .top) { toastView }
         .onChange(of: navMoreOpen) { _, open in if !open { moreSub = nil } }
