@@ -3,39 +3,11 @@ import QuartzCore
 
 /// 气泡弹幕：一条一个气泡，新的从左下角进来把旧的往上顶（跟电视版一致）
 enum HGSideDanmaku {
-    /// 什么时候用气泡
-    enum Mode: String, CaseIterable, Identifiable {
-        /// 横屏看竖屏视频放左边空白处；竖屏沉浸式看竖屏视频从屏幕最底下出；其它时候横飞
-        case auto
-        /// 不管横竖屏、什么视频，都从左下角往上顶
-        case always
-        /// 全部横飞
-        case off
-        var id: String { rawValue }
-        var title: String { switch self { case .auto: "自动"; case .always: "一直开"; case .off: "关闭" } }
-        var note: String {
-            switch self {
-            case .auto: "自动：横屏看竖屏剧时，弹幕放在画面左边的空白处；竖屏进了沉浸式，从屏幕最底下往上顶，不压字幕。其它时候横飞。"
-            case .always: "一直开：不管横屏竖屏、什么剧，弹幕都从左下角一条条往上顶。"
-            case .off: "关闭：弹幕全部横飞。"
-            }
-        }
-    }
-    static let modeKey = "hg.danmaku.bubble.v1"
-    /// 最多同时摞几条：0 = 自动（有多少地方摞多少）
-    static let rowsKey = "hg.danmaku.bubble.rows.v1"
-    static let rowOptions: [(title: String, value: Int)] = [("自动", 0), ("1行", 1), ("2行", 2), ("3行", 3), ("4行", 4), ("5行", 5)]
-    /// 旧开关「竖屏剧横着看：左侧 / 横飞」，关过的人换成「关闭」
-    private static let legacySideKey = "hg.danmaku.side.v1"
-    static func migrate(_ d: UserDefaults = .standard) {
-        guard d.object(forKey: modeKey) == nil, d.object(forKey: legacySideKey) != nil, !d.bool(forKey: legacySideKey) else { return }
-        d.set(Mode.off.rawValue, forKey: modeKey)
-    }
     static let padX: CGFloat = 10, padY: CGFloat = 5, gap: CGFloat = 7, inner: CGFloat = 12
     static let life = 14.0, fadeIn = 0.22, fadeOut = 0.7, maxWait = 5.0
     static let pendingCap = 8, maxLines = 2
 
-    /// 左侧能放气泡的宽度；不是横屏竖视频、或窄得放不下 6 个字就返回 nil（照旧横飞）
+    /// 左侧空白处能放气泡的宽度；不是横屏竖视频、或窄得放不下 6 个字就返回 nil（改垫在画面上）
     static func width(page: CGSize, videoAspect: Double, leading: CGFloat, fontSize: CGFloat) -> CGFloat? {
         guard page.width > page.height, page.height > 1, videoAspect > 0, videoAspect < 1 else { return nil }
         let w = (page.width - page.height * videoAspect) / 2 - leading - inner
@@ -47,14 +19,9 @@ enum HGSideDanmaku {
     private static func portraitVideoOnPortraitPage(_ page: CGSize, _ videoAspect: Double) -> Bool {
         page.height >= page.width && videoAspect > 0 && videoAspect < 1
     }
-    /// 气泡垫在画面上时那一列的宽度：竖屏占屏宽六成，横屏占三成半，给右边的画面和菜单留出来；这种情况不出气泡就返回 nil
-    static func overVideoWidth(mode: Mode, page: CGSize, videoAspect: Double, immersive: Bool, leading: CGFloat) -> CGFloat? {
+    /// 气泡垫在画面上时那一列的宽度：竖屏占屏宽六成，横屏占三成半，给右边的画面和菜单留出来
+    static func overVideoWidth(page: CGSize, leading: CGFloat) -> CGFloat? {
         guard page.width > 1, page.height > 1 else { return nil }
-        switch mode {
-        case .off: return nil
-        case .auto: guard immersive, portraitVideoOnPortraitPage(page, videoAspect) else { return nil }
-        case .always: break
-        }
         if page.width > page.height { return min(320, page.width * 0.36) }
         return min(300, page.width * 0.6) - max(0, leading - 12)
     }
