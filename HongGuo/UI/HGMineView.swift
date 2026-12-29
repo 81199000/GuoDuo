@@ -495,6 +495,7 @@ struct HGLoginSheet: View {
 /// 手机号 + 验证码；红果风控时要求「用这个手机号发一条短信」做二次验证
 struct HGPhoneLogin: View {
     let done: () -> Void
+    @AppStorage("hg.login.area") private var area = "86"
     @State private var phone = ""
     @State private var code = ""
     @State private var sentAt: Date?
@@ -506,7 +507,11 @@ struct HGPhoneLogin: View {
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @Environment(\.openURL) private var openURL
 
-    private var digits: String { phone.filter(\.isNumber) }
+    private var digits: String { phone.filter { $0.isASCII && $0.isNumber } }
+    /// 区号留空按 86
+    private var areaCode: String { let a = area.filter { $0.isASCII && $0.isNumber }; return a.isEmpty ? "86" : String(a.prefix(4)) }
+    /// 大陆号固定 11 位；其他国家 / 地区长度不一，只挡明显不对的
+    private var phoneValid: Bool { areaCode == "86" ? digits.count == 11 : (5...14).contains(digits.count) }
     private var cooldown: Int { sentAt.map { max(0, 60 - Int(now.timeIntervalSince($0))) } ?? 0 }
 
     var body: some View {
@@ -515,7 +520,12 @@ struct HGPhoneLogin: View {
                 mfaPane(number: number, content: content)
             } else {
                 HStack(spacing: 8) {
-                    Text("+86").foregroundStyle(HGTheme.textSecondary)
+                    HStack(spacing: 1) {
+                        Text("+").foregroundStyle(HGTheme.textSecondary)
+                        TextField("86", text: $area)
+                            .keyboardType(.numberPad).frame(width: 42)
+                            .accessibilityLabel("国家 / 地区区号").accessibilityIdentifier("hg.login.area")
+                    }
                     TextField("手机号", text: $phone)
                         .keyboardType(.numberPad).textContentType(.telephoneNumber)
                         .accessibilityIdentifier("hg.login.phone")
@@ -527,7 +537,7 @@ struct HGPhoneLogin: View {
                         .keyboardType(.numberPad).textContentType(.oneTimeCode)
                         .accessibilityIdentifier("hg.login.code")
                     Button(cooldown > 0 ? "\(cooldown) 秒后重发" : (sentAt == nil ? "获取验证码" : "重新获取")) { Task { await send() } }
-                        .font(.subheadline).disabled(busy || cooldown > 0 || digits.count != 11)
+                        .font(.subheadline).disabled(busy || cooldown > 0 || !phoneValid)
                         .accessibilityIdentifier("hg.login.send")
                 }
                 .padding(.horizontal, 14).frame(height: 46)
@@ -551,7 +561,7 @@ struct HGPhoneLogin: View {
     private func mfaPane(number: String, content: String) -> some View {
         VStack(spacing: 10) {
             Text("红果要求短信验证").font(.headline)
-            Text("用 +86 \(digits.suffix(4).isEmpty ? "" : "尾号 \(digits.suffix(4)) ")的手机，发送下面这条短信。发出后这里会自动登录。")
+            Text("用 +\(areaCode) \(digits.suffix(4).isEmpty ? "" : "尾号 \(digits.suffix(4)) ")的手机，发送下面这条短信。发出后这里会自动登录。")
                 .font(.footnote).foregroundStyle(HGTheme.textSecondary).multilineTextAlignment(.center)
             VStack(spacing: 4) {
                 Text("发送到").font(.caption).foregroundStyle(HGTheme.textTertiary)
@@ -576,7 +586,7 @@ struct HGPhoneLogin: View {
     private func send() async {
         busy = true; message = nil
         defer { busy = false }
-        do { try await HGAPI.phoneSend(digits); sentAt = Date(); now = Date(); message = "验证码已发送" }
+        do { try await HGAPI.phoneSend("+\(areaCode)\(digits)"); sentAt = Date(); now = Date(); message = "验证码已发送" }
         catch { message = error.localizedDescription }
     }
 
