@@ -1,16 +1,16 @@
 import XCTest
 
-/// 旋转片塔：往哪个方向都能滑、转过去停在同一层、底部胶囊选分类和片源、停下来自动预览、点封面播放、双指缩放、胶囊进详情
+/// 旋转片塔：往哪个方向都能滑、上下只动一列、每列各记位置、底部胶囊选分类和片源、停下来自动预览、点封面播放、双指缩放、胶囊进详情
 @MainActor
 final class HGWallTests: XCTestCase {
     private func shot(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
-    private func launch(_ category: String) -> XCUIApplication {
+    private func launch(_ category: String, zoom: String = "1") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["HG_START_TAB"] = "discover"
         app.launchEnvironment["HG_GESTURE_GUIDE"] = "0"
         app.launchArguments += ["-hg.home.style.v1", "wall", "-hg.home.style.migrated.v2", "YES", "-hg.offline.mode", "NO"]
-        app.launchArguments += ["-hg.tower.zoom", "1"]
+        app.launchArguments += ["-hg.tower.zoom", zoom]
         // 启动参数会盖住之后选的分类，所以只在给了的时候传
         if !category.isEmpty { app.launchArguments += ["-hg.shelf.category", category] }
         app.launch()
@@ -62,27 +62,47 @@ final class HGWallTests: XCTestCase {
     }
 
     private func row(_ app: XCUIApplication) -> String { focused(app).label }
-    /// 甩一下连转几列；转过去不回第一部；转一圈回来还在原来那部；斜着拖两个方向一起动
+    /// 甩一下连转几列；每列各记各的位置；斜着拖只动按着的那列
     func testFree() {
         let app = launch("")      // 启动参数会锁死分类，这里要来回换
         pick(app, "hot")
         for _ in 0..<3 { drag(app, 0, -230) }
         let deep = row(app); shot("30-deep")
-        drag(app, -190, 0); let next = row(app); shot("31-next")
-        XCTAssertEqual(category(app), "为你推荐")
+        drag(app, -190, 0); XCTAssertEqual(category(app), "为你推荐")
+        let first = row(app)
+        drag(app, 0, -230); let next = row(app); shot("31-next")
+        XCTAssertNotEqual(next, first)
+        drag(app, 190, 0); XCTAssertEqual(category(app), "今日热播"); XCTAssertEqual(row(app), deep, "转回来不在原位")
+        drag(app, -190, 0); XCTAssertEqual(row(app), next, "转过去不在它自己的位置")
         app.swipeRight(velocity: .fast); sleep(4); shot("32-spun")
         let spun = category(app); print("HGFOUND 甩到 \(spun)")
         XCTAssertFalse(["今日热播", "为你推荐"].contains(spun), "甩一下只转了一列")
-        pick(app, "foryou")
-        XCTAssertEqual(category(app), "为你推荐")
-        XCTAssertNotEqual(row(app), next, "转过去停在了第一部")
-        drag(app, 190, 0); let top = row(app)
-        XCTAssertNotEqual(top, deep)
+        pick(app, "hot"); let top = row(app)
         drag(app, -170, -200); shot("33-diagonal")
-        XCTAssertEqual(category(app), "为你推荐", "斜着拖没换列")
+        XCTAssertEqual(category(app), "为你推荐", "斜着拖没换列"); XCTAssertEqual(row(app), next, "斜着拖带动了别的列")
         drag(app, 190, 0)
         XCTAssertNotEqual(row(app), top, "斜着拖没换部")
     }
+
+    /// 旁边几列每张封面的片名和位置
+    private func sides(_ app: XCUIApplication) -> [String] {
+        let mid = focused(app).frame
+        return app.descendants(matching: .any).matching(identifier: "hg.tower.tile").allElementsBoundByIndex
+            .map { ($0.label, $0.frame) }.filter { abs($0.1.midX - mid.midX) > mid.width * 0.4 }
+            .map { "\($0.0) \(Int($0.1.midX.rounded())),\(Int($0.1.midY.rounded()))" }.sorted()
+    }
+    private func solo(_ zoom: String, _ n: String) {
+        let app = launch("hot", zoom: zoom); sleep(4)
+        let was = sides(app), film = row(app); shot("40-\(n)-before")
+        XCTAssertGreaterThanOrEqual(was.count, 2, "旁边没露出别的列，比不了")
+        for i in 0..<3 {
+            drag(app, 0, -200)
+            XCTAssertEqual(sides(app), was, "上下滑第 \(i + 1) 次，旁边的列跟着动了")
+        }
+        XCTAssertNotEqual(row(app), film); shot("41-\(n)-after")
+    }
+    func testSolo() { solo("1", "normal") }
+    func testSoloSmall() { solo("0.5", "small") }
 
     /// 底部就是专辑那颗胶囊：点开 / 上拉选分类和片源，横拖换分类
     func testDock() {

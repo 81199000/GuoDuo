@@ -196,7 +196,7 @@ struct HGShelfHome: View {
     /// true = 旋转片塔：同样的分类和播放，盒子换成一座塔
     var wall = false
     /// 片塔每一列看到第几部
-    /// 从分类列表里点选过几次：点选的从第一部看起，左右转过去的停在同一层
+    /// 从分类列表里点选过几次：点选的从第一部看起，左右转过去的停在那一列自己的位置
     @State private var wallTop = 0
     @State private var wallInfo: HGShelfItem?
     @State private var wallMoving = false
