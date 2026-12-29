@@ -224,7 +224,7 @@ final class HGSideDanmakuView: UIView {
         let text = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let font = UIFont.systemFont(ofSize: fontSize, weight: .medium)
         let style = NSMutableParagraphStyle(); style.lineBreakMode = .byWordWrapping
-        let str = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.white, .paragraphStyle: style])
+        let str = HGEmoji.attributed(text, font: font, attributes: [.font: font, .foregroundColor: UIColor.white, .paragraphStyle: style])
         let maxW = width - HGSideDanmaku.padX * 2
         let maxH = ceil(font.lineHeight * CGFloat(HGSideDanmaku.maxLines)) + 1
         let opts: NSStringDrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]

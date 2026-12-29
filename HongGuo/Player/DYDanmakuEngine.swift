@@ -271,14 +271,14 @@ final class DYDanmakuEngineView: UIView {
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: UIColor.white.withAlphaComponent(0.95), .shadow: shadow,
         ]
-        let text = d.text as NSString
-        let size = text.size(withAttributes: attrs)
+        let text = HGEmoji.attributed(d.text, font: font, attributes: attrs)
+        let size = text.size()
         let pad: CGFloat = 3
         let box = CGSize(width: ceil(size.width) + pad * 2, height: ceil(size.height) + pad * 2)
         let fmt = UIGraphicsImageRendererFormat.preferred()
         fmt.opaque = false
         let img = UIGraphicsImageRenderer(size: box, format: fmt).image { _ in
-            text.draw(at: CGPoint(x: pad, y: pad), withAttributes: attrs)
+            text.draw(at: CGPoint(x: pad, y: pad))
         }
         images[d.id] = img.cgImage
         sizes[d.id] = box
