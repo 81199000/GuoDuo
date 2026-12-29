@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
+import AVFoundation
 
 // 旋转片塔：竖着一列是一个分类，上下滑挑片；左右滑塔转一格，换到相邻分类（首尾相连）。
-// 一次滑动只认一个方向；每一列记住自己看到哪。点旁边的转到正中，点正中的看详情，不会自己播放。
+// 一次滑动只认一个方向；每一列记住自己看到哪。停下来就在封面里放预览，点封面进播放；双指捏合放大缩小。
 // 分类、片单、播放都用专辑架那一套（HGShelfHome），这里只管摆和手势。
 
 extension HGShelfItem {
@@ -24,13 +25,21 @@ struct HGTower: UIViewRepresentable {
     let onTurn: (String) -> Void
     let onSettle: (String, Int) -> Void
     let onNeedMore: () -> Void
-    let onDetail: (HGShelfItem) -> Void
+    let onPlay: (HGShelfItem) -> Void
     let onPick: () -> Void
+    /// 正在滑 / 转 / 捏；停稳了报 false
+    let onMove: (Bool) -> Void
+    /// 左右各露出几列（缩小后看得到更多）
+    let onSpan: (Int) -> Void
+    /// 正中封面里放的预览
+    var video: AVPlayer?
+    var videoID: String?
 
     func makeUIView(context: Context) -> HGTowerView { HGTowerView() }
     func updateUIView(_ v: HGTowerView, context: Context) {
-        v.onTurn = onTurn; v.onSettle = onSettle; v.onNeedMore = onNeedMore; v.onDetail = onDetail; v.onPick = onPick
+        v.onTurn = onTurn; v.onSettle = onSettle; v.onNeedMore = onNeedMore; v.onPlay = onPlay; v.onPick = onPick; v.onMove = onMove; v.onSpan = onSpan
         v.apply(categories: categories, current: current, lists: lists, region: region, headerY: headerY)
+        v.setVideo(video, id: videoID)
     }
     static func dismantleUIView(_ v: HGTowerView, coordinator: ()) { v.stop() }
 }
@@ -48,12 +57,15 @@ final class HGTowerView: UIView {
         }
     }
     private static let step: CGFloat = 40 * .pi / 180
+    private static let zoomKey = "hg.tower.zoom"
 
     var onTurn: (String) -> Void = { _ in }
     var onSettle: (String, Int) -> Void = { _, _ in }
     var onNeedMore: () -> Void = {}
-    var onDetail: (HGShelfItem) -> Void = { _ in }
+    var onPlay: (HGShelfItem) -> Void = { _ in }
     var onPick: () -> Void = {}
+    var onMove: (Bool) -> Void = { _ in }
+    var onSpan: (Int) -> Void = { _ in }
 
     private var cats: [HGShelfCategory] = []
     private var lists: [String: [HGShelfItem]] = [:]
@@ -77,6 +89,20 @@ final class HGTowerView: UIView {
     private var originCol = 0
     private var stoppedAt: CFTimeInterval = 0
 
+    /// 双指缩放，记住上次的大小
+    private var zoom: CGFloat = {
+        let z = UserDefaults.standard.double(forKey: HGTowerView.zoomKey)
+        return z > 0 ? CGFloat(z) : 1
+    }()
+    private var zoomFrom: CGFloat = 1
+    private var pinching = false
+    private var moving = false
+    private var span = 2
+    private let pan = UIPanGestureRecognizer()
+    private var video: AVPlayer?
+    private var videoID: String?
+    private weak var playingTile: HGTowerTile?
+
     /// 封面都放这层：顶上淡出，不压着分类名
     private let stage = UIView(), fade = CAGradientLayer()
     private var tiles: [Slot: HGTowerTile] = [:]
@@ -89,9 +115,10 @@ final class HGTowerView: UIView {
         fade.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.black.cgColor]
         stage.layer.mask = fade
         addSubview(stage)
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+        pan.addTarget(self, action: #selector(panned))
         pan.maximumNumberOfTouches = 1
         addGestureRecognizer(pan)
+        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         // 妙控键盘 / 鼠标滚轮
         pan.allowedScrollTypesMask = .all
@@ -155,16 +182,23 @@ final class HGTowerView: UIView {
 
     // MARK: 摆放
 
-    private struct Size { var w: CGFloat; var h: CGFloat; var pitch: CGFloat; var radius: CGFloat }
-    private func size(_ id: String) -> Size {
-        let label: CGFloat = 38
-        let w, h: CGFloat
+    private struct Size { var w: CGFloat; var h: CGFloat; var pitch: CGFloat; var radius: CGFloat; var step: CGFloat }
+    /// 没缩放时多宽、最宽能放到多宽
+    private func widths(_ id: String) -> (base: CGFloat, cap: CGFloat) {
+        let room = max(40, region.height - 44)
         if wide[id] == true {
-            w = min(region.width * 0.72, region.height * 0.5 * 16 / 9, 600).rounded(); h = (w * 9 / 16).rounded()
-        } else {
-            w = min(region.width * (region.height > region.width * 1.5 ? 0.66 : 0.56), (region.height * 0.64) / 1.4, 400).rounded(); h = (w * 1.4).rounded()
+            return (min(region.width * 0.72, region.height * 0.5 * 16 / 9, 600), min(region.width * 0.94, room * 16 / 9))
         }
-        return Size(w: w, h: h, pitch: h + label, radius: (w + 18) / (2 * sin(Self.step / 2)))
+        // 横着的屏幕高度紧，正中那张多占一点
+        let tall: CGFloat = region.width > region.height ? 0.78 : 0.64
+        return (min(region.width * (region.height > region.width * 1.5 ? 0.66 : 0.56), region.height * tall / 1.4, 400), min(region.width * 0.94, room / 1.4))
+    }
+    private func size(_ id: String) -> Size {
+        let r = widths(id)
+        let w = min(max(r.base, r.cap), r.base * zoom).rounded(), h = (wide[id] == true ? w * 9 / 16 : w * 1.4).rounded()
+        // 缩小后塔身不跟着变细，露出更多列
+        let radius = max((w + 18) / (2 * sin(Self.step / 2)), region.width * 0.48)
+        return Size(w: w, h: h, pitch: h + 38, radius: radius, step: 2 * asin(min(1, (w + 18) / (2 * radius))))
     }
 
     override func layoutSubviews() { super.layoutSubviews(); arrange() }
@@ -177,25 +211,33 @@ final class HGTowerView: UIView {
         fade.locations = [0, NSNumber(value: Double((region.minY - 8) / bounds.height)), NSNumber(value: Double((region.minY + 22) / bounds.height))]
         let n = CGFloat(cats.count)
         let a = size(cat(Int(rot.rounded(.down)))), b = size(cat(Int(rot.rounded(.up)))), t = rot - rot.rounded(.down)
-        let radius = a.radius + (b.radius - a.radius) * t
+        let radius = a.radius + (b.radius - a.radius) * t, step = a.step + (b.step - a.step) * t
+        let side = 1.31 / step      // 转过 75° 就只剩一条边了
         var persp = CATransform3DIdentity
         persp.m34 = -1 / max(900, (a.w + (b.w - a.w) * t) * 5)
         // 细长屏：正中那张往上提，停在第一部时上面不空一大块；上一部仍露出半截
         let ha = a.h + (b.h - a.h) * t
-        let mid = CGPoint(x: region.midX, y: min(region.midY - 12, region.minY + ha * 0.5 + max(24, region.height * 0.1)))
+        var mid = CGPoint(x: region.midX, y: min(region.midY - 12, region.minY + ha * 0.5 + max(24, region.height * 0.1)))
+        // 缩小后往下看过几部，正中那排就回到中间，上下都有片
+        if zoom < 1 {
+            let sa = scr[cat(Int(rot.rounded(.down)))] ?? 0, sb = scr[cat(Int(rot.rounded(.up)))] ?? 0
+            let down = min(1, max(0, (sa + (sb - sa) * t) / 3)) * min(1, (1 - zoom) / 0.3)
+            mid.y += (region.midY - 12 - mid.y) * down
+        }
         var keep = Set<Slot>()
-        for k in Int((rot - 2.2).rounded(.up))...Int((rot + 2.2).rounded(.down)) {
+        for k in Int((rot - side).rounded(.up))...Int((rot + side).rounded(.down)) {
             let d = CGFloat(k) - rot
             // 分类不够一圈时，同一个分类别在两边各出现一次
-            guard cats.count >= 5 || (d > -n / 2 && d <= n / 2) else { continue }
+            guard d > -n / 2 && d <= n / 2 else { continue }
             let id = cat(k), z = size(id), s = scr[id] ?? 0
             let count = lists[id]?.count ?? 4       // 还没拉到：先摆几张空的
             guard count > 0 else { continue }
-            let angle = d * Self.step, face = max(0, cos(angle))
+            let angle = d * step, face = max(0, cos(angle))
             // 侧到只剩一条边的不画，否则是一道锯齿黑线
             guard face > 0.26 else { continue }
             let reach = bounds.height * 0.7 / z.pitch
-            let r0 = max(0, Int((s - reach).rounded(.down))), r1 = min(count - 1, Int((s + reach).rounded(.up)))
+            let c = s - d * 0.24
+            let r0 = max(0, Int((c - reach).rounded(.down))), r1 = min(count - 1, Int((c + reach).rounded(.up)))
             guard r0 <= r1 else { continue }
             for r in r0...r1 {
                 let slot = Slot(col: k, row: r)
@@ -216,6 +258,32 @@ final class HGTowerView: UIView {
         }
         for (s, t) in tiles where !keep.contains(s) { recycle(t); tiles[s] = nil }
         arrangeNames()
+        placeVideo()
+        report()
+        let most = max(2, Int(side.rounded(.up)))
+        if most != span { span = most; DispatchQueue.main.async { self.onSpan(most) } }
+    }
+
+    private func report() {
+        let now = axis != nil || turning != nil || !sliding.isEmpty || pinching
+        guard now != moving else { return }
+        moving = now
+        DispatchQueue.main.async { self.onMove(now) }
+    }
+
+    // MARK: 封面里的预览
+
+    func setVideo(_ p: AVPlayer?, id: String?) {
+        guard p !== video || id != videoID else { return }
+        video = p; videoID = id
+        placeVideo()
+    }
+    private func placeVideo() {
+        // 同一部可能在好几个分类里：只放在正中那列的那张上
+        let to = video == nil ? nil : tiles.first { $0.key.col == col && $0.value.itemID == videoID }?.value
+        if playingTile !== to { playingTile?.play(nil) }
+        playingTile = to
+        to?.play(video)
     }
 
     private func arrangeNames() {
@@ -274,7 +342,7 @@ final class HGTowerView: UIView {
         let id = cat(s.col), z = size(id)
         t.onActivate = { [weak self] in self?.choose(s) }
         let list = lists[id]
-        t.show(list.flatMap { $0.indices.contains(s.row) ? $0[s.row] : nil }, cellAspect: z.w / z.h)
+        t.show(list.flatMap { $0.indices.contains(s.row) ? $0[s.row] : nil }, cellAspect: z.w / z.h, px: z.w < 170 ? 420 : 760)
     }
 
     private func recycle(_ t: HGTowerTile) { t.clear(); t.isHidden = true; spare.append(t) }
@@ -310,6 +378,7 @@ final class HGTowerView: UIView {
         arrange()
         clicks()
         tell()
+        report()
         if turning == nil, sliding.isEmpty { stop() }
     }
 
@@ -363,6 +432,32 @@ final class HGTowerView: UIView {
         guard axis == nil, !cats.isEmpty else { return }
         let id = cat(col), s = scr[id] ?? 0
         if sliding[id] == nil, abs(s - s.rounded()) > 0.001 { slide(id, to: s, v: 0, w: 9) }
+        report()
+    }
+
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        guard !cats.isEmpty else { return }
+        switch g.state {
+        case .began:
+            // 第一根手指可能已经带着滑起来了：让它停下归位
+            pan.isEnabled = false; pan.isEnabled = true
+            pinching = true; stoppedAt = CACurrentMediaTime()
+            let r = widths(cat(col))
+            zoomFrom = min(zoom, max(1, r.cap / r.base))
+        case .changed:
+            let r = widths(cat(col)), top = max(1, r.cap / r.base), z = min(top, max(0.45, zoomFrom * g.scale))
+            if z != zoom, z == top || z == 0.45 { HGShelfHaptics.shared.tick() }
+            zoom = z
+            arrange()
+        case .ended, .cancelled, .failed:
+            pinching = false; stoppedAt = CACurrentMediaTime()
+            // 接近原来大小就吸回去
+            if abs(zoom - 1) < 0.06 { zoom = 1 }
+            UserDefaults.standard.set(Double(zoom), forKey: Self.zoomKey)
+            for (s, t) in tiles { fill(t, s) }
+            arrange(); tell()
+        default: break
+        }
     }
 
     @objc private func panned(_ g: UIPanGestureRecognizer) {
@@ -417,17 +512,19 @@ final class HGTowerView: UIView {
         if let s = hit?.key { choose(s) }
     }
 
-    /// 正中那张 → 详情；旁边的 → 转到正中
+    /// 点哪张放哪张；旁边的先转到正中
     private func choose(_ s: Slot) {
         let id = cat(s.col)
         guard let list = lists[id], list.indices.contains(s.row) else {
             if s.col != col { turn(to: s.col, v: 0) }
             return
         }
-        if s.col == col, Int((sliding[id]?.target ?? scr[id] ?? 0).rounded()) == s.row { onDetail(list[s.row]); return }
-        HGShelfHaptics.shared.tick()
-        slide(id, to: CGFloat(s.row), v: 0, w: 8)
-        if s.col != col { turn(to: s.col, v: 0) }
+        if s.col != col || Int((sliding[id]?.target ?? scr[id] ?? 0).rounded()) != s.row {
+            HGShelfHaptics.shared.tick()
+            slide(id, to: CGFloat(s.row), v: 0, w: 8)
+            if s.col != col { turn(to: s.col, v: 0) }
+        }
+        onPlay(list[s.row])
     }
 }
 
@@ -440,6 +537,9 @@ final class HGTowerTile: UIView {
     private var shown: (url: URL?, px: CGFloat) = (nil, 0)
     private var cellAspect: CGFloat = 1
     private var lit = false
+    private(set) var itemID: String?
+    private var screen: HGShelfVideo.PlayerView?
+    private weak var on: AVPlayer?
     var onActivate: () -> Void = {}
 
     override init(frame: CGRect) {
@@ -475,6 +575,7 @@ final class HGTowerTile: UIView {
         cover.frame = bounds
         empty.frame = bounds.insetBy(dx: 10, dy: 10)
         back.frame = bounds; front.frame = bounds; shade.frame = bounds
+        screen?.frame = bounds
         title.font = .systemFont(ofSize: min(17, max(13, bounds.width * 0.062)), weight: .semibold)
         title.frame = CGRect(x: 0, y: bounds.height + 7, width: bounds.width, height: 22)
     }
@@ -492,12 +593,33 @@ final class HGTowerTile: UIView {
         accessibilityTraits = f ? [.button, .selected] : .button
     }
 
-    func show(_ item: HGShelfItem?, cellAspect: CGFloat) {
+    /// 画面盖在封面上，出了首帧才淡入；nil = 撤掉，露回封面
+    func play(_ p: AVPlayer?) {
+        guard p !== on else { return }
+        on = p
+        accessibilityValue = p == nil ? nil : "预览中"
+        guard let p else {
+            guard let v = screen else { return }
+            screen = nil
+            UIView.animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { v.alpha = 0 } completion: { _ in v.removeFromSuperview() }
+            return
+        }
+        let v = screen ?? HGShelfVideo.PlayerView()
+        if screen == nil {
+            v.isUserInteractionEnabled = false; v.clipsToBounds = true; v.frame = bounds
+            cover.insertSubview(v, belowSubview: shade)
+            screen = v
+        }
+        v.attach(p)
+    }
+
+    func show(_ item: HGShelfItem?, cellAspect: CGFloat, px: CGFloat) {
+        itemID = item?.id
         title.text = item?.series.series_title
         empty.text = item?.series.series_title
         accessibilityLabel = item?.series.series_title ?? "载入中"
         self.cellAspect = cellAspect
-        load(item?.series.coverURL, 760)
+        load(item?.series.coverURL, px)
     }
     /// 停在正中的那张换清楚的图；其余只用小图，滑起来不占内存
     func sharpen() { load(shown.url, 1350) }
@@ -530,10 +652,10 @@ final class HGTowerTile: UIView {
         back.image = odd ? img : nil
     }
 
-    func clear() { job?.cancel(); job = nil; shown = (nil, 0); set(nil) }
+    func clear() { play(nil); itemID = nil; job?.cancel(); job = nil; shown = (nil, 0); set(nil) }
 }
 
-/// NAS 电影没有详情页：点正中那张弹这张简介
+/// NAS 电影没有详情页：点胶囊上的「详情」弹这张简介
 struct HGTowerInfo: View {
     let item: HGShelfItem
     let play: () -> Void

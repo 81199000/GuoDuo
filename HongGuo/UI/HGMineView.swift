@@ -899,7 +899,7 @@ struct HGMineSettings: View {
             } header: { Text("外观") } footer: {
                 Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
                      : homeStyle == HGHomeStyle.shelf.rawValue ? "专辑：一排影碟盒左右翻，点中间那盒播放；底部胶囊切换继续观看 / 我的追剧 / 各榜单。"
-                     : homeStyle == HGHomeStyle.wall.rawValue ? "片塔：上下滑挑片，左右滑转到别的分类；点正中的封面看详情，点顶上的分类名列出全部。"
+                     : homeStyle == HGHomeStyle.wall.rawValue ? "片塔：上下滑挑片，左右滑转到别的分类；停下来自动预览，点封面播放；双指捏合放大缩小，底部胶囊能静音、关自动播放、看详情。"
                      : "奈飞：大海报 + 一行一个榜单，横着滑。")
             }
             .listRowBackground(HGTheme.groupedRow)

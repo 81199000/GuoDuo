@@ -198,6 +198,8 @@ struct HGShelfHome: View {
     /// 片塔每一列看到第几部
     @State private var wallRows: [String: Int] = [:]
     @State private var wallInfo: HGShelfItem?
+    @State private var wallMoving = false
+    @State private var wallSpan = 2
     @State private var model = HGHomeModel.shared
     @State private var library = HGLibrary.shared
     @State private var preview = HGShelfPreview.shared
@@ -313,7 +315,7 @@ struct HGShelfHome: View {
         return items[selected]
     }
     /// 停稳才有值：拖动中 / 没数据 = nil（片段预览、统计都等停稳再拉）
-    private var settledID: String? { dragOrigin == nil ? selectedItem?.id : nil }
+    private var settledID: String? { dragOrigin == nil && !wallMoving ? selectedItem?.id : nil }
 
     var body: some View {
         GeometryReader { geo in
@@ -446,52 +448,42 @@ struct HGShelfHome: View {
 
     // MARK: 旋转片塔
 
-    /// 竖着用：塔在上、片名和播放在底下一条；横着用：塔在左、信息在右；半折叠：塔在上半屏、信息在下半屏
+    /// 横竖都一样：塔占满，底下一条胶囊；半折叠：塔在上半屏，简介和胶囊在下半屏
     @ViewBuilder private func wallStage(size: CGSize, safe: EdgeInsets, crease: (top: CGFloat, bottom: CGFloat)?) -> some View {
         let nav = HGNavPlacement.reserve(left: capsuleLeft)
         let x0 = capsuleLeft ? nav : max(8, safe.leading), x1 = size.width - (capsuleLeft ? 12 : nav)
-        let side = crease == nil && size.width > size.height * 1.15 && size.width >= 640
         let headerY = max(safe.top, 14) + 24
         let top = headerY + 26
-        let towerW = side ? (x1 - x0) * 0.62 : x1 - x0
         let barY = size.height - dockH - max(6, dockBottom - safe.bottom)
-        let region = CGRect(x: x0, y: top, width: towerW, height: (crease?.top ?? (side ? size.height - 4 : barY - 6)) - top)
+        let region = CGRect(x: x0, y: top, width: x1 - x0, height: (crease?.top ?? barY - 6) - top)
         let i = categoryIndex, n = categories.count
-        let near = Set((-2...2).map { categories[((i + $0) % n + n) % n] })
+        let near = Set((-wallSpan...wallSpan).map { categories[((i + $0) % n + n) % n] })
         let lists = Dictionary(uniqueKeysWithValues: near.compactMap { c in items(for: c).map { (c.id, $0) } })
         HGTower(categories: categories, current: category.id, lists: lists, region: region, headerY: headerY,
                 onTurn: { categoryID = $0 },
                 onSettle: { id, r in wallRows[id] = r; if id == category.id { position = CGFloat(r) } },
                 onNeedMore: { loadMoreIfNeeded(at: (items?.count ?? 0) - 1) },
-                onDetail: wallDetail, onPick: { setDock(true) })
+                onPlay: { it in Task { await play(it) } }, onPick: { setDock(true) },
+                onMove: { wallMoving = $0 },
+                onSpan: { wallSpan = $0; preloadHeads(all: false) },
+                video: preview.player ?? preview.linger, videoID: preview.id ?? preview.lingerID)
             .frame(width: size.width, height: (crease?.top ?? size.height + safe.bottom))
-            .mask {
-                // 横着用时右边淡进信息栏
-                if side {
-                    LinearGradient(stops: [.init(color: .black, location: (region.maxX - 30) / size.width),
-                                           .init(color: .clear, location: (region.maxX + 14) / size.width)], startPoint: .leading, endPoint: .trailing)
-                } else { Color.black }
-            }
         if let list = items, list.isEmpty {
             emptyState.frame(width: region.width, height: region.height).offset(x: region.minX, y: region.minY)
         }
         if let it = selectedItem {
-            if side {
-                wallPanel(it, center: false).frame(width: x1 - region.maxX - 26, height: size.height - 40, alignment: .leading)
-                    .offset(x: region.maxX + 18, y: 20)
-            } else if let crease {
-                wallPanel(it, center: true).frame(width: x1 - x0 - 24, height: size.height - crease.bottom - 20, alignment: .top)
+            if let crease {
+                wallPanel(it).frame(width: x1 - x0 - 24, height: max(0, barY - crease.bottom - 22), alignment: .top).clipped()
                     .offset(x: x0 + 12, y: crease.bottom + 14)
-            } else {
-                wallBar(it).frame(width: min(x1 - x0 - 8, 560), height: dockH)
-                    .frame(width: x1 - x0).offset(x: x0, y: barY)
             }
+            let w = min(x1 - x0 - 8, 560)
+            wallBar(it, w: w).frame(width: w, height: dockH).frame(width: x1 - x0).offset(x: x0, y: barY)
         }
         if dockOpen {
             Color.black.opacity(0.45).frame(width: size.width, height: size.height + safe.bottom).contentShape(Rectangle())
                 .onTapGesture { setDock(false) }.transition(.opacity)
-            wallPicker(w: min(towerW - 8, 520), h: min(size.height - top - 12, 520))
-                .frame(width: towerW).offset(x: x0, y: top)
+            wallPicker(w: min(x1 - x0 - 8, 520), h: min(size.height - top - 12, 520))
+                .frame(width: x1 - x0).offset(x: x0, y: top)
                 .transition(.opacity.combined(with: .offset(y: -14)))
         }
     }
@@ -510,17 +502,30 @@ struct HGShelfHome: View {
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.2), lineWidth: 0.8).allowsHitTesting(false))
     }
 
-    private func wallBar(_ it: HGShelfItem) -> some View {
-        HStack(spacing: 10) {
+    /// 左边跟专辑胶囊一样两颗圆钮，中间片名，右边进详情；播放直接点封面
+    private func wallBar(_ it: HGShelfItem, w: CGFloat) -> some View {
+        let btn: CGFloat = w < 380 ? 36 : 42
+        let sub = it.series.upcoming == true ? "待上线" : it.subtitle.isEmpty ? "点封面播放" : it.subtitle
+        return HStack(spacing: w < 380 ? 7 : 10) {
+            dockButton(size: btn, sound ? "speaker.wave.2.fill" : "speaker.slash.fill", on: sound, id: "hg.shelf.sound",
+                       label: sound ? "出声" : "静音") { sound.toggle() }
+            dockButton(size: btn, autoplay ? "play.rectangle.fill" : "play.slash.fill", on: autoplay, id: "hg.shelf.autoplay",
+                       label: autoplay ? "自动播放开" : "自动播放关") { autoplay.toggle() }
+            Rectangle().fill(.white.opacity(0.14)).frame(width: 0.7, height: 28)
             VStack(alignment: .leading, spacing: 3) {
-                Text(it.series.series_title).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
-                Text(it.subtitle.isEmpty ? "再点封面看详情" : it.subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                Text(it.series.series_title).font(.system(size: w < 380 ? 15 : 17, weight: .bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                Text(sub).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if it.external == nil, !offlineMode { wallHeart(it) }
-            wallPlay(it)
+            if busy { ProgressView().controlSize(.small).tint(.white) }
+            if w >= 440, it.external == nil, !offlineMode { wallHeart(it) }
+            Button { preview.cancel(); wallDetail(it) } label: {
+                Text("详情").font(.system(size: 15, weight: .bold)).fixedSize().foregroundStyle(.black.opacity(0.88))
+                    .padding(.horizontal, w < 380 ? 13 : 17).frame(height: btn).background(Capsule().fill(HGShelfFont.gold)).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("hg.tower.detail")
         }
-        .padding(.leading, 18).padding(.trailing, 11)
+        .padding(.horizontal, w < 380 ? 10 : 12)
         .frame(maxHeight: .infinity)
         .background { Color.clear.hgGlassPill(dockH / 2).overlay(Capsule().fill(.black.opacity(0.35))) }
         .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 0.8).allowsHitTesting(false))
@@ -531,48 +536,23 @@ struct HGShelfHome: View {
         it.external == nil && it.series.source == .hongguo && !offlineMode ? infos[it.id]?.intro : it.series.description
     }
 
-    private func wallPanel(_ it: HGShelfItem, center: Bool) -> some View {
+    /// 半折叠时下半屏的简介；按钮都在胶囊上
+    private func wallPanel(_ it: HGShelfItem) -> some View {
         let info = infos[it.id]
         let list = seasons[it.id] ?? []
-        return VStack(alignment: center ? .center : .leading, spacing: 11) {
-            if !center { Spacer(minLength: 0) }
+        return VStack(spacing: 11) {
             Text(it.series.series_title).font(HGShelfFont.brush(32)).foregroundStyle(HGShelfFont.gold)
-                .shadow(color: .black.opacity(0.6), radius: 3, y: 1).lineLimit(center ? 1 : 2).minimumScaleFactor(0.6)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 1).lineLimit(1).minimumScaleFactor(0.6)
             if it.external == nil { stats(it, info: info) }
-            let tags = info?.tags?.prefix(3).joined(separator: " · ") ?? ""
-            if !tags.isEmpty || !it.subtitle.isEmpty {
-                Text(tags.isEmpty ? it.subtitle : tags).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            if let tags = info?.tags?.prefix(3).joined(separator: " · "), !tags.isEmpty {
+                Text(tags).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
             }
             if let d = wallIntro(it), !d.isEmpty {
-                Text(d).font(.system(size: 14)).lineSpacing(4).foregroundStyle(.white.opacity(0.72)).lineLimit(center ? 3 : 6)
+                Text(d).font(.system(size: 14)).lineSpacing(4).foregroundStyle(.white.opacity(0.72)).lineLimit(3)
             }
-            if list.count > 1 { seasonBar(list, current: it.id, leading: !center) }
-            HStack(spacing: 10) {
-                wallPlay(it)
-                if it.external == nil, !offlineMode { wallHeart(it) }
-                Button { wallDetail(it) } label: {
-                    Text("详情").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 16).frame(height: 44)
-                        .background(Capsule().fill(.white.opacity(0.14)))
-                }
-                .buttonStyle(.plain).accessibilityIdentifier("hg.tower.detail")
-            }
-            .padding(.top, 4)
-            Spacer(minLength: 0)
+            if list.count > 1 { seasonBar(list, current: it.id) }
         }
         .animation(.easeOut(duration: 0.2), value: it.id)
-    }
-
-    private func wallPlay(_ it: HGShelfItem) -> some View {
-        let soon = it.series.upcoming == true
-        return Button { Task { await play(it) } } label: {
-            HStack(spacing: 6) {
-                if !soon { Image(systemName: "play.fill").font(.system(size: 13, weight: .bold)).opacity(busy ? 0 : 1).overlay { if busy { ProgressView().controlSize(.small).tint(.black) } } }
-                Text(soon ? "待上线" : it.resume != nil ? "续播" : "播放").font(.system(size: 16, weight: .bold)).fixedSize()
-            }
-            .foregroundStyle(.black.opacity(soon ? 0.5 : 0.88)).padding(.horizontal, 17).frame(height: 44)
-            .background(Capsule().fill(HGShelfFont.gold)).opacity(soon ? 0.6 : 1)
-        }
-        .buttonStyle(.plain).disabled(soon).accessibilityIdentifier("hg.tower.play")
     }
 
     private func wallHeart(_ it: HGShelfItem) -> some View {
@@ -1096,7 +1076,7 @@ struct HGShelfHome: View {
     /// 胶囊要露头牌封面：当前分类左右两个（横拖马上看到），拉开时全部
     private func preloadHeads(all: Bool) {
         let list = categories, n = list.count, i = categoryIndex
-        let pick = all ? list : (wall ? [1, -1, 2, -2] : [1, -1]).map { list[((i + $0) % n + n) % n] }
+        let pick = all ? list : (wall ? (1...wallSpan).flatMap { [$0, -$0] } : [1, -1]).map { list[((i + $0) % n + n) % n] }
         for c in pick {
             if case let .rank(zone, board) = c.kind, model.rows["\(zone)|\(board)"] == nil {
                 Task { await model.load(zone, board) }
@@ -1150,7 +1130,7 @@ struct HGShelfHome: View {
 
     /// 停在一盒上就开始放（不再额外等：取详情、片源、缓冲本身就要时间）；续播的从断点放
     private func autoPreview() async {
-        guard !wall, autoplay, let it = selectedItem, it.external == nil, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
+        guard autoplay, let it = selectedItem, it.external == nil, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
         // 从播放页退回来：盒面已经接回了那台播放器在放，别重来
         if preview.isPlaying(it.id) || preview.awaitingReturn { return }
         preview.cancel()
@@ -1203,12 +1183,12 @@ struct HGShelfHome: View {
         preview.cancel()   // 等详情期间盒面可能又起播了，进播放页前再停一次
         if shared != nil, local != nil, d.episodes[idx].vid != shared?.vid { shared = nil }
         // 从这里起到播放器交回来，盒面都别自己另起一段（否则退出时先从旧断点放一下，再跳到播放页停下的地方）
-        preview.awaitingReturn = !wall
+        preview.awaitingReturn = true
         if category.kind == .continueWatching {
             heldOrder = continueItems.map(\.series_id)
             Task { try? await Task.sleep(for: .seconds(1.2)); heldOrder = [] }
         }
-        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared, fromShelf: !wall)
+        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared, fromShelf: true)
     }
 }
 
