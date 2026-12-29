@@ -33,6 +33,7 @@ struct HongGuoApp: App {
             UserDefaults.standard.set(true, forKey: "hg.home.style.migrated.v2")
         }
         DTVApp.migrate()
+        HGSideDanmaku.migrate()
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
         HGCore.startHotUpdate() // 取源核心热更新：dl.oneduo.app 有验签通过的新 hgcore.js 就换上，不用发新版
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
