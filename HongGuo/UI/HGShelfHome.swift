@@ -198,7 +198,7 @@ struct HGShelfHome: View {
     /// 片塔每一列看到第几部
     /// 从分类列表里点选过几次：点选的从第一部看起，左右转过去的停在那一列自己的位置
     @State private var wallTop = 0
-    @State private var wallInfo: HGShelfItem?
+    @State private var detailInfo: HGShelfItem?
     @State private var wallMoving = false
     @State private var wallSpan = 2
     /// 比露出来的多备两列，甩过去就有封面
@@ -446,7 +446,7 @@ struct HGShelfHome: View {
         .navigationDestination(item: $openVod) { HGVodDetail(item: $0) }
         .navigationDestination(item: $openNAS) { HGJellyfinEpisodes(series: $0) }
         .alert("放不了", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("好") {} } message: { Text(note ?? "") }
-        .sheet(item: $wallInfo) { it in HGTowerInfo(item: it) { Task { await play(it) } } }
+        .sheet(item: $detailInfo) { it in HGTowerInfo(item: it) { Task { await play(it) } } }
         .hgPresentsPlayer($playing)
         .accessibilityIdentifier("hg.shelf")
     }
@@ -506,11 +506,11 @@ struct HGShelfHome: View {
         .animation(.easeOut(duration: 0.2), value: it.id)
     }
 
-    private func wallDetail(_ it: HGShelfItem) {
+    private func openDetail(_ it: HGShelfItem) {
         switch it.external {
         case nil: openSeries = it.series
         case .vod(let v)?: openVod = v
-        case .nas(let i)?: if i.isSeries { openNAS = i } else { wallInfo = it }
+        case .nas(let i)?: if i.isSeries { openNAS = i } else { detailInfo = it }
         }
     }
 
@@ -809,8 +809,8 @@ struct HGShelfHome: View {
                 VStack(alignment: .trailing, spacing: 3) {
                     Image(systemName: dockOpen ? "chevron.down" : "chevron.up")
                         .font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.7))
-                    // 片塔窄屏多了「详情」，页码让位给分类名
-                    if !(wall && narrow) {
+                    // 窄屏放不下，页码让位给分类名
+                    if !narrow {
                         Text("\(categoryIndex + 1)/\(all.count)")
                             .font(.system(size: 10, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.5))
                             .fixedSize()
@@ -848,17 +848,17 @@ struct HGShelfHome: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(c.title), \(categoryIndex + 1)/\(all.count)")
             .accessibilityIdentifier("hg.shelf.category")
-            // 片塔点封面是播放，详情从这里进
-            if wall, let it = selectedItem {
-                Button { preview.cancel(); setDock(false); wallDetail(it) } label: {
+            // 专辑、片塔点封面都是播放，详情从这里进
+            if let it = selectedItem {
+                Button { preview.cancel(); setDock(false); openDetail(it) } label: {
                     Text("详情").font(.system(size: narrow ? 14 : 15, weight: .bold)).fixedSize().foregroundStyle(.black.opacity(busy ? 0 : 0.88))
                         .overlay { if busy { ProgressView().controlSize(.small).tint(.black) } }
                         .padding(.horizontal, narrow ? 11 : 17).frame(height: btn).background(Capsule().fill(HGShelfFont.gold)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("hg.tower.detail")
+                .buttonStyle(.plain).accessibilityIdentifier("hg.shelf.detail")
             }
         }
-        .padding(.leading, narrow ? 8 : 10).padding(.trailing, wall ? (narrow ? 8 : 12) : narrow ? 14 : 18)
+        .padding(.leading, narrow ? 8 : 10).padding(.trailing, selectedItem == nil ? (narrow ? 14 : 18) : narrow ? 8 : 12)
     }
 
     private func dockButton(size: CGFloat = 42, _ icon: String, on: Bool, id: String, label: String, action: @escaping () -> Void) -> some View {

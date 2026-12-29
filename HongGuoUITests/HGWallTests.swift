@@ -4,19 +4,19 @@ import XCTest
 @MainActor
 final class HGWallTests: XCTestCase {
     private func shot(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
-    private func launch(_ category: String, zoom: String = "1") -> XCUIApplication {
+    private func launch(_ category: String, zoom: String = "1", style: String = "wall") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["HG_START_TAB"] = "discover"
         app.launchEnvironment["HG_GESTURE_GUIDE"] = "0"
-        app.launchArguments += ["-hg.home.style.v1", "wall", "-hg.home.style.migrated.v2", "YES", "-hg.offline.mode", "NO"]
+        app.launchArguments += ["-hg.home.style.v1", style, "-hg.home.style.migrated.v2", "YES", "-hg.offline.mode", "NO"]
         app.launchArguments += ["-hg.tower.zoom", zoom]
         // 启动参数会盖住之后选的分类，所以只在给了的时候传
         if !category.isEmpty { app.launchArguments += ["-hg.shelf.category", category] }
         app.launch()
         let ok = app.buttons["知道了"].firstMatch
         if ok.waitForExistence(timeout: 8) { ok.tap(); _ = ok.waitForNonExistence(timeout: 5) }
-        XCTAssertTrue(app.buttons[category.isEmpty ? "hg.tower.category" : "hg.tower.detail"].firstMatch.waitForExistence(timeout: 40), "塔上没有片")
+        XCTAssertTrue(app.buttons[category.isEmpty ? "hg.tower.category" : "hg.shelf.detail"].firstMatch.waitForExistence(timeout: 40), "塔上没有片")
         sleep(4)
         return app
     }
@@ -160,7 +160,7 @@ final class HGWallTests: XCTestCase {
         auto.tap(); previewing(app, true, "重新打开没放")
         focused(app).tap(); waitPlaying(app); shot("21-player")
         closePlayer(app); previewing(app, true, "退回来没接着放", timeout: 10); shot("22-back")
-        XCTAssertTrue(app.buttons["hg.tower.detail"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["hg.shelf.detail"].firstMatch.isHittable)
     }
 
     func testPinch() {
@@ -182,9 +182,24 @@ final class HGWallTests: XCTestCase {
 
     func testDetail() {
         let app = launch("hot")
-        app.buttons["hg.tower.detail"].firstMatch.tap(); sleep(4); shot("7-detail")
+        app.buttons["hg.shelf.detail"].firstMatch.tap(); sleep(4); shot("7-detail")
         XCTAssertFalse(app.descendants(matching: .any)["hg.player.surface"].firstMatch.exists, "点详情就播了")
-        XCTAssertFalse(app.buttons["hg.tower.detail"].firstMatch.isHittable, "没进详情")
+        XCTAssertFalse(app.buttons["hg.shelf.detail"].firstMatch.isHittable, "没进详情")
+    }
+
+    /// 专辑用的是同一颗胶囊：横竖屏都有「详情」，点了进详情不播放；分类照样能点开选
+    func testShelfDetail() {
+        let app = launch("hot", style: "shelf")
+        let detail = app.buttons["hg.shelf.detail"].firstMatch, dock = app.descendants(matching: .any)["hg.shelf.category"].firstMatch
+        shot("50-shelf")
+        dock.tap(); sleep(1); shot("51-shelf-open")
+        XCTAssertTrue(app.buttons["hg.shelf.pick.comic"].firstMatch.isHittable, "分类没展开"); dock.tap(); sleep(1)
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(5); shot("52-shelf-landscape")
+        XCTAssertTrue(detail.isHittable, "横屏点不到详情")
+        XCUIDevice.shared.orientation = .portrait; sleep(4)
+        detail.tap(); sleep(4); shot("53-shelf-detail")
+        XCTAssertFalse(app.descendants(matching: .any)["hg.player.surface"].firstMatch.exists, "点详情就播了")
+        XCTAssertFalse(detail.isHittable, "没进详情")
     }
 
     /// 各种屏幕横竖各一张
@@ -192,10 +207,10 @@ final class HGWallTests: XCTestCase {
         let app = launch("hot")
         shot("8-portrait")
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(4); shot("9-landscape")
-        XCTAssertTrue(app.buttons["hg.tower.detail"].firstMatch.isHittable, "横屏点不到详情")
+        XCTAssertTrue(app.buttons["hg.shelf.detail"].firstMatch.isHittable, "横屏点不到详情")
         XCTAssertTrue(focused(app).isHittable)
         XCUIDevice.shared.orientation = .portrait; sleep(3)
-        XCTAssertTrue(app.buttons["hg.tower.detail"].firstMatch.isHittable, "转回来点不到详情")
+        XCTAssertTrue(app.buttons["hg.shelf.detail"].firstMatch.isHittable, "转回来点不到详情")
     }
 
     /// 横封面为主的 NAS 影库（先跑过 HGVodSourceTests/test4NAS）：TEST_RUNNER_HG_WALL_CATEGORY=分类编号
@@ -203,7 +218,7 @@ final class HGWallTests: XCTestCase {
         guard let c = ProcessInfo.processInfo.environment["HG_WALL_CATEGORY"] else { throw XCTSkip("没给 HG_WALL_CATEGORY") }
         let app = launch(c)
         shot("12-nas")
-        app.buttons["hg.tower.detail"].firstMatch.tap(); sleep(3); shot("13-nas-info")
+        app.buttons["hg.shelf.detail"].firstMatch.tap(); sleep(3); shot("13-nas-info")
         app.buttons["播放"].firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any)["hg.player.surface"].firstMatch.waitForExistence(timeout: 25), "没进播放页")
     }
