@@ -193,6 +193,10 @@ struct HGShelfGeometry: Equatable {
 // MARK: - 首页
 
 struct HGShelfHome: View {
+    /// true = 封面墙：同样的分类和播放，盒子换成满屏封面
+    var wall = false
+    @AppStorage("hg.wall.level") private var wallLevel = 1
+    @State private var wander = false
     @State private var model = HGHomeModel.shared
     @State private var library = HGLibrary.shared
     @State private var preview = HGShelfPreview.shared
@@ -334,6 +338,8 @@ struct HGShelfHome: View {
                 if let items {
                     if items.isEmpty {
                         emptyState.frame(width: size.width, height: g.center.y + g.h / 2)
+                    } else if wall {
+                        wallStage(items, size: size, safe: geo.safeAreaInsets)
                     } else {
                         HGShelfStage(position: position, items: items, geo: g,
                                      video: preview.player ?? preview.linger, videoID: preview.id ?? preview.lingerID)
@@ -366,8 +372,8 @@ struct HGShelfHome: View {
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .contentShape(Rectangle())
-            .gesture(drag(g))
-            .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location, g: g) })
+            .gesture(drag(g), isEnabled: !wall)
+            .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location, g: g) }, isEnabled: !wall)
             .overlay {
                 if dockOpen {
                     Color.black.opacity(0.35).contentShape(Rectangle())
@@ -429,6 +435,32 @@ struct HGShelfHome: View {
         .alert("放不了", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("好") {} } message: { Text(note ?? "") }
         .hgPresentsPlayer($playing)
         .accessibilityIdentifier("hg.shelf")
+    }
+
+    // MARK: 封面墙
+
+    private func wallStage(_ items: [HGShelfItem], size: CGSize, safe: EdgeInsets) -> some View {
+        HGWall(key: category.id, items: items, wander: wander, level: $wallLevel,
+               insets: UIEdgeInsets(top: max(safe.top, 20) + 6, left: safe.leading + 10, bottom: dockBottom + dockH + 34 + safe.bottom, right: safe.trailing + 10),
+               onSettle: { position = CGFloat($0) },
+               onNeedMore: { loadMoreIfNeeded(at: items.count - 1) },
+               open: { await play($0) }, menu: wallMenu)
+            .frame(width: size.width, height: size.height + safe.bottom)
+            // 状态栏底下压暗，时间电量看得清
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: max(safe.top, 20) + 24).allowsHitTesting(false)
+            }
+    }
+
+    private func wallMenu(_ it: HGShelfItem) -> [UIAction] {
+        var out: [UIAction] = []
+        if it.series.upcoming != true { out.append(UIAction(title: "播放", image: UIImage(systemName: "play.fill")) { _ in Task { await play(it) } }) }
+        guard it.external == nil, !offlineMode else { return out }
+        out.append(UIAction(title: "详情", image: UIImage(systemName: "info.circle")) { _ in openSeries = it.series })
+        let on = library.isFavorite(it.series.id)
+        out.append(UIAction(title: on ? "取消追剧" : "追剧", image: UIImage(systemName: on ? "heart.slash" : "heart")) { _ in library.toggleFavorite(it.series) })
+        return out
     }
 
     // MARK: 横屏右栏：片名（点了播放）/ 热度 / 标签 / 简介 / 选季，竖着居中；左右滑 = 翻专辑
@@ -695,10 +727,16 @@ struct HGShelfHome: View {
         let all = categories
         let btn: CGFloat = narrow ? 34 : 42
         return HStack(spacing: narrow ? 6 : 10) {
+            if wall {
+                dockButton(size: btn, ["square.grid.4x3.fill", "square.grid.3x3.fill", "square.grid.2x2.fill"][min(2, max(0, wallLevel))], on: false, id: "hg.wall.level",
+                           label: "封面大小：\(["密铺", "中图", "大图"][min(2, max(0, wallLevel))])") { wallLevel = (wallLevel + 1) % HGWallView.levels }
+                dockButton(size: btn, "hand.draw.fill", on: wander, id: "hg.wall.wander", label: wander ? "随便逛逛开" : "随便逛逛") { wander.toggle() }
+            } else {
             dockButton(size: btn, sound ? "speaker.wave.2.fill" : "speaker.slash.fill", on: sound, id: "hg.shelf.sound",
                        label: sound ? "出声" : "静音") { sound.toggle() }
             dockButton(size: btn, autoplay ? "play.rectangle.fill" : "play.slash.fill", on: autoplay, id: "hg.shelf.autoplay",
                        label: autoplay ? "自动播放开" : "自动播放关") { autoplay.toggle() }
+            }
             Rectangle().fill(.white.opacity(0.14)).frame(width: 0.7, height: 28)
             HStack(spacing: narrow ? 8 : 10) {
                 // 圆窗：头牌封面的上半截局部
@@ -955,7 +993,8 @@ struct HGShelfHome: View {
     }
 
     private func loadTint() async {
-        guard let url = selectedItem?.series.coverURL else { return }
+        guard let cover = selectedItem?.series.coverURL else { return }
+        let url = wall ? HGJellyfin.small(cover) : cover
         try? await Task.sleep(for: .milliseconds(120))   // 连翻时只取停下来那盒
         if let c = await HGHeroTint.color(url), !Task.isCancelled {
             withAnimation(.easeInOut(duration: 0.6)) { tint = c; HGShelfTint.shared.color = c }
@@ -980,7 +1019,7 @@ struct HGShelfHome: View {
 
     /// 停在一盒上就开始放（不再额外等：取详情、片源、缓冲本身就要时间）；续播的从断点放
     private func autoPreview() async {
-        guard autoplay, let it = selectedItem, it.external == nil, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
+        guard !wall, autoplay, let it = selectedItem, it.external == nil, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
         // 从播放页退回来：盒面已经接回了那台播放器在放，别重来
         if preview.isPlaying(it.id) || preview.awaitingReturn { return }
         preview.cancel()
@@ -998,14 +1037,15 @@ struct HGShelfHome: View {
             guard let site = HGVodStore.shared.site(v.site) else { return }
             do {
                 let full = try await HGVodAPI.detail(v, site: site)
+                if Task.isCancelled { return }
                 guard let l = full.lines.first else { return }
                 if full.lines.contains(where: { $0.episodes.count > 1 }) { openVod = full } else { HGExternalPlayback.vod(full, line: l, episode: 0) }
-            } catch { note = v.indirect ? HGVodError.indirect.localizedDescription : error.localizedDescription }
+            } catch where Task.isCancelled {} catch { note = v.indirect ? HGVodError.indirect.localizedDescription : error.localizedDescription }
         }
     }
 
     private func play(_ it: HGShelfItem) async {
-        guard !busy, it.series.upcoming != true else { return }
+        guard wall || !busy, it.series.upcoming != true else { return }
         busy = true; defer { busy = false }
         if let e = it.external { await playExternal(e); return }
         // 盒面正在放这部：记下放到哪一集哪一秒，点进去接着放，不从头来
@@ -1014,6 +1054,7 @@ struct HGShelfHome: View {
         let local = offlineMode ? offline.detail(it.series.id) : nil
         var fetched = local
         if fetched == nil { fetched = try? await HGAPI.detail(it.series.id) }
+        if Task.isCancelled { return }   // 封面墙等的时候点空白处取消了
         guard let d = fetched, !d.episodes.isEmpty else {
             if let h = handoff { h.0.player.pause(); h.0.player.replaceCurrentItem(with: nil) }
             openSeries = it.series; return
@@ -1033,12 +1074,12 @@ struct HGShelfHome: View {
         preview.cancel()   // 等详情期间盒面可能又起播了，进播放页前再停一次
         if shared != nil, local != nil, d.episodes[idx].vid != shared?.vid { shared = nil }
         // 从这里起到播放器交回来，盒面都别自己另起一段（否则退出时先从旧断点放一下，再跳到播放页停下的地方）
-        preview.awaitingReturn = true
+        preview.awaitingReturn = !wall
         if category.kind == .continueWatching {
             heldOrder = continueItems.map(\.series_id)
             Task { try? await Task.sleep(for: .seconds(1.2)); heldOrder = [] }
         }
-        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared, fromShelf: true)
+        playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared, fromShelf: !wall)
     }
 }
 

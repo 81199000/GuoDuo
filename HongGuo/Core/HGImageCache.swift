@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CryptoKit
+import ImageIO
 
 /// 封面 / 头像缓存。
 /// AsyncImage 每次出现都先显示占位、再走网络/URLCache 解码一遍，翻回来就是一闪一闪重新加载。
@@ -82,6 +83,40 @@ final class HGImageCache: @unchecked Sendable {
         let img = await task.value
         lock.lock(); inflight[k] = nil; lock.unlock()
         return img
+    }
+
+    // MARK: 小图（封面墙）
+
+    private func thumbKey(_ url: URL, _ longest: CGFloat) -> NSString { "\(key(url))@\(Int(longest))" as NSString }
+    func cachedThumb(_ url: URL, longest: CGFloat) -> UIImage? { memory.object(forKey: thumbKey(url, longest)) }
+
+    /// 只解码到最长边 longest 像素；跟原图共用一份磁盘缓存。滑走了（任务取消）就不再下
+    func thumb(_ url: URL, longest: CGFloat) async -> UIImage? {
+        let k = thumbKey(url, longest)
+        if let hit = memory.object(forKey: k) { return hit }
+        let file = directory.appendingPathComponent(key(url))
+        let work = Task.detached(priority: .userInitiated) { [self] () -> UIImage? in
+            var bytes = try? Data(contentsOf: url.isFileURL ? url : file)
+            if bytes != nil {
+                try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+            } else if !url.isFileURL {
+                var req = URLRequest(url: url)
+                req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+                if let (d, resp) = try? await session.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200, !d.isEmpty {
+                    bytes = d
+                    try? d.write(to: file, options: .atomic)
+                }
+            }
+            guard !Task.isCancelled, let bytes, let src = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longest
+                  ] as CFDictionary) else { return nil }
+            let img = UIImage(cgImage: cg)
+            memory.setObject(img, forKey: k, cost: cg.bytesPerRow * cg.height)
+            return img
+        }
+        return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
     }
 
     /// 清理：内存 + 磁盘全部
