@@ -174,6 +174,10 @@ struct HGPlayerScreen: View {
     @State private var userScale: CGFloat = 1
     @State private var edgeOffset: CGFloat = 0
     @State private var toast: String?
+    /// 这条提示要垫实底：会停好几秒、得让人读完的那种，弹幕从底下过时不能透上来
+    @State private var toastSolid = false
+    /// 久看提醒已经弹到第几次（进页面之前的不补弹）
+    @State private var careSeen = HGWatchCare.shared.firedCount
     @State private var heartBurst = false
     @State private var landscape = false
 
@@ -400,6 +404,8 @@ struct HGPlayerScreen: View {
         }
         .onChange(of: session.lockedBoost) { _, _ in restartLockBadgeTimer() }
         .onChange(of: sleepTimer.firedCount) { _, _ in flash("定时关闭：已暂停", seconds: 3) }
+        .onChange(of: HGWatchCare.shared.firedCount) { _, _ in showCareIfDue() }
+        .onChange(of: scenePhase) { _, _ in showCareIfDue() }
         .onChange(of: session.index, initial: true) { _, _ in prefetchLaterSeasons() }
         .onChange(of: clean) { _, v in restartLockBadgeTimer(); immersive.lastClean = v }
         // 沉浸式：播放满 5 秒藏菜单；暂停立刻出菜单
@@ -1427,7 +1433,8 @@ struct HGPlayerScreen: View {
     @ViewBuilder private var toastView: some View {
         if let toast {
             Text(toast).font(.footnote.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
-                .background(.black.opacity(0.65), in: Capsule()).foregroundStyle(.white)
+                .background(toastSolid ? Color(white: 0.1).opacity(0.95) : .black.opacity(0.65), in: Capsule()).foregroundStyle(.white)
+                .accessibilityIdentifier("hg.player.toast")
                 .padding(.top, safeTop + 50).transition(.opacity)
         }
     }
@@ -1496,7 +1503,16 @@ struct HGPlayerScreen: View {
         Task { flash(await DTVHandoff.send(series: s, index: i, seconds: t, to: tv)) }
     }
 
-    private func flash(_ s: String, seconds: Double = 1.4) {
+    /// 久看提醒：不暂停，只在顶上提示一下。小窗里、后台里没地方显示，等回到播放页再出
+    private func showCareIfDue() {
+        let care = HGWatchCare.shared
+        guard care.firedCount != careSeen, scenePhase == .active, !session.pip.active else { return }
+        careSeen = care.firedCount
+        flash(care.message, seconds: 5, solid: true)
+    }
+
+    private func flash(_ s: String, seconds: Double = 1.4, solid: Bool = false) {
+        toastSolid = solid
         withAnimation { toast = s }
         Task { try? await Task.sleep(for: .seconds(seconds)); withAnimation { if toast == s { toast = nil } } }
     }

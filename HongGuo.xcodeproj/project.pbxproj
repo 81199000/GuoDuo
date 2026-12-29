@@ -127,6 +127,8 @@
 		DCF13E9AB7B7A185875FFEBC /* HGMineSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA47B9473DF2D45CB2A814B9 /* HGMineSettingsTests.swift */; };
 		DD440166302E3D5853EF7C4F /* HGCommentsAllEpisodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3FBAE46973F4C5C666FD88 /* HGCommentsAllEpisodesTests.swift */; };
 		DD47001F0DF14EB50FF74A7C /* DYDanmakuSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A4CE402C763F5D26998ABC /* DYDanmakuSupport.swift */; };
+		DDD8AA786D3726FF3AB2E973 /* HGWatchCare.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A17747AEA467D055724A24 /* HGWatchCare.swift */; };
+		E05BC1D75C006F9525420FF6 /* HGWatchCareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B19443B12B01B0DDCB54A8A4 /* HGWatchCareTests.swift */; };
 		E0D0C9987C1F9875D390EEC1 /* HGDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C825B6CC5D5894AC3629B67 /* HGDetailView.swift */; };
 		E15EB4F70E6D8A1A01CC3C2B /* HGTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10360A81DE829C3660CD38CF /* HGTheme.swift */; };
 		E247175EC3B32E8618AD8F84 /* HGTVInstallTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E813099B823B24A7FCD9179 /* HGTVInstallTests.swift */; };
@@ -250,6 +252,7 @@
 		A3616DAF37B43EBD3C974146 /* FCFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FCFeedback.swift; sourceTree = "<group>"; };
 		A363304521658689DD80B4B5 /* DTVDouyinPermit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVDouyinPermit.swift; sourceTree = "<group>"; };
 		A4678CF6F59364B77B55B578 /* HGFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGFeedView.swift; sourceTree = "<group>"; };
+		A6A17747AEA467D055724A24 /* HGWatchCare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGWatchCare.swift; sourceTree = "<group>"; };
 		A7021572C66BDB580A0AF9F9 /* HGSourcesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGSourcesView.swift; sourceTree = "<group>"; };
 		A943CE5A2E2EAB2D79EF0FB7 /* HGCameraRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCameraRing.swift; sourceTree = "<group>"; };
 		A9DECC7E8BB5556EAA25C8C4 /* HGAuthorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGAuthorView.swift; sourceTree = "<group>"; };
@@ -260,6 +263,7 @@
 		AD0BA26FBB30311062637477 /* HGCast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGCast.swift; sourceTree = "<group>"; };
 		AE942EB67A82278C34B082C2 /* HGSearchSuggestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGSearchSuggestTests.swift; sourceTree = "<group>"; };
 		AF1789A12B0088CFC69C1422 /* HGRailMeasure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGRailMeasure.swift; sourceTree = "<group>"; };
+		B19443B12B01B0DDCB54A8A4 /* HGWatchCareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGWatchCareTests.swift; sourceTree = "<group>"; };
 		B679D1807034E0E70367000D /* DTVDesktopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVDesktopView.swift; sourceTree = "<group>"; };
 		B7EA34D56203BB82C3E2F95C /* HGMineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGMineView.swift; sourceTree = "<group>"; };
 		B8A47294DDC1661DBE333D4F /* HongGuoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HongGuoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -338,6 +342,7 @@
 				EAA57406A67917BE80FEAD71 /* HGPlayerSheets.swift */,
 				204EAF9F4A109EBFA4E9AF64 /* HGSideDanmaku.swift */,
 				DA6E9A426D098B1214713522 /* HGSleepTimer.swift */,
+				A6A17747AEA467D055724A24 /* HGWatchCare.swift */,
 				4F5E7CA87A880A2C1D3EFEDF /* PlayerGestureView.swift */,
 			);
 			path = Player;
@@ -439,6 +444,7 @@
 				59DA4293A9FA3748CF88144F /* HGTVSystemRemoteTests.swift */,
 				D308219684BFBD084EDD00CB /* HGUpdateTests.swift */,
 				84E971BBC84670084C12F14B /* HGVodSourceTests.swift */,
+				B19443B12B01B0DDCB54A8A4 /* HGWatchCareTests.swift */,
 			);
 			path = HongGuoUITests;
 			sourceTree = "<group>";
@@ -704,6 +710,7 @@
 				0C2378DDD4BD458E13941794 /* HGTapGuardTests.swift in Sources */,
 				2C7AF9B5F466D880B5605510 /* HGUpdateTests.swift in Sources */,
 				0FDE5B813A0BB99BA3E91562 /* HGVodSourceTests.swift in Sources */,
+				E05BC1D75C006F9525420FF6 /* HGWatchCareTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -795,6 +802,7 @@
 				9BBD61815E1592F7C5DC00E1 /* HGUpdateViews.swift in Sources */,
 				F69500E8C69AB17FF264FE71 /* HGVodSource.swift in Sources */,
 				7701797037D94A400C828111 /* HGVodView.swift in Sources */,
+				DDD8AA786D3726FF3AB2E973 /* HGWatchCare.swift in Sources */,
 				828EF0ACED39D4092D79971F /* HongGuoApp.swift in Sources */,
 				1964E69C378C58EA3B68D0FA /* LVCore.swift in Sources */,
 				4A2430BE3F86C206D3DC1068 /* ODDouyinAccount.swift in Sources */,

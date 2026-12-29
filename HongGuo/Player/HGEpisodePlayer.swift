@@ -1041,6 +1041,10 @@ final class HGPlaybackSession {
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { duration = d }
         isPlaying = player.timeControlStatus != .paused
         clock.sync(t, playing: isPlaying, rate: Double(player.rate > 0 ? player.rate : effectiveRate))
+        // 久看提醒只算真的在看的时间：退到后台听书不算，小窗算
+        if player.timeControlStatus == .playing, !suspended, pip.active || UIApplication.shared.applicationState == .active {
+            HGWatchCare.shared.watching()
+        }
         save(force: false)
         if Int(t * 4) % 4 == 0 { updateNowPlaying() }
     }

@@ -1005,6 +1005,7 @@ private struct HGPlaybackSettingsPage: View {
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @AppStorage("hg.bgPlay.v2") private var bgPlay = false
     @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
+    @AppStorage(HGWatchCare.key) private var watchCare = true
     @AppStorage(HGImmersive.autoKey) private var autoImmersive = true
     @AppStorage(HGCameraCutout.key) private var cameraRing = true
     @AppStorage(HGCameraCutout.innerStatusKey) private var innerStatus = false
@@ -1045,6 +1046,10 @@ private struct HGPlaybackSettingsPage: View {
                              subtitle: "关闭后灵动岛、锁屏、通知中心不再显示正在播放，耳机按键也不控制播放") {
                     Toggle("锁屏播放卡片", isOn: $nowPlayingCard).labelsHidden().tint(HGTheme.toggleOn)
                         .accessibilityIdentifier("hg.settings.nowPlayingCard")
+                }
+                HGSettingRow(icon: "hourglass", tint: HGTheme.settingOrange, title: "久看提醒", subtitle: "连续观看每满 1 小时提示一次，不打断播放") {
+                    Toggle("久看提醒", isOn: $watchCare).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.watchCare")
                 }
             } header: { Text("播放") }
             .listRowBackground(HGTheme.groupedRow)
