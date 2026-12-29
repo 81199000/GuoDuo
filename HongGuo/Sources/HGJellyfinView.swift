@@ -204,29 +204,23 @@ struct HGJellyfinGrid: View {
 struct HGPosterCell: View {
     let item: HGJellyfinItem
     let closed: () -> Void
-    @State private var busy = false
-    @State private var note: String?
 
     var body: some View {
         if item.isSeries {
             NavigationLink { HGJellyfinEpisodes(series: item) } label: { card }.buttonStyle(.plain)
         } else {
             Button { play() } label: { card }.buttonStyle(.plain).accessibilityIdentifier("hg.nas.item")
-                .alert("放不了", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("好") {} } message: { Text(note ?? "") }
         }
     }
 
     private func play() {
-        guard !busy else { return }
-        busy = true
-        Task { await HGSourcePlayer.shared.movie(item, onFail: { note = $0 }, onClose: closed); busy = false }
+        HGExternalPlayback.nas(item, onClose: closed)
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
             // 横图铺满时会超出格子，不关掉的话点击范围会盖到隔壁那部
             HGCover(url: HGJellyfin.shared.poster(item)).allowsHitTesting(false)
-                .overlay { if busy { ProgressView().tint(.white) } }
                 .overlay(alignment: .bottom) {
                     if item.position > 0, item.duration > 0 {
                         ProgressView(value: min(1, item.position / item.duration)).tint(HGTheme.accent).padding(6)
@@ -243,7 +237,6 @@ struct HGJellyfinEpisodes: View {
     let series: HGJellyfinItem
     @State private var episodes: [HGJellyfinItem] = []
     @State private var error: String?
-    @State private var note: String?
     private var seasons: [Int] { Array(Set(episodes.map { $0.ParentIndexNumber ?? 1 })).sorted() }
 
     var body: some View {
@@ -252,7 +245,7 @@ struct HGJellyfinEpisodes: View {
             ForEach(seasons, id: \.self) { n in
                 Section(n == 0 ? "特别篇" : "第 \(n) 季") {
                     ForEach(episodes.filter { ($0.ParentIndexNumber ?? 1) == n }) { e in
-                        Button { Task { await HGSourcePlayer.shared.movie(e, onFail: { note = $0 }, onClose: { Task { await load() } }) } } label: {
+                        Button { HGExternalPlayback.nas(e, in: episodes, title: series.title, onClose: { Task { await load() } }) } label: {
                             HStack {
                                 Text("\(e.IndexNumber.map { "\($0). " } ?? "")\(e.title)").foregroundStyle(e.UserData?.Played == true ? HGTheme.watchedText : HGTheme.textPrimary)
                                 Spacer()
@@ -268,7 +261,6 @@ struct HGJellyfinEpisodes: View {
         .overlay { if episodes.isEmpty && error == nil { ProgressView() } }
         .navigationTitle(series.title).navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .alert("放不了", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("好") {} } message: { Text(note ?? "") }
     }
     private func load() async {
         error = nil

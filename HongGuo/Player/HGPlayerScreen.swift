@@ -189,6 +189,8 @@ struct HGPlayerScreen: View {
     init(request: HGPlayerRequest) {
         _session = State(initialValue: HGPlaybackSession.session(for: request))
         _page = State(initialValue: request.index)
+        // 电影默认完整画面，不裁两边；和短剧的「铺满」分开记
+        if request.external != nil { _fillWidth = AppStorage(wrappedValue: false, "hg.fillWidth.external") }
         feed = nil
     }
 
@@ -484,6 +486,7 @@ struct HGPlayerScreen: View {
         HGGestureHint.markUsed()
         withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
         if let feed { feed.openSeries(session.position); return }
+        if session.external != nil { if session.episodes.count > 1 { showEpisodes = true }; return }
         // 跟推荐页 openDetail 一样：suspend（不算用户暂停，菜单 / 沉浸式不跟着动），回来 resumeIfSuspended
         if session.isPlaying { session.suspend(); resumeAfterDetail = true }
         detailShown = true
@@ -1078,7 +1081,7 @@ struct HGPlayerScreen: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(session.series.series_title).font(.subheadline.weight(.semibold)).lineLimit(1)
             HStack(spacing: 8) {
-                Text(feed == nil ? "第 \(ep.number) 集 · 共 \(session.episodes.count) 集" : "推荐 · 第 \(ep.number) 集")
+                Text(session.external != nil ? (session.episodes.count > 1 ? "\(session.episodeName) · 共 \(session.episodes.count) 集" : "我的片源") : feed == nil ? "第 \(ep.number) 集 · 共 \(session.episodes.count) 集" : "推荐 · 第 \(ep.number) 集")
                 if let plays = session.stats?.plays { Text("\(DDMedia.count(plays))次播放") }
             }
             .font(.subheadline).foregroundStyle(DDMedia.onMediaSecondary)
@@ -1116,11 +1119,14 @@ struct HGPlayerScreen: View {
         e.append(HGNavEntry(id: "tv", title: cast.active ? "停止投屏" : "投到电视", icon: "tv", selected: cast.active) {
             if cast.active { closeMore(); stopCast() } else { castToTV() }
         })
+        // 投屏要先下到本机，我的片源不走那条路
+        if session.external != nil { e.removeAll { $0.id == "tv" || ($0.id == "episodes" && session.episodes.count < 2) } }
         return e
     }
 
     /// 「更多」第一行：点赞 / 评论 / 收藏
     private var socialMoreItems: [HGNavMoreItem] {
+        if session.external != nil { return [] }
         let fav = library.isFavorite(session.series.id)
         var m: [HGNavMoreItem] = []
         if session.series.source == .hongguo {
@@ -1157,6 +1163,15 @@ struct HGPlayerScreen: View {
             },
             HGNavMoreItem(id: "hg.more.tapGuard", title: "防误触", icon: "hand.raised.slash", isOn: tapGuard) { toggleTapGuard() },
         ]
+        if session.external != nil {
+            m.removeAll { $0.id == "hg.more.quality" || $0.id == "hg.more.danmaku" }
+            if let g = session.subtitles, !g.options.isEmpty {
+                m.append(HGNavMoreItem(id: "hg.more.subtitle", title: "字幕", icon: "captions.bubble", isOn: session.subtitle != nil, closes: false) { openMoreSub(.subtitle) })
+            }
+            if let g = session.audios, g.options.count > 1 {
+                m.append(HGNavMoreItem(id: "hg.more.audio", title: "音轨", icon: "waveform", closes: false) { openMoreSub(.audio) })
+            }
+        }
         if HGPadClock.supported {
             m.append(HGNavMoreItem(id: "hg.more.clock", title: "时间进度", icon: "clock", isOn: padClock) {
                 padClock.toggle()
@@ -1209,11 +1224,11 @@ struct HGPlayerScreen: View {
                     if locked { showCommentTip() } else { showComments = true }
                 }
             }
-            DYTikTokBarButton(icon: "star.fill",
+            if session.external == nil { DYTikTokBarButton(icon: "star.fill",
                               text: HGRailMemo.text("favorite", session.stats?.follows.map { DDMedia.count($0 + (fav ? 1 : 0)) }) ?? "收藏",
-                              tint: fav ? DDMedia.warning : .white, id: "hg.rail.favorite", name: "收藏") { library.toggleFavorite(session.series) }
-            DYTikTokBarButton(icon: "square.stack.fill", text: "第\(session.episode.number)集",
-                              tint: .white, id: "hg.rail.episodes", name: "选集") { openAllEpisodes() }
+                              tint: fav ? DDMedia.warning : .white, id: "hg.rail.favorite", name: "收藏") { library.toggleFavorite(session.series) } }
+            if session.external == nil || session.episodes.count > 1 { DYTikTokBarButton(icon: "square.stack.fill", text: "第\(session.episode.number)集",
+                              tint: .white, id: "hg.rail.episodes", name: "选集") { openAllEpisodes() } }
         }
         .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
         .accessibilityElement(children: .contain)
@@ -1235,7 +1250,7 @@ struct HGPlayerScreen: View {
 
     // MARK: 「更多」气泡里的二级页
 
-    private enum MoreSub { case quality, rate, danmaku, sleep, tv }
+    private enum MoreSub { case quality, rate, danmaku, sleep, tv, subtitle, audio }
     private var sleepTimer: HGSleepTimer { .shared }
 
     private func openMoreSub(_ sub: MoreSub) {
@@ -1250,6 +1265,8 @@ struct HGPlayerScreen: View {
         case .quality: return HGNavSub(title: "清晰度", note: qualityNote, content: AnyView(qualityOptions), back: back)
         case .rate: return HGNavSub(title: "倍速", content: AnyView(rateOptions), back: back)
         case .sleep: return HGNavSub(title: "定时关闭", content: AnyView(sleepOptions), back: back)
+        case .subtitle: return HGNavSub(title: "字幕", content: AnyView(subtitleOptions), back: back)
+        case .audio: return HGNavSub(title: "音轨", content: AnyView(audioOptions), back: back)
         case .danmaku: return HGNavSub(title: "弹幕", content: AnyView(danmakuOptions), back: back)
         case .tv:
             return HGNavSub(title: "投到电视", content: AnyView(HGCastMenu(
@@ -1278,6 +1295,24 @@ struct HGPlayerScreen: View {
         pills(Self.rates.count) {
             ForEach(Self.rates, id: \.self) { r in
                 sheetPill(String(format: "%g×", r), on: r == session.rate, id: "hg.more.rate.\(r)") { session.setRate(r) }
+            }
+        }
+    }
+
+    private var subtitleOptions: some View {
+        let list = session.subtitles?.options ?? []
+        return pills(2) {
+            sheetPill("关", on: session.subtitle == nil, id: "hg.more.subtitle.off") { session.pickSubtitle(nil) }
+            ForEach(list, id: \.self) { o in
+                sheetPill(o.displayName, on: o == session.subtitle, id: "hg.more.subtitle.on") { session.pickSubtitle(o) }
+            }
+        }
+    }
+
+    private var audioOptions: some View {
+        pills(2) {
+            ForEach(session.audios?.options ?? [], id: \.self) { o in
+                sheetPill(o.displayName, on: o == session.audio, id: "hg.more.audio.pick") { session.pickAudio(o) }
             }
         }
     }
@@ -1377,7 +1412,8 @@ struct HGPlayerScreen: View {
     private var seekOverlay: some View {
         VStack(spacing: 8) {
             let vertical = session.videoAspect < 1
-            Group {
+            // 分片流取不出预览图：只显示时间，不留一个一直转圈的空框
+            if session.external == nil || session.seekPreviewImage != nil { Group {
                 if let img = session.seekPreviewImage {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
                 } else {
@@ -1386,7 +1422,7 @@ struct HGPlayerScreen: View {
             }
             .frame(width: vertical ? 124 : 196, height: vertical ? 220 : 110)
             .clipShape(RoundedRectangle(cornerRadius: HGTheme.radius, style: .continuous))
-            .accessibilityIdentifier("hg.player.seekPreview")
+            .accessibilityIdentifier("hg.player.seekPreview") }
             HStack(spacing: 8) {
                 Text(fmt(seekPreview)).font(.subheadline.weight(.bold).monospacedDigit())
                 Text("/ " + fmt(session.duration)).font(.caption.monospacedDigit()).opacity(0.6)
@@ -1445,6 +1481,7 @@ struct HGPlayerScreen: View {
     private func toggleLike() { library.toggleLike(session.episode.vid, series: session.series) }
 
     private func doubleTapLike() {
+        if session.external != nil { return }   // 我的片源没有点赞
         if !library.isLiked(session.episode.vid) { library.toggleLike(session.episode.vid, series: session.series) }
         likeBurst()
     }

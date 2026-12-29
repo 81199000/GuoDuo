@@ -160,7 +160,7 @@ enum HGJellyfinError: LocalizedError {
     /// 封面接口不用登录，地址里不带令牌
     func poster(_ i: HGJellyfinItem) -> URL? {
         guard let a = account, let tag = i.ImageTags?["Primary"] else { return nil }
-        return URL(string: "\(a.base)/Items/\(i.Id)/Images/Primary?fillWidth=360&quality=85&tag=\(tag)")
+        return URL(string: "\(a.base)/Items/\(i.Id)/Images/Primary?fillWidth=1000&fillHeight=1500&quality=90&tag=\(tag)")
     }
 
     // MARK: 播放

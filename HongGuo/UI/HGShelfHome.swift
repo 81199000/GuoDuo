@@ -993,13 +993,13 @@ struct HGShelfHome: View {
         preview.cancel()
         switch e {
         case .nas(let i):
-            if i.isSeries { openNAS = i } else { await HGSourcePlayer.shared.movie(i, onFail: { note = $0 }, onClose: {}) }
+            if i.isSeries { openNAS = i } else { HGExternalPlayback.nas(i) }
         case .vod(let v):
             guard let site = HGVodStore.shared.site(v.site) else { return }
             do {
                 let full = try await HGVodAPI.detail(v, site: site)
                 guard let l = full.lines.first else { return }
-                if full.lines.contains(where: { $0.episodes.count > 1 }) { openVod = full } else { HGVodPlay.start(full, line: l, episode: 0) { note = $0 } }
+                if full.lines.contains(where: { $0.episodes.count > 1 }) { openVod = full } else { HGExternalPlayback.vod(full, line: l, episode: 0) }
             } catch { note = v.indirect ? HGVodError.indirect.localizedDescription : error.localizedDescription }
         }
     }
