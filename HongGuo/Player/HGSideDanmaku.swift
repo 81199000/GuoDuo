@@ -6,6 +6,8 @@ enum HGSideDanmaku {
     static let padX: CGFloat = 10, padY: CGFloat = 5, gap: CGFloat = 7, inner: CGFloat = 12
     static let life = 14.0, fadeIn = 0.22, fadeOut = 0.7, maxWait = 5.0
     static let pendingCap = 8, maxLines = 2
+    /// 列宽变化不超过这么多，摞着的气泡不清
+    static let keepWidth: CGFloat = 40
 
     /// 左侧空白处能放气泡的宽度；不是横屏竖视频、或窄得放不下 6 个字就返回 nil（改垫在画面上）
     static func width(page: CGSize, videoAspect: Double, leading: CGFloat, fontSize: CGFloat) -> CGFloat? {
@@ -111,14 +113,18 @@ final class HGSideDanmakuView: UIView {
         clock = c; leading = l; bottomInset = b; topInset = tp; interval = i; deduplicate = dd; maxHeight = mh; maxRows = mr
         alpha = max(0.1, min(1, opacity))
         let t = clock.now(Date())
-        if w != width || f != fontSize || fl != fill { width = w; fontSize = f; fill = fl; restart(at: t) }
+        // 字号、底色变了，或者列宽变了一大截（转屏）才清空重摞。
+        // 列宽只差一点（换了一集，片子比例差一丝）不清：摞着的留着，后面新出的按新宽度折行
+        let reflow = f != fontSize || fl != fill || abs(w - width) > HGSideDanmaku.keepWidth
+        width = w; fontSize = f; fill = fl
+        if reflow { restart(at: t) }
         if new != items {
             // 弹幕分段到达：接着当前位置往后看，过去的不倒着补
             items = new.filter { $0.offset.isFinite && $0.offset >= 0 }.sorted { $0.offset < $1.offset }
             seekCursor(max(lastT, 0))
         }
         if jumped { restart(at: t) }
-        if let carry, carry.side !== self {
+        if let carry, carry.side !== self, !handedOff {
             if let prev = carry.side { adopt(prev) }
             carry.side = self
         }
@@ -133,13 +139,21 @@ final class HGSideDanmakuView: UIView {
 
     /// 换集：上一集那一层摞着的气泡接过来，不清空重摞。列宽、字号、底色不一样的不接；那一层拆掉超过 1 秒的也不接
     private func adopt(_ prev: HGSideDanmakuView) {
-        guard !prev.shown.isEmpty, prev.width == width, prev.fontSize == fontSize, prev.fill == fill,
+        guard !prev.shown.isEmpty, abs(prev.width - width) <= HGSideDanmaku.keepWidth, prev.fontSize == fontSize, prev.fill == fill,
               prev.retiredAt.map({ Date().timeIntervalSince($0) < 1 }) ?? true else { return }
+        prev.handedOff = true
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for b in prev.shown { layer.addSublayer(b.layer) }
         CATransaction.commit()
         shown = prev.shown; prev.shown = []
         life = prev.life; lastEnter = prev.lastEnter; push = prev.push; pushSpan = prev.pushSpan; bottomNow = prev.bottomNow
+    }
+
+    /// 时间自己退回去了（换集、循环回开头），不是用户拖的：摞着的气泡留着，只把后面要出的从新位置排起
+    private func rewind(at t: Double) {
+        pending = []; lastShown = [:]
+        lastT = t
+        seekCursor(t - 0.01)
     }
 
     private func seekCursor(_ t: Double) { cursor = items.firstIndex { $0.offset > t } ?? items.count }
@@ -165,6 +179,8 @@ final class HGSideDanmakuView: UIView {
     }
     func stop() { link?.invalidate(); link = nil }
     private var retiredAt: Date?
+    /// 气泡已经交给下一集那一层了：这一层不再往回接
+    private var handedOff = false
     /// 这一层被拆掉了（换集、关弹幕）
     func retire() { stop(); retiredAt = Date() }
 
@@ -178,7 +194,7 @@ final class HGSideDanmakuView: UIView {
     private func render(dt: Double) {
         guard bounds.height > 1, width > 1 else { return }
         let t = clock.now(Date())
-        if lastT >= 0, t + 0.5 < lastT { restart(at: t) }   // 循环回开头 / 换集
+        if lastT >= 0, t + 0.5 < lastT { rewind(at: t) }   // 循环回开头 / 换集
         lastT = t
         if clock.playing { life += dt }
         while cursor < items.count, items[cursor].offset <= t {

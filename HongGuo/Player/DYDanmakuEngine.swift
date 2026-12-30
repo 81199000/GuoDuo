@@ -109,9 +109,11 @@ final class DYDanmakuEngineView: UIView {
         clip.frame = CGRect(x: 0, y: regionTop, width: bounds.width, height: regionHeight)
         clip.opacity = Float(max(0.1, min(1, opacity)))
         CATransaction.commit()
+        // 换了一集（列表先清空再到新的）：上一集还没出的不留到这一集里，在飞的不动
+        if items.isEmpty, !queue.isEmpty { queue.removeAll(); queued.removeAll(); done.removeAll(); lastShown.removeAll(); cursor = 0 }
         merge(items)
         if jumped { restart(at: clock.now(Date())) }
-        if let carry, carry.fly !== self {
+        if let carry, carry.fly !== self, !handedOff {
             if let prev = carry.fly { adopt(prev, at: clock.now(Date())) }
             carry.fly = self
         }
@@ -123,6 +125,7 @@ final class DYDanmakuEngineView: UIView {
     private func adopt(_ prev: DYDanmakuEngineView, at t: Double) {
         guard prev.lastT >= 0, !prev.flying.isEmpty,
               prev.retiredAt.map({ Date().timeIntervalSince($0) < 1 }) ?? true else { return }
+        prev.handedOff = true
         // 两集各有各的时间：出场时刻挪到这一集的时间上，位置原地接上
         let shift = t - prev.lastT
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -142,6 +145,15 @@ final class DYDanmakuEngineView: UIView {
         let resumeFrom = cursor < queue.count ? queue[cursor].offset : (lastT >= 0 ? lastT : 0)
         queue = (queue + fresh).sorted { $0.offset == $1.offset ? $0.id < $1.id : $0.offset < $1.offset }
         cursor = queue.firstIndex { $0.offset >= resumeFrom } ?? queue.count
+    }
+
+    /// 时间自己退回去了：在飞的出场时刻跟着挪，位置原地接上
+    private func rewind(from old: Double, to t: Double) {
+        let shift = t - old
+        flying = flying.map { DYFlying(id: $0.id, layer: $0.layer, width: $0.width, lane: $0.lane, born: $0.born + shift, speed: $0.speed, screen: $0.screen) }
+        spawnedAt.removeAll(); lastShown.removeAll(); done.removeAll()
+        cursor = queue.firstIndex { $0.offset >= t } ?? queue.count
+        lastT = t
     }
 
     /// 跳转/重新开始：清屏，从 t 往后排
@@ -174,6 +186,8 @@ final class DYDanmakuEngineView: UIView {
 
     func stop() { link?.invalidate(); link = nil }
     private var retiredAt: Date?
+    /// 在飞的已经交给下一集那一层了：这一层不再往回接
+    private var handedOff = false
     /// 这一层被拆掉了（换集、关弹幕）
     func retire() { stop(); retiredAt = Date() }
 
@@ -196,8 +210,8 @@ final class DYDanmakuEngineView: UIView {
     private func render(_ t: Double) {
         let w = bounds.width
         guard w > 0 else { return }
-        // 时间倒退（不是用户跳转，比如循环回开头）：清屏重排
-        if lastT >= 0, t + 0.5 < lastT { restart(at: t) }
+        // 时间倒退（不是用户跳转，比如循环回开头、换集）：在飞的接着飞，后面要出的从新位置排起
+        if lastT >= 0, t + 0.5 < lastT { rewind(from: lastT, to: t) }
         lastT = t
         CATransaction.begin(); CATransaction.setDisableActions(true)
         spawn(upTo: t, screen: w)
