@@ -228,7 +228,7 @@ const { signRaw } = require('./upstream/app-source.js');
 const WRITE_UA = 'com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)';
 
 /** 带登录 cookie + 设备签名的 POST JSON，原样回 { status, json } */
-async function signedPostRaw(cookie, apiPath, payload, signal, aid = '8662', extraHeaders = {}, deviceSigned = false) {
+async function signedPostRaw(cookie, apiPath, payload, signal, aid = '8662', extraHeaders = {}) {
   const axios = require('axios');
   const id = loginIdentity || await getPlaybackDevice(requestJson, { signal });
   const { __tag, __raw, ...clean } = payload;
@@ -256,26 +256,14 @@ async function signedPostRaw(cookie, apiPath, payload, signal, aid = '8662', ext
     'X-Gorgon': signRaw.xGorgon(raw, body, khronos, Math.floor(Math.random() * 65536)), 'X-SS-STUB': signRaw.md5(body),
     ...(cookie ? { Cookie: cookie } : {}), ...extraHeaders,
   };
-  // 官方客户端的写请求还带两个设备签名头（绿果 sign_v3 同样带）；算不出来就照旧不带，不挡发送
-  if (deviceSigned) {
-    try {
-      const crypto = require('node:crypto');
-      const { Argus, Ladon } = require('./upstream/playback-signature.js');
-      const license = 1611921764n, ts = BigInt(khronos), app = BigInt(aid);
-      headers['X-Argus'] = Argus.sign(raw, signRaw.md5(body), ts, app, license, String(id.device_id), String(id.iid), (crypto.randomBytes(4).readUInt32LE() | 1) >>> 0);
-      headers['X-Ladon'] = Ladon.encrypt(ts, license, app, crypto.randomBytes(4));
-      headers['X-Tt-Request-Tag'] = 't=0;n=0';
-      headers['X-Vc-Bdturing-Sdk-Version'] = '3.7.2.cn';
-    } catch (e) { Native.log?.(`account write 设备签名没算出来: ${String(e?.message || e).slice(0, 80)}`); }
-  }
   const r = await axios({ url, method: 'POST', data: body, headers, timeout: 15000, maxRedirects: 0, responseType: 'text',
     transformResponse: [d => d], validateStatus: () => true, signal }).catch(() => { throw fail('网络连接失败，请稍后重试', 'NETWORK'); });
   let j = null; try { j = JSON.parse(r.data); } catch (_) {}
   return { status: r.status, json: j };
 }
 
-async function signedPost(cookie, apiPath, payload, signal, aid = '8662', deviceSigned = false) {
-  const { status, json: j } = await signedPostRaw(cookie, apiPath, payload, signal, aid, {}, deviceSigned);
+async function signedPost(cookie, apiPath, payload, signal, aid = '8662') {
+  const { status, json: j } = await signedPostRaw(cookie, apiPath, payload, signal, aid);
   if (status !== 200 || !j) throw fail(`红果没有接收（HTTP ${status}）`, 'HTTP');
   const code = Number(j.code ?? j.Code ?? 0), msg = String(j.message || j.prompts || j.data?.prompts || '');
   // 只记返回码 / 提示，不记 cookie、正文
@@ -338,11 +326,8 @@ async function addDanmaku({ cookie, sid, vid, text, offsetMs, signal } = {}) {
   for (const aid of ['8662', '1967']) {
     try {
       const d = await signedPost(cookie, COMMENT_ADD, { business_param: { book_id: id, offset: Math.max(1, Math.round(Number(offsetMs) || 0)),
-        shark_param: { type: 'short_play', aid } }, commit_source: 1500, data_type: 20, group_id: v, group_type: 30, text: t, __tag: 'danmaku' }, signal, aid, true);
-      const status = d.comment_info?.common?.status;
-      Native.log?.(`comment/add danmaku 带设备签名 status=${status ?? ''}`);
-      // status：1 所有人可见、2 仅自己可见
-      return { ok: true, commentId: String(d.comment_info?.comment_id || d.comment_id || ''), status: status ?? null };
+        shark_param: { type: 'short_play', aid } }, commit_source: 1500, data_type: 20, group_id: v, group_type: 30, text: t, __tag: 'danmaku' }, signal, aid);
+      return { ok: true, commentId: String(d.comment_info?.comment_id || d.comment_id || '') };
     } catch (e) { last = e; if (e.upstreamCode !== 103001) throw e; }
   }
   throw last;
