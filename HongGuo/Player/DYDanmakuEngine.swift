@@ -94,7 +94,7 @@ final class DYDanmakuEngineView: UIView {
 
     func update(items: [DYDanmaku], clock c: DYDanmakuClock, regionTop: CGFloat, regionHeight: CGFloat,
                 lanes l: Int, density: DYDanmakuPolicy.Density, deduplicate dd: Bool,
-                opacity: Double = 1, fontSize: CGFloat = DYDanmakuStyle.fontSize) {
+                opacity: Double = 1, fontSize: CGFloat = DYDanmakuStyle.fontSize, carry: DYDanmakuCarry? = nil) {
         // 字号变了：缓存的文字图全作废，在飞的也清掉重出（位置按新轨道高）
         if renderedFont != fontSize {
             if renderedFont != 0 { images.removeAll(); sizes.removeAll(); restart(at: c.now(Date())) }
@@ -111,8 +111,27 @@ final class DYDanmakuEngineView: UIView {
         CATransaction.commit()
         merge(items)
         if jumped { restart(at: clock.now(Date())) }
+        if let carry, carry.fly !== self {
+            if let prev = carry.fly { adopt(prev, at: clock.now(Date())) }
+            carry.fly = self
+        }
         if clock.playing { start() } else { stop() }
         render(clock.now(Date()))
+    }
+
+    /// 换集：上一集那一层还在飞的弹幕接过来接着飞。那一层拆掉超过 1 秒的不接（关了弹幕再开，旧的不该回来）
+    private func adopt(_ prev: DYDanmakuEngineView, at t: Double) {
+        guard prev.lastT >= 0, !prev.flying.isEmpty,
+              prev.retiredAt.map({ Date().timeIntervalSince($0) < 1 }) ?? true else { return }
+        // 两集各有各的时间：出场时刻挪到这一集的时间上，位置原地接上
+        let shift = t - prev.lastT
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for f in prev.flying {
+            clip.addSublayer(f.layer)
+            flying.append(DYFlying(id: f.id, layer: f.layer, width: f.width, lane: f.lane, born: f.born + shift, speed: f.speed, screen: f.screen))
+        }
+        CATransaction.commit()
+        prev.flying.removeAll()
     }
 
     /// 新到的弹幕并入队列；已经在飞的不受影响，过去时间点的不倒着补（跟抖音一样）
@@ -154,6 +173,9 @@ final class DYDanmakuEngineView: UIView {
     }
 
     func stop() { link?.invalidate(); link = nil }
+    private var retiredAt: Date?
+    /// 这一层被拆掉了（换集、关弹幕）
+    func retire() { stop(); retiredAt = Date() }
 
     fileprivate func tick(_ l: CADisplayLink) {
         if lastTS > 0 {
@@ -306,11 +328,12 @@ struct DYDanmakuLiveSurface: UIViewRepresentable {
     let deduplicate: Bool
     var opacity: Double = 1
     var fontSize: CGFloat = DYDanmakuStyle.fontSize
+    var carry: DYDanmakuCarry? = nil
 
     func makeUIView(context: Context) -> DYDanmakuEngineView { DYDanmakuEngineView() }
     func updateUIView(_ v: DYDanmakuEngineView, context: Context) {
         v.update(items: items, clock: clock, regionTop: regionTop, regionHeight: regionHeight,
-                 lanes: lanes, density: density, deduplicate: deduplicate, opacity: opacity, fontSize: fontSize)
+                 lanes: lanes, density: density, deduplicate: deduplicate, opacity: opacity, fontSize: fontSize, carry: carry)
     }
-    static func dismantleUIView(_ v: DYDanmakuEngineView, coordinator: ()) { v.stop() }
+    static func dismantleUIView(_ v: DYDanmakuEngineView, coordinator: ()) { v.retire() }
 }

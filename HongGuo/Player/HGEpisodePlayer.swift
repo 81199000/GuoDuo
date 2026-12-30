@@ -212,6 +212,7 @@ final class HGPlaybackSession {
     var danmaku: [DYDanmaku] = []
     var danmakuNotice: String?
     var clock = DYDanmakuClock()
+    @ObservationIgnored let danmakuCarry = DYDanmakuCarry()
     var lockedBoost = false
     /// 官方统计（App 详情接口）：本剧追剧数 / 播放量，每集评论数 / 点赞数
     var stats: HGSeriesStats?
@@ -1028,15 +1029,15 @@ final class HGPlaybackSession {
             player.pause()
             isPlaying = false
             userPaused = true
-            clock.seek(offset, playing: false, rate: Double(effectiveRate))
+            clock.begin(offset, playing: false, rate: Double(effectiveRate))
         } else if suspended {
             isPlaying = false
-            clock.seek(offset, playing: false, rate: Double(effectiveRate))
+            clock.begin(offset, playing: false, rate: Double(effectiveRate))
             prime(item)
         } else {
             player.playImmediately(atRate: effectiveRate)
             isPlaying = true
-            clock.seek(offset, playing: true, rate: Double(effectiveRate))
+            clock.begin(offset, playing: true, rate: Double(effectiveRate))
         }
         save(force: true)
         updateNowPlaying()

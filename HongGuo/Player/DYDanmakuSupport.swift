@@ -159,6 +159,13 @@ enum DYDanmakuPolicy {
 
 /// 弹幕时钟：播放器每 0.25 秒报一次进度，弹幕按帧插值出「现在」的视频时间，否则位置一跳一跳。
 /// 播放器报一次就校准一次（锚点 = 报的时间 + 报的时刻），中间按播放速率往前推。
+/// 换集交接：每一集的弹幕层是各自那一页上新建的，这里记着眼下在用的那一层，
+/// 下一集的层建出来时把屏上还在的弹幕接过去接着走，不清屏重来
+@MainActor final class DYDanmakuCarry {
+    var fly: DYDanmakuEngineView?
+    var side: HGSideDanmakuView?
+}
+
 struct DYDanmakuClock {
     var anchorTime: Double = 0
     var anchorDate = Date()
@@ -181,6 +188,12 @@ struct DYDanmakuClock {
         anchorTime = t; anchorDate = Date(); playing = p; rate = r; slew = 0
         settleUntil = Date().addingTimeInterval(2.5)
         epoch += 1
+    }
+
+    /// 一集开始放（换集、片源重新接上）：对齐到起点，但不算用户跳转，屏上的弹幕不清
+    mutating func begin(_ t: Double, playing p: Bool, rate r: Double) {
+        anchorTime = t; anchorDate = Date(); playing = p; rate = r; slew = 0
+        settleUntil = Date().addingTimeInterval(2.5)
     }
 
     /// 用户点了暂停/播放：立刻生效
@@ -237,6 +250,7 @@ struct DYDanmakuLayer: View {
     /// 竖屏半折叠：视频只有上半块（~370pt），默认「上 1/3、顶部再让 64」的区域高度为 0、一条轨道都没有 →
     /// 改用整块视频窗格，从顶部开始往下排，底部留 12%
     var fullPane = false
+    var carry: DYDanmakuCarry? = nil
     @AppStorage(DYDanmakuPolicy.densityKey) private var densityRaw = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuPolicy.deduplicateKey) private var deduplicate = true
     @AppStorage(DYDanmakuStyle.opacityKey) private var opacity = 1.0
@@ -264,7 +278,7 @@ struct DYDanmakuLayer: View {
             DYDanmakuLiveSurface(items: renderItems, clock: clock, regionTop: region.top,
                                  regionHeight: block.height, lanes: block.lanes,
                                  density: density, deduplicate: deduplicate,
-                                 opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17))
+                                 opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17), carry: carry)
                 .frame(width: g.size.width, height: g.size.height)
         }
         .allowsHitTesting(false)

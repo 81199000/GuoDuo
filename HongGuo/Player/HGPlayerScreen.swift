@@ -635,7 +635,8 @@ struct HGPlayerScreen: View {
                 proxy.scrollTo(session.index, anchor: .top); page = session.index
                 HGTrace.log("pager 回前台对齐 ep\(session.index + 1)")
             }
-            .onChange(of: session.index) { _, i in if page != i { withAnimation(.easeInOut(duration: 0.3)) { page = i } } }
+            // 自动连播、选集换集：直接落到那一集，不做上滑动画（手指翻页不走这里）
+            .onChange(of: session.index) { _, i in if page != i { proxy.scrollTo(i, anchor: .top); page = i } }
             // scrollPosition 的初值对 LazyVStack 不生效：首帧后显式滚到起始集
             .onAppear { proxy.scrollTo(session.index, anchor: .top); page = session.index }
             .task(id: session.series.cover) {
@@ -2184,16 +2185,16 @@ struct HGDanmakuHost: View {
                 // 横屏看竖屏视频：放左边空白处，自动时一直能摞到顶
                 let room = page.height - bottomInset - max(page.height * 0.12, sideTop)
                 HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: leading, width: w, bottomInset: bottomInset, topInset: sideTop,
-                                   maxRows: rows > 0 ? rows : HGSideDanmaku.autoRows(height: room, fontSize: size))
+                                   maxRows: rows > 0 ? rows : HGSideDanmaku.autoRows(height: room, fontSize: size), carry: session.danmakuCarry)
                     .allowsHitTesting(false)
             } else if bubble, let w = HGSideDanmaku.overVideoWidth(page: page, leading: wide ? widthLeading : portraitWidthLeading) {
                 let room = HGSideDanmaku.overVideoHeight(page: page, videoAspect: session.videoAspect, immersive: immersive, bottom: overBottom)
                 HGSideDanmakuLayer(items: session.danmaku, clock: session.clock, leading: overLeading, width: w, bottomInset: overBottom, topInset: wide ? sideTop : 0,
                                    maxHeight: rows > 0 ? 0 : room,
-                                   maxRows: rows > 0 ? rows : HGSideDanmaku.autoRows(height: room, fontSize: size), fill: HGSideDanmaku.fillOverVideo)
+                                   maxRows: rows > 0 ? rows : HGSideDanmaku.autoRows(height: room, fontSize: size), fill: HGSideDanmaku.fillOverVideo, carry: session.danmakuCarry)
                     .allowsHitTesting(false)
             } else {
-                DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: topInset, fullPane: fullPane)
+                DYDanmakuLayer(items: session.danmaku, clock: session.clock, topInset: topInset, fullPane: fullPane, carry: session.danmakuCarry)
             }
         }
             .accessibilityElement()

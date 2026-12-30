@@ -61,6 +61,7 @@ struct HGSideDanmakuLayer: UIViewRepresentable {
     var maxRows = 0
     /// 气泡底色的不透明度
     var fill: CGFloat = HGSideDanmaku.fillSolid
+    var carry: DYDanmakuCarry? = nil
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuPolicy.deduplicateKey) private var deduplicate = true
     @AppStorage(DYDanmakuStyle.opacityKey) private var opacity = 1.0
@@ -71,9 +72,9 @@ struct HGSideDanmakuLayer: UIViewRepresentable {
         v.update(items: items, clock: clock, leading: leading, width: width, bottomInset: bottomInset, topInset: topInset,
                  maxHeight: maxHeight, maxRows: maxRows, fill: fill,
                  interval: HGSideDanmaku.interval(.init(rawValue: density) ?? .standard),
-                 deduplicate: deduplicate, opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17) - 2)
+                 deduplicate: deduplicate, opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17) - 2, carry: carry)
     }
-    static func dismantleUIView(_ v: HGSideDanmakuView, coordinator: ()) { v.stop() }
+    static func dismantleUIView(_ v: HGSideDanmakuView, coordinator: ()) { v.retire() }
 }
 
 final class HGSideDanmakuView: UIView {
@@ -105,7 +106,7 @@ final class HGSideDanmakuView: UIView {
 
     func update(items new: [DYDanmaku], clock c: DYDanmakuClock, leading l: CGFloat, width w: CGFloat, bottomInset b: CGFloat, topInset tp: CGFloat,
                 maxHeight mh: CGFloat, maxRows mr: Int, fill fl: CGFloat,
-                interval i: Double, deduplicate dd: Bool, opacity: Double, fontSize f: CGFloat) {
+                interval i: Double, deduplicate dd: Bool, opacity: Double, fontSize f: CGFloat, carry: DYDanmakuCarry? = nil) {
         let jumped = c.epoch != clock.epoch
         clock = c; leading = l; bottomInset = b; topInset = tp; interval = i; deduplicate = dd; maxHeight = mh; maxRows = mr
         alpha = max(0.1, min(1, opacity))
@@ -117,6 +118,10 @@ final class HGSideDanmakuView: UIView {
             seekCursor(max(lastT, 0))
         }
         if jumped { restart(at: t) }
+        if let carry, carry.side !== self {
+            if let prev = carry.side { adopt(prev) }
+            carry.side = self
+        }
         // 暂停时也要跑到底边挪到位（菜单出来要让开剧名），挪完在 tick 里停
         if clock.playing || !settled { start() }
         render(dt: 0)
@@ -124,6 +129,17 @@ final class HGSideDanmakuView: UIView {
 
     private var settled: Bool {
         push == 0 && abs((bottomNow ?? bounds.height - bottomInset) - (bounds.height - bottomInset)) < 0.5
+    }
+
+    /// 换集：上一集那一层摞着的气泡接过来，不清空重摞。列宽、字号、底色不一样的不接；那一层拆掉超过 1 秒的也不接
+    private func adopt(_ prev: HGSideDanmakuView) {
+        guard !prev.shown.isEmpty, prev.width == width, prev.fontSize == fontSize, prev.fill == fill,
+              prev.retiredAt.map({ Date().timeIntervalSince($0) < 1 }) ?? true else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for b in prev.shown { layer.addSublayer(b.layer) }
+        CATransaction.commit()
+        shown = prev.shown; prev.shown = []
+        life = prev.life; lastEnter = prev.lastEnter; push = prev.push; pushSpan = prev.pushSpan; bottomNow = prev.bottomNow
     }
 
     private func seekCursor(_ t: Double) { cursor = items.firstIndex { $0.offset > t } ?? items.count }
@@ -148,6 +164,9 @@ final class HGSideDanmakuView: UIView {
         link = l; lastTS = 0
     }
     func stop() { link?.invalidate(); link = nil }
+    private var retiredAt: Date?
+    /// 这一层被拆掉了（换集、关弹幕）
+    func retire() { stop(); retiredAt = Date() }
 
     fileprivate func tick(_ l: CADisplayLink) {
         let dt = lastTS > 0 ? min(0.064, l.timestamp - lastTS) : 0
