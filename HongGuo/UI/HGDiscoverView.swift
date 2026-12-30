@@ -53,7 +53,9 @@ struct HGDiscoverView: View {
     @State private var chips: [String: [HGFindFilter]] = [:]
     @State private var showAllChips = false
     /// 推荐榜卡：前 3 名
-    @State private var top: [HGSeries] = []
+    @State private var topCache: [Channel: [HGSeries]] = [:]
+    @AppStorage("hg.discover.topCard") private var showTopCard = true
+    private var top: [HGSeries] { topCache[channel] ?? [] }
     @State private var rankZone: String?
     /// 加载代次：换频道 / 刷新就 +1，旧请求回来直接丢、也不再挡新请求（以前「加载中」挡住新频道 → 白屏）
     @State private var generation = 0
@@ -86,7 +88,7 @@ struct HGDiscoverView: View {
             }
             await reload()
         }
-        .task(id: channel) { await loadChipsAndTop() }
+        .task(id: "\(channel.rawValue)|\(showTopCard)") { await loadChipsAndTop() }
         .onChange(of: channel) { _, _ in chip = nil; showAllChips = false }
         .toolbarVisibility(tabletop ? .automatic : .hidden, for: .navigationBar)
         .navigationTitle("发现")
@@ -222,7 +224,7 @@ struct HGDiscoverView: View {
 
     /// 推荐榜卡（官方漫剧页同款）：前 3 名 + 查看全部
     private var topCard: AnyView? {
-        guard chip == nil, top.count >= 3, let tb = channel.topBoard else { return nil }
+        guard showTopCard, chip == nil, top.count >= 3, let tb = channel.topBoard else { return nil }
         return AnyView(
             VStack(alignment: .leading, spacing: 12) {
                 Text("《 推荐榜 》").font(.subheadline.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
@@ -258,15 +260,15 @@ struct HGDiscoverView: View {
         )
     }
 
-    private func loadChipsAndTop() async {
+    /// 推荐榜卡已有数据就不再重拉、也不清空（从详情返回时页面重新出现，重拉会让列表顶部跳动）；下拉刷新才强制更新
+    private func loadChipsAndTop(force: Bool = false) async {
         let c = channel
-        top = []
         if let g = c.genre, chips[g] == nil, let r = try? await HGAPI.find(["genre": g], offset: 0, session: ""), let f = r.filters {
             chips[g] = f
         }
-        if let tb = c.topBoard, let r = try? await HGAPI.rank(zone: tb.zone, board: tb.board, offset: 0, session: ""), c == channel {
-            top = Array(r.results.prefix(3))
-        }
+        guard showTopCard, let tb = c.topBoard, force || topCache[c] == nil,
+              let r = try? await HGAPI.rank(zone: tb.zone, board: tb.board, offset: 0, session: "") else { return }
+        topCache[c] = Array(r.results.prefix(3))
     }
 
     private func entryButton(_ e: Entry) -> some View {
@@ -303,7 +305,7 @@ struct HGDiscoverView: View {
             .frame(width: width)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .refreshable { await reload() }
+        .refreshable { async let t: Void = loadChipsAndTop(force: true); await reload(); await t }
     }
 
     // MARK: 数据
