@@ -117,13 +117,13 @@ final class HGSideDanmakuView: UIView {
         // 列宽只差一点（换了一集，片子比例差一丝）不清：摞着的留着，后面新出的按新宽度折行
         let reflow = f != fontSize || fl != fill || abs(w - width) > HGSideDanmaku.keepWidth
         width = w; fontSize = f; fill = fl
-        if reflow { restart(at: t) }
+        if reflow { restart(at: t, why: "列宽或字号变了") }
         if new != items {
             // 弹幕分段到达：接着当前位置往后看，过去的不倒着补
             items = new.filter { $0.offset.isFinite && $0.offset >= 0 }.sorted { $0.offset < $1.offset }
             seekCursor(max(lastT, 0))
         }
-        if jumped { restart(at: t) }
+        if jumped { restart(at: t, why: "拖了进度") }
         if let carry, carry.side !== self, !handedOff {
             if let prev = carry.side { adopt(prev) }
             carry.side = self
@@ -140,7 +140,11 @@ final class HGSideDanmakuView: UIView {
     /// 换集：上一集那一层摞着的气泡接过来，不清空重摞。列宽、字号、底色不一样的不接；那一层拆掉超过 1 秒的也不接
     private func adopt(_ prev: HGSideDanmakuView) {
         guard !prev.shown.isEmpty, abs(prev.width - width) <= HGSideDanmaku.keepWidth, prev.fontSize == fontSize, prev.fill == fill,
-              prev.retiredAt.map({ Date().timeIntervalSince($0) < 1 }) ?? true else { return }
+              prev.retiredAt.map({ Date().timeIntervalSince($0) < 1 }) ?? true else {
+            HGTrace.log("气泡 换集没接：上一层 \(prev.shown.count) 条 宽 \(Int(prev.width))→\(Int(width)) 字号 \(Int(prev.fontSize))→\(Int(fontSize)) 拆了 \(prev.retiredAt.map { String(format: "%.1f", Date().timeIntervalSince($0)) } ?? "-") 秒")
+            return
+        }
+        HGTrace.log("气泡 换集接过来 \(prev.shown.count) 条")
         prev.handedOff = true
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for b in prev.shown { layer.addSublayer(b.layer) }
@@ -151,6 +155,7 @@ final class HGSideDanmakuView: UIView {
 
     /// 时间自己退回去了（换集、循环回开头），不是用户拖的：摞着的气泡留着，只把后面要出的从新位置排起
     private func rewind(at t: Double) {
+        HGTrace.log("气泡 时间回到 \(Int(t)) 秒，留着 \(shown.count) 条")
         pending = []; lastShown = [:]
         lastT = t
         seekCursor(t - 0.01)
@@ -158,7 +163,8 @@ final class HGSideDanmakuView: UIView {
 
     private func seekCursor(_ t: Double) { cursor = items.firstIndex { $0.offset > t } ?? items.count }
 
-    private func restart(at t: Double) {
+    private func restart(at t: Double, why: String) {
+        if !shown.isEmpty { HGTrace.log("气泡 清空 \(shown.count) 条：\(why)") }
         shown.forEach { $0.layer.removeFromSuperlayer() }
         shown = []; pending = []; lastShown = [:]; push = 0; lastEnter = life - 10
         lastT = t
