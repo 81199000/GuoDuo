@@ -869,6 +869,7 @@ struct HGMineSettings: View {
     let onLogout: () -> Void
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.shelf.rawValue
     @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
+    @AppStorage("hg.discover.topCard") private var showTopCard = true
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
     @ObservedObject private var notices = ODNoticeStore.shared
@@ -895,6 +896,12 @@ struct HGMineSettings: View {
                     .pickerStyle(.segmented)
                     .frame(width: 164)
                     .accessibilityIdentifier("hg.home.style")
+                }
+                if homeStyle == HGHomeStyle.classic.rawValue {
+                    HGSettingRow(icon: "list.number", tint: HGTheme.settingGray, title: "推荐榜卡", subtitle: "真人剧 / 漫剧 / AI剧 顶部的前三名卡片") {
+                        Toggle("推荐榜卡", isOn: $showTopCard).labelsHidden().tint(HGTheme.toggleOn)
+                            .accessibilityIdentifier("hg.settings.topCard")
+                    }
                 }
             } header: { Text("外观") } footer: {
                 Text(homeStyle == HGHomeStyle.classic.rawValue ? "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
