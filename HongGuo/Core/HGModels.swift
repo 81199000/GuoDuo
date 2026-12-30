@@ -350,8 +350,9 @@ enum HGAPI {
     static func postComment(series: String, vid: String, text: String) async throws -> PostResult {
         try core.decode(PostResult.self, try await core.call("postComment", [series, vid, text]))
     }
-    static func postDanmaku(series: String, vid: String, text: String, offsetMs: Int) async throws {
-        _ = try await core.call("postDanmaku", [series, vid, text, offsetMs])
+    @discardableResult
+    static func postDanmaku(series: String, vid: String, text: String, offsetMs: Int) async throws -> PostResult {
+        try core.decode(PostResult.self, try await core.call("postDanmaku", [series, vid, text, offsetMs]))
     }
 
     static func stats(series: String) async throws -> HGSeriesStats {

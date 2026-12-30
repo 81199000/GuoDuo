@@ -31,6 +31,7 @@ struct HGConsolePane: View {
     var onBack: () -> Void
     var onEpisodes: () -> Void
     var onComments: () -> Void = {}
+    var onSendDanmaku: () -> Void = {}
     var onLikeBurst: () -> Void = {}
     var onToggleImmersive: () -> Void = {}
     var onToggleFill: () -> Void = {}
@@ -447,6 +448,9 @@ struct HGConsolePane: View {
                 Toggle(isOn: $danmakuOn) { Text("弹幕").font(.subheadline.weight(.semibold)) }
                     .tint(.green)
                     .accessibilityIdentifier("hg.console.danmaku.toggle")
+                if session.series.source == .hongguo {
+                    choice("发一条弹幕", on: false, id: "hg.console.danmaku.send") { onSendDanmaku() }
+                }
                 Group {
                     optionRow("位置") {
                         choice("影片区", on: !danmakuInConsole, id: "hg.console.danmaku.video") { danmakuInConsole = false }

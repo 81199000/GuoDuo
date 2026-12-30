@@ -327,7 +327,10 @@ async function addDanmaku({ cookie, sid, vid, text, offsetMs, signal } = {}) {
     try {
       const d = await signedPost(cookie, COMMENT_ADD, { business_param: { book_id: id, offset: Math.max(1, Math.round(Number(offsetMs) || 0)),
         shark_param: { type: 'short_play', aid } }, commit_source: 1500, data_type: 20, group_id: v, group_type: 30, text: t, __tag: 'danmaku' }, signal, aid);
-      return { ok: true, commentId: String(d.comment_info?.comment_id || d.comment_id || '') };
+      const status = d.comment_info?.common?.status;
+      Native.log?.(`comment/add danmaku status=${status ?? ''}`);
+      // status：1 所有人可见、2 仅自己可见
+      return { ok: true, commentId: String(d.comment_info?.comment_id || d.comment_id || ''), status: status ?? null };
     } catch (e) { last = e; if (e.upstreamCode !== 103001) throw e; }
   }
   throw last;
