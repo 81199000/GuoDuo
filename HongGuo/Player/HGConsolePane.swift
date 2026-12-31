@@ -19,6 +19,7 @@ struct HGConsolePane: View {
     @Binding var titleShown: Bool
     @Binding var danmakuOn: Bool
     @Binding var danmakuInConsole: Bool
+    let danmakuMenu: HGDanmakuMenuModel
     /// 折痕带落在本面板顶部的那一截，内容从它下面开始
     var creaseTop: CGFloat
     /// 上半屏视频窗格高度（倒影按它算画面实际显示宽度）
@@ -88,7 +89,7 @@ struct HGConsolePane: View {
             ZStack {
                 background
                 if danmakuOn && danmakuInConsole && !seeking && !locked {
-                    HGConsoleDanmaku(items: session.danmaku, clock: session.clock, top: creaseTop + 8)
+                    HGConsoleDanmaku(items: session.danmaku, clock: session.clock, top: creaseTop + 8, carry: session.danmakuCarry)
                         .padding(.bottom, showButtons ? bottomPad + 200 : 0)   // 别压在常驻按钮上
                         .accessibilityElement()
                         .accessibilityIdentifier("hg.console.danmaku")
@@ -172,6 +173,10 @@ struct HGConsolePane: View {
 
     private var surface: some View {
         HGTrackpadSurface(
+            onTapDanmaku: { p, v in
+                danmakuMenu.touch(p, in: v, carry: session.danmakuCarry)
+                return danmakuMenu.tap()
+            },
             onTap: {
                 tapToggled = false
                 if locked { showLockHint(); return }
@@ -742,6 +747,8 @@ struct HGConsolePane: View {
 /// 单指 tap（双击在这里按 0.35 秒内同一处判定）、单指 pan（起手定轴）、长按、双指 pan（一次只认一个方向）、双指双击。
 struct HGTrackpadSurface: UIViewRepresentable {
     enum Swipe { case up, down, left, right }
+    /// 单击先问它：返回 true 表示点的是弹幕（或收起弹幕菜单），不再走 onTap
+    var onTapDanmaku: (CGPoint, UIView) -> Bool = { _, _ in false }
     var onTap: () -> Void
     var onDoubleTap: () -> Void
     var onPanBegan: (Axis, CGPoint, CGSize) -> Void
@@ -800,6 +807,7 @@ struct HGTrackpadSurface: UIViewRepresentable {
             // 长按松手系统会补一个单击，吞掉
             if holding || Date().timeIntervalSince(holdEnd) < 0.6 { return }
             let pt = g.location(in: view), now = Date()
+            if let v = view, now.timeIntervalSince(lastTap) >= 0.35, parent.onTapDanmaku(pt, v) { return }
             if now.timeIntervalSince(lastTap) < 0.35, hypot(pt.x - lastTapAt.x, pt.y - lastTapAt.y) < 60 {
                 lastTap = .distantPast
                 parent.onDoubleTap()
@@ -1114,6 +1122,7 @@ private struct HGConsoleDanmaku: View {
     let items: [DYDanmaku]
     let clock: DYDanmakuClock
     let top: CGFloat
+    let carry: DYDanmakuCarry
     @AppStorage(DYDanmakuPolicy.deduplicateKey) private var deduplicate = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var densityRaw = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.opacityKey) private var opacity = 1.0
@@ -1130,7 +1139,7 @@ private struct HGConsoleDanmaku: View {
             let block = DYDanmakuPolicy.block(lanes: lanes, laneHeight: lane, lineLimit: lineLimit)
             DYDanmakuLiveSurface(items: items, clock: clock, regionTop: top, regionHeight: block.height,
                                  lanes: block.lanes, density: .dense, deduplicate: deduplicate,
-                                 opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17))
+                                 opacity: opacity, fontSize: CGFloat(font > 0 ? font : 17), consoleCarry: carry)
                 .frame(width: g.size.width, height: g.size.height)
         }
         .allowsHitTesting(false)

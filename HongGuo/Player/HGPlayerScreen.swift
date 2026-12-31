@@ -143,6 +143,8 @@ struct HGPlayerScreen: View {
     @State private var castPick = false
     @State private var danmakuComposer = false
     @State private var danmakuDraft = ""
+    /// 点弹幕弹出的菜单
+    @State private var danmakuMenu = HGDanmakuMenuModel()
     /// 清晰度设置（全局记住，HGQuality.current 同一个键）
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     private var quality: HGQuality {
@@ -255,7 +257,7 @@ struct HGPlayerScreen: View {
                 } else if layout.resident && !layout.sideBySide {
                     // 竖屏半折叠（桌面）：下半屏 = 笔记本触控板
                     HGConsolePane(session: session, deskLight: $deskLight, titleShown: $consoleControls,
-                                  danmakuOn: $danmakuOn, danmakuInConsole: $danmakuInConsole,
+                                  danmakuOn: $danmakuOn, danmakuInConsole: $danmakuInConsole, danmakuMenu: danmakuMenu,
                                   creaseTop: layout.creaseInset, videoHeight: layout.videoSize.height,
                                   bottomInset: DYDuoMetrics.windowBottomInset,
                                   immersive: clean, fillWidth: fillWidth, castActive: cast.active,
@@ -368,6 +370,7 @@ struct HGPlayerScreen: View {
         }
         .statusBarHidden((clean && !keepsStatus) || phoneWide)
         .persistentSystemOverlays(clean ? .hidden : .automatic)
+        .modifier(HGDanmakuMenuHost(menu: danmakuMenu, session: session) { flash($0, seconds: 2) })
         .overlay(alignment: .top) { toastView }
         .onChange(of: navMoreOpen) { _, open in if !open { moreSub = nil } }
         .onChange(of: consoleShown) { _, _ in navMoreOpen = false }
@@ -721,6 +724,8 @@ struct HGPlayerScreen: View {
                                   portraitBottom: portraitDanmakuBottom)
                 }
                 PlayerGestureView(
+                    onTouchDown: { p, v in danmakuMenu.touch(p, in: v, carry: session.danmakuCarry) },
+                    onTapDanmaku: { danmakuMenu.tap() },
                     onSingleTap: { singleTap() },
                     onDoubleTap: { _, _ in tapKey = false; doubleTapLike() },
                     onLongPress: { pressing in session.setBoost(pressing) },
@@ -1572,10 +1577,7 @@ struct HGPlayerScreen: View {
             do {
                 let r = try await HGAPI.postDanmaku(series: sid, vid: vid, text: text, offsetMs: Int(at * 1000))
                 danmakuDraft = ""
-                if s.episode.vid == vid {
-                    let mine = DYDanmaku(id: "mine-\(Int(Date().timeIntervalSince1970 * 1000))", text: text, offset: s.position + 0.3)
-                    s.danmaku = DYDanmaku.merged(s.danmaku, [mine])
-                }
+                HGDanmakuMenuModel.showMine(text, id: r.commentId, vid: vid, in: s)
                 HGTrace.log("发弹幕 已提交 状态=\(r.status.map { String($0) } ?? "-")")
                 switch r.status {
                 case 1: flash("弹幕已发出")

@@ -44,11 +44,11 @@ enum DYDanmakuStyle {
 
 /// 一条正在屏上飞的弹幕
 private struct DYFlying {
-    let id: String
+    let d: DYDanmaku
     let layer: CALayer
     let width: CGFloat
     let lane: Int
-    let born: Double        // 出场时的视频时间
+    var born: Double        // 出场时的视频时间
     let speed: CGFloat      // pt / 视频秒
     let screen: CGFloat
     func x(at t: Double) -> CGFloat { screen - CGFloat(t - born) * speed }
@@ -56,7 +56,7 @@ private struct DYFlying {
     func tailX(at t: Double) -> CGFloat { x(at: t) + width }
 }
 
-final class DYDanmakuEngineView: UIView {
+final class DYDanmakuEngineView: UIView, DYDanmakuTappable {
     private let clip = CALayer()
     private var queue: [DYDanmaku] = []        // 已拉到的全部弹幕（按 offset 排序）；跳回前面时从这里重排
     private var queued = Set<String>()        // 已收进 queue 的 id，防重复
@@ -131,11 +131,40 @@ final class DYDanmakuEngineView: UIView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for f in prev.flying {
             clip.addSublayer(f.layer)
-            flying.append(DYFlying(id: f.id, layer: f.layer, width: f.width, lane: f.lane, born: f.born + shift, speed: f.speed, screen: f.screen))
+            var g = f; g.born += shift
+            flying.append(g)
         }
         CATransaction.commit()
         prev.flying.removeAll()
     }
+
+    // MARK: 点弹幕
+
+    private var held: (id: String, x: CGFloat)?
+
+    func danmaku(at p: CGPoint) -> DYDanmaku? {
+        let q = CGPoint(x: p.x - clip.frame.minX, y: p.y - clip.frame.minY)
+        return flying.filter { $0.d.cid != nil && frame(of: $0).insetBy(dx: -10, dy: -5).contains(q) }
+            .min { abs(frame(of: $0).midY - q.y) < abs(frame(of: $1).midY - q.y) }?.d
+    }
+
+    @discardableResult func hold(_ id: String?) -> CGRect? {
+        if let old = held { flying.first { $0.d.id == old.id }?.layer.zPosition = 0 }
+        held = nil
+        guard let id, let f = flying.first(where: { $0.d.id == id }) else { return nil }
+        held = (id, f.layer.position.x)
+        f.layer.zPosition = 1
+        return frame(of: f).offsetBy(dx: clip.frame.minX, dy: clip.frame.minY)
+    }
+
+    /// 屏上这条马上拿掉，后面也不再出
+    func drop(_ cid: String) {
+        for f in flying where f.d.cid == cid { f.layer.removeFromSuperlayer(); pool.append(f.layer) }
+        flying.removeAll { $0.d.cid == cid }
+        for d in queue where d.cid == cid { done.insert(d.id) }
+    }
+
+    private func frame(of f: DYFlying) -> CGRect { CGRect(origin: f.layer.position, size: f.layer.bounds.size) }
 
     /// 新到的弹幕并入队列；已经在飞的不受影响，过去时间点的不倒着补（跟抖音一样）
     private func merge(_ items: [DYDanmaku]) {
@@ -150,7 +179,7 @@ final class DYDanmakuEngineView: UIView {
     /// 时间自己退回去了：在飞的出场时刻跟着挪，位置原地接上
     private func rewind(from old: Double, to t: Double) {
         let shift = t - old
-        flying = flying.map { DYFlying(id: $0.id, layer: $0.layer, width: $0.width, lane: $0.lane, born: $0.born + shift, speed: $0.speed, screen: $0.screen) }
+        for i in flying.indices { flying[i].born += shift }
         spawnedAt.removeAll(); lastShown.removeAll(); done.removeAll()
         cursor = queue.firstIndex { $0.offset >= t } ?? queue.count
         lastT = t
@@ -217,7 +246,9 @@ final class DYDanmakuEngineView: UIView {
         spawn(upTo: t, screen: w)
         var keep: [DYFlying] = []
         keep.reserveCapacity(flying.count)
-        for f in flying {
+        for var f in flying {
+            // 点中的那条停在原地：出场时刻跟着时间往后挪，放开后从这里接着飞
+            if let held, held.id == f.d.id { f.born = t - Double((f.screen - held.x) / f.speed) }
             let x = f.x(at: t)
             if x + f.width < 0 {
                 f.layer.removeFromSuperlayer(); pool.append(f.layer)
@@ -243,7 +274,7 @@ final class DYDanmakuEngineView: UIView {
             if t - d.offset > DYDanmakuStyle.maxDelay { done.insert(d.id); dropped += 1; continue }   // 太迟了，丢掉
             let key = DYDanmakuPolicy.normalized(d.text)
             if key.isEmpty { continue }
-            if deduplicate, let last = lastShown[key], d.offset - last < 10 { done.insert(d.id); continue }
+            if deduplicate, !d.mine, let last = lastShown[key], d.offset - last < 10 { done.insert(d.id); continue }
             if spawnedAt.count >= maxPerSecond { cursor -= 1; break }   // 这一秒满了，下一帧再看
             let size = measure(d)
             let travel = DYDanmakuStyle.travelSeconds(width: size.width, screen: screen)
@@ -255,12 +286,13 @@ final class DYDanmakuEngineView: UIView {
             }
             let layer = pool.popLast() ?? CALayer()
             layer.anchorPoint = .zero
+            layer.zPosition = 0
             layer.contentsScale = UIScreen.main.scale
             layer.contents = image(for: d)
             layer.bounds = CGRect(origin: .zero, size: size)
             layer.position = CGPoint(x: screen, y: CGFloat(lane) * DYDanmakuStyle.laneHeight)
             clip.addSublayer(layer)
-            flying.append(DYFlying(id: d.id, layer: layer, width: size.width, lane: lane, born: t, speed: speed, screen: screen))
+            flying.append(DYFlying(d: d, layer: layer, width: size.width, lane: lane, born: t, speed: speed, screen: screen))
             lastShown[key] = d.offset
             done.insert(d.id)
             spawnedAt.append(t)
@@ -343,9 +375,12 @@ struct DYDanmakuLiveSurface: UIViewRepresentable {
     var opacity: Double = 1
     var fontSize: CGFloat = DYDanmakuStyle.fontSize
     var carry: DYDanmakuCarry? = nil
+    /// 触控板上那一层：只登记给点弹幕用，不接上一集的
+    var consoleCarry: DYDanmakuCarry? = nil
 
     func makeUIView(context: Context) -> DYDanmakuEngineView { DYDanmakuEngineView() }
     func updateUIView(_ v: DYDanmakuEngineView, context: Context) {
+        consoleCarry?.console = v
         v.update(items: items, clock: clock, regionTop: regionTop, regionHeight: regionHeight,
                  lanes: lanes, density: density, deduplicate: deduplicate, opacity: opacity, fontSize: fontSize, carry: carry)
     }

@@ -6,6 +6,13 @@ struct DYDanmaku: Identifiable, Decodable, Equatable {
     let id: String
     let text: String
     let offset: Double      // 秒
+    /// 红果的弹幕编号、发的人、赞数；没有编号的点不了
+    var cid: String? = nil
+    var uid: String? = nil
+    var likes = 0
+    /// 自己刚发的：不参与去重，一定出一次
+    var mine = false
+    private enum CodingKeys: String, CodingKey { case id, text, offset }
 }
 
 extension DYDanmaku {
@@ -164,6 +171,9 @@ enum DYDanmakuPolicy {
 @MainActor final class DYDanmakuCarry {
     var fly: DYDanmakuEngineView?
     var side: HGSideDanmakuView?
+    /// 触控板上那一层，不参与换集交接，只用来认点中了哪条
+    weak var console: DYDanmakuEngineView?
+    var tappables: [any DYDanmakuTappable] { [fly, side, console].compactMap { $0 as? any DYDanmakuTappable } }
 }
 
 struct DYDanmakuClock {

@@ -79,8 +79,8 @@ struct HGSideDanmakuLayer: UIViewRepresentable {
     static func dismantleUIView(_ v: HGSideDanmakuView, coordinator: ()) { v.retire() }
 }
 
-final class HGSideDanmakuView: UIView {
-    private struct Bubble { let layer: CALayer; let height: CGFloat; let born: Double }
+final class HGSideDanmakuView: UIView, DYDanmakuTappable {
+    private struct Bubble { let d: DYDanmaku; let layer: CALayer; let height: CGFloat; let born: Double }
     private var items: [DYDanmaku] = []
     private var cursor = 0
     private var pending: [(d: DYDanmaku, at: Double)] = []
@@ -161,6 +161,30 @@ final class HGSideDanmakuView: UIView {
         seekCursor(t - 0.01)
     }
 
+    // MARK: 点弹幕
+
+    private var held: String?
+
+    func danmaku(at p: CGPoint) -> DYDanmaku? {
+        shown.last { $0.d.cid != nil && $0.layer.opacity > 0.3 && frame(of: $0).insetBy(dx: -4, dy: -3).contains(p) }?.d
+    }
+
+    @discardableResult func hold(_ id: String?) -> CGRect? {
+        held = nil
+        guard let id, let b = shown.first(where: { $0.d.id == id }) else { return nil }
+        held = id
+        return frame(of: b)
+    }
+
+    func drop(_ cid: String) {
+        for b in shown where b.d.cid == cid { b.layer.removeFromSuperlayer() }
+        shown.removeAll { $0.d.cid == cid }
+        pending.removeAll { $0.d.cid == cid }
+        render(dt: 0)
+    }
+
+    private func frame(of b: Bubble) -> CGRect { CGRect(origin: b.layer.position, size: b.layer.bounds.size) }
+
     private func seekCursor(_ t: Double) { cursor = items.firstIndex { $0.offset > t } ?? items.count }
 
     private func restart(at t: Double, why: String) {
@@ -202,19 +226,20 @@ final class HGSideDanmakuView: UIView {
         let t = clock.now(Date())
         if lastT >= 0, t + 0.5 < lastT { rewind(at: t) }   // 循环回开头 / 换集
         lastT = t
-        if clock.playing { life += dt }
+        // 点开菜单时整摞停住：不老化，也不进新的
+        if clock.playing, held == nil { life += dt }
         while cursor < items.count, items[cursor].offset <= t {
             let d = items[cursor]; cursor += 1
             let key = DYDanmakuPolicy.normalized(d.text)
             if key.isEmpty || t - d.offset > HGSideDanmaku.maxWait { continue }
-            if deduplicate, let last = lastShown[key], d.offset - last < 10 { continue }
+            if deduplicate, !d.mine, let last = lastShown[key], d.offset - last < 10 { continue }
             lastShown[key] = d.offset
             pending.append((d, life))
             if pending.count > HGSideDanmaku.pendingCap { pending.removeFirst() }
         }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        if clock.playing { enterNext() }
+        if clock.playing, held == nil { enterNext() }
         push *= CGFloat(exp(-dt / 0.09))
         if push < 0.5 { push = 0 }
         // 菜单出现 / 藏起时底边平滑挪过去
@@ -246,7 +271,8 @@ final class HGSideDanmakuView: UIView {
     private func enterNext() {
         pending.removeAll { life - $0.at > HGSideDanmaku.maxWait }
         guard !pending.isEmpty, life - lastEnter >= interval else { return }
-        let img = draw(pending.removeFirst().d.text)
+        let d = pending.removeFirst().d
+        let img = draw(d.text)
         let l = CALayer()
         l.anchorPoint = .zero
         l.contentsScale = img.scale
@@ -254,7 +280,7 @@ final class HGSideDanmakuView: UIView {
         l.bounds = CGRect(origin: .zero, size: img.size)
         l.opacity = 0
         layer.addSublayer(l)
-        shown.append(Bubble(layer: l, height: img.size.height, born: life))
+        shown.append(Bubble(d: d, layer: l, height: img.size.height, born: life))
         push += img.size.height + HGSideDanmaku.gap
         pushSpan = push
         lastEnter = life

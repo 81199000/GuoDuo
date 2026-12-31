@@ -102,6 +102,9 @@ struct HGDanmakuItem: Codable {
     let text: String
     let color: String?
     let mode: String?
+    let id: String?
+    let uid: String?
+    let likes: Int?
 }
 
 struct HGReview: Codable, Hashable, Identifiable {
@@ -336,7 +339,12 @@ enum HGAPI {
     static func danmaku(series: String, vid: String, startMs: Int, durationMs: Int) async throws -> (items: [DYDanmaku], next: Int?) {
         struct R: Codable { let items: [HGDanmakuItem]; let next: Int? }
         let r = try core.decode(R.self, try await core.call("danmaku", [series, vid, startMs, durationMs]))
-        let items = r.items.enumerated().map { i, d in DYDanmaku(id: "\(vid)-\(i)-\(Int(d.time * 1000))", text: d.text, offset: d.time) }
+        let hidden = HGDanmakuHidden.all
+        let items = r.items.enumerated().compactMap { i, d -> DYDanmaku? in
+            let cid = d.id.flatMap { $0.isEmpty ? nil : $0 }
+            if let cid, hidden.contains(cid) { return nil }
+            return DYDanmaku(id: "\(vid)-\(i)-\(Int(d.time * 1000))", text: d.text, offset: d.time, cid: cid, uid: d.uid, likes: d.likes ?? 0)
+        }
         return (items, r.next)
     }
 
@@ -352,15 +360,29 @@ enum HGAPI {
     }
     /// 发弹幕交给绿果核心，跟它发出去的请求保持一致；登录态从钥匙串取，只交给核心
     @discardableResult
-    static func postDanmaku(series: String, vid: String, text: String, offsetMs: Int) async throws -> PostResult {
+    static func postDanmaku(series: String, vid: String, text: String, offsetMs: Int, addOneParent: String? = nil) async throws -> PostResult {
+        let login = try danmakuLogin()
+        let r = try await LVCore.shared.sendDanmaku(series: series, vid: vid, text: text, offsetMs: offsetMs, cookie: login.cookie, device: login.device, addOneParent: addOneParent)
+        return PostResult(commentId: r.id, verified: nil, status: r.status)
+    }
+
+    /// 对一条弹幕做操作：like / dislike / addOne / report / reply
+    static func danmakuAct(_ kind: String, on: Bool = true, danmaku d: DYDanmaku, series: String, vid: String, extra: [String: Any] = [:]) async throws {
+        guard let cid = d.cid else { throw HGError.message("这条弹幕不能操作") }
+        let login = try danmakuLogin()
+        var params: [String: Any] = ["kind": kind, "on": on, "commentId": cid, "id": series, "vid": vid, "text": d.text]
+        params.merge(extra) { $1 }
+        try await LVCore.shared.danmakuAct(params, cookie: login.cookie, device: login.device)
+    }
+
+    private static func danmakuLogin() throws -> (cookie: String, device: (id: String, iid: String, cdid: String)?) {
         guard let raw = HGKeychain.get("hg.account.session"),
               let saved = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-              let cookie = saved["cookie"] as? String, !cookie.isEmpty else { throw HGError.message("登录后才能发弹幕") }
+              let cookie = saved["cookie"] as? String, !cookie.isEmpty else { throw HGError.message("请先登录红果账号") }
         var device: (id: String, iid: String, cdid: String)?
         if let id = saved["deviceId"] as? String, let iid = saved["installId"] as? String, let cdid = saved["cdid"] as? String,
            !id.isEmpty, !iid.isEmpty, !cdid.isEmpty { device = (id, iid, cdid) }
-        let r = try await LVCore.shared.sendDanmaku(series: series, vid: vid, text: text, offsetMs: offsetMs, cookie: cookie, device: device)
-        return PostResult(commentId: r.id, verified: nil, status: r.status)
+        return (cookie, device)
     }
 
     static func stats(series: String) async throws -> HGSeriesStats {

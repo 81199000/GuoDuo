@@ -337,7 +337,7 @@ globalThis.HG = {
               const t = toSeconds(it.timeRaw); const text = cleanControl(it.text);
               if (t === null || !text || text.length > MAX_TEXT_LEN) continue;
               const key = `${t.toFixed(3)}|${text}`; if (seen.has(key)) continue; seen.add(key);
-              out.push({ time: t, text, color: it.color, mode: it.mode });
+              out.push({ time: t, text, color: it.color, mode: it.mode, id: it.id, uid: it.uid, likes: it.likes });
             }
             try { reported = JSON.parse(payload?.data?.common_list_info?.cursor || '{}').danmaku_count || reported; } catch (_) {}
             if (!hasMore || nextMs === null || nextMs <= start) break;

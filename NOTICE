@@ -40,6 +40,8 @@ Vendor/lvguo/ (static library built from source):
       login cookie and returns the visibility status)
     0003-danmaku-send-login-device.patch (danmaku.send can use the device the host
       logged in with)
+    0004-danmaku-actions.patch (danmaku.act: like / dislike / +1 / report / reply;
+      danmaku.send can carry the parent of a +1)
   Build script: scripts/build_lvcore.sh
 
 core/lv-single.cjs:
