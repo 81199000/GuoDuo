@@ -919,7 +919,7 @@ struct HGMineSettings: View {
                 .accessibilityIdentifier("hg.settings.group.playback")
                 NavigationLink { HGDanmakuSettingsPage() } label: {
                     HGSettingRow(icon: "text.bubble.fill", tint: HGTheme.settingOrange, title: "弹幕",
-                                 subtitle: "开关、行数、位置") { EmptyView() }
+                                 subtitle: "开关、行数、位置、发弹幕按钮") { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.settings.group.danmaku")
                 NavigationLink { HGMenuSettingsPage() } label: {
@@ -1110,6 +1110,7 @@ private struct HGPlaybackSettingsPage: View {
 /// 设置 → 弹幕
 private struct HGDanmakuSettingsPage: View {
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
+    @AppStorage(HGDanmakuEntry.key) private var danmakuEntryOn = HGDanmakuEntry.defaultOn
     @AppStorage(DYDanmakuPolicy.styleKey) private var danmakuStyleRaw = DYDanmakuPolicy.Style.top.rawValue
     @AppStorage(DYDanmakuPolicy.topLinesKey) private var danmakuTopLines = DYDanmakuPolicy.Style.top.defaultLines
     @AppStorage(DYDanmakuPolicy.bubbleLinesKey) private var danmakuBubbleLines = DYDanmakuPolicy.Style.bubble.defaultLines
@@ -1142,6 +1143,15 @@ private struct HGDanmakuSettingsPage: View {
                 }
             } footer: {
                 Text(danmakuStyle.note + (danmakuStyle == .bubble ? "行数选「自动」就按屏幕高度算能放几行。" : "") + "行数两种位置各记各的，切过去就换成那一种上次选的行数。")
+            }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
+                HGSettingRow(icon: "character.bubble", tint: HGTheme.settingOrange, title: "「弹」按钮",
+                             subtitle: "在剧名上方显示发弹幕按钮") {
+                    Toggle("「弹」按钮", isOn: $danmakuEntryOn).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.danmakuEntry")
+                }
             }
             .listRowBackground(HGTheme.groupedRow)
         }

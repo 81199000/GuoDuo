@@ -1,10 +1,13 @@
 import UIKit
 
 /// 弹幕里的 [捂脸] 这类表情记号 → 表情图（对照表和图片同安卓版）
+/// 记着自己原来是哪个记号，输入框里的图才能还原成文字
+final class HGEmojiAttachment: NSTextAttachment { var token = "" }
+
 @MainActor
 enum HGEmoji {
     /// 第 n 个（从 1 数）对应图片 comment_emoji_n.webp
-    private static let names = [
+    static let names = [
         "微笑", "偷笑", "笑", "什么", "害羞", "爱慕", "飞吻", "奸笑", "尬笑", "思考",
         "撇嘴", "做鬼脸", "酷", "翻白眼", "惊呆", "震惊", "送心", "委屈", "快哭了", "笑哭",
         "哭", "大笑", "舔屏", "怒", "捂脸", "吐", "恐惧", "抓狂", "敬礼", "石化",
@@ -25,6 +28,16 @@ enum HGEmoji {
         return i
     }
 
+    /// attributed 的反过程：图还原成 [捂脸] 记号
+    static func plain(_ s: NSAttributedString) -> String {
+        var out = ""
+        s.enumerateAttribute(.attachment, in: NSRange(location: 0, length: s.length)) { v, r, _ in
+            if let a = v as? HGEmojiAttachment { out += String(repeating: a.token, count: r.length) }
+            else if v == nil { out += s.attributedSubstring(from: r).string }
+        }
+        return out
+    }
+
     /// 把认识的表情记号换成图，图比字略大、跟字居中对齐；不认识的记号照原样留着
     static func attributed(_ text: String, font: UIFont, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
         let ns = text as NSString
@@ -36,7 +49,8 @@ enum HGEmoji {
         for m in hits {
             guard let img = image(named: ns.substring(with: m.range(at: 1))) else { continue }
             out.append(NSAttributedString(string: ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)), attributes: attributes))
-            let a = NSTextAttachment()
+            let a = HGEmojiAttachment()
+            a.token = ns.substring(with: m.range)
             a.image = img
             a.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side, height: side)
             let s = NSMutableAttributedString(attachment: a)

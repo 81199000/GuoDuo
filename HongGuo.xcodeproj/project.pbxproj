@@ -102,6 +102,7 @@
 		7701797037D94A400C828111 /* HGVodView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D2DE53E75330A9D095AB67D /* HGVodView.swift */; };
 		77BA0EA72C427E366631E3F6 /* comment_emoji_23.webp in Resources */ = {isa = PBXBuildFile; fileRef = 579DADF463167BB3C75AE3E8 /* comment_emoji_23.webp */; };
 		795F6A4A70934233257834DC /* HGNavCapsule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 028842AF422E5CE63E28940C /* HGNavCapsule.swift */; };
+		7A5DC8C37F95D252CC7813A2 /* HGDanmakuComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E48250B52CB2141F93425B1 /* HGDanmakuComposer.swift */; };
 		7A88480EDA68822FFE309F62 /* comment_emoji_51.webp in Resources */ = {isa = PBXBuildFile; fileRef = 736E22258212EFC4EC1E3D31 /* comment_emoji_51.webp */; };
 		7C36F35D3E7A40C3728DD8AB /* comment_emoji_50.webp in Resources */ = {isa = PBXBuildFile; fileRef = E1289BBADDB50A107E685BAF /* comment_emoji_50.webp */; };
 		7D4D17A3217AF20C588E160F /* HGSleepTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6E9A426D098B1214713522 /* HGSleepTimer.swift */; };
@@ -225,6 +226,7 @@
 		0A417B22183D09F0AD9E5EFF /* HGMoreGlassTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGMoreGlassTests.swift; sourceTree = "<group>"; };
 		0DD9865D407639B7FAEB7B98 /* comment_emoji_42.webp */ = {isa = PBXFileReference; path = comment_emoji_42.webp; sourceTree = "<group>"; };
 		0DFBC2B4CDB7E566B6D5F7FB /* DTVAerial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVAerial.swift; sourceTree = "<group>"; };
+		0E48250B52CB2141F93425B1 /* HGDanmakuComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGDanmakuComposer.swift; sourceTree = "<group>"; };
 		0E813099B823B24A7FCD9179 /* HGTVInstallTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGTVInstallTests.swift; sourceTree = "<group>"; };
 		10360A81DE829C3660CD38CF /* HGTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGTheme.swift; sourceTree = "<group>"; };
 		124F71EBC35D4FE5E4D7A4AD /* DYPictureInPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYPictureInPicture.swift; sourceTree = "<group>"; };
@@ -449,6 +451,7 @@
 				DA08D8E530DCC1B07CC6F0D5 /* DYVideoFit.swift */,
 				A943CE5A2E2EAB2D79EF0FB7 /* HGCameraRing.swift */,
 				13E90C0DB3E0CB3C06EBC423 /* HGConsolePane.swift */,
+				0E48250B52CB2141F93425B1 /* HGDanmakuComposer.swift */,
 				F75F98C39FCB3CDAFAD2237D /* HGDanmakuMenu.swift */,
 				79C8DED3D743BCB5ECDD5301 /* HGDisableScrollToTop.swift */,
 				4D566BBFDCD8655CAE826233 /* HGEmoji.swift */,
@@ -991,6 +994,7 @@
 				49FA5DA4AEF09A647279EEAC /* HGConsolePane.swift in Sources */,
 				127BBA386DD160EF0ECCD9DC /* HGCore.swift in Sources */,
 				16A0DA288B4E42C80201B3A7 /* HGCoreUpdater.swift in Sources */,
+				7A5DC8C37F95D252CC7813A2 /* HGDanmakuComposer.swift in Sources */,
 				BD351D1A0018FEF728D1CA89 /* HGDanmakuMenu.swift in Sources */,
 				E0D0C9987C1F9875D390EEC1 /* HGDetailView.swift in Sources */,
 				D1B5259E08CA48BB437AD799 /* HGDisableScrollToTop.swift in Sources */,

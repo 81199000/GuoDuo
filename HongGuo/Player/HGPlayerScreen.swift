@@ -142,6 +142,8 @@ struct HGPlayerScreen: View {
     /// 投到电视：绑过多台时弹选择；一台没绑过走系统投屏列表
     @State private var castPick = false
     @State private var danmakuComposer = false
+    /// 剧名上面的「弹」按钮（设置 → 弹幕）
+    @AppStorage(HGDanmakuEntry.key) private var danmakuEntryOn = HGDanmakuEntry.defaultOn
     @State private var danmakuDraft = ""
     /// 点弹幕弹出的菜单
     @State private var danmakuMenu = HGDanmakuMenuModel()
@@ -350,7 +352,8 @@ struct HGPlayerScreen: View {
             }
         }
         .background {
-            GeometryReader { g in Color.clear.onChange(of: g.safeAreaInsets, initial: true) { _, v in layerInsets = v } }
+            // 键盘也会算进底部安全区，那种不收，否则剧名和底栏会被顶上去
+            GeometryReader { g in Color.clear.onChange(of: g.safeAreaInsets, initial: true) { _, v in if v.bottom < 120 { layerInsets = v } } }
         }
         .modifier(DYHingeStateRoot())
         .ignoresSafeArea()
@@ -383,13 +386,9 @@ struct HGPlayerScreen: View {
         .confirmationDialog("投到哪台电视", isPresented: $castPick, titleVisibility: .visible) {
             ForEach(DTVFinder.connected()) { tv in Button(tv.name) { cast(to: tv) } }
         }
-        .alert("发弹幕", isPresented: $danmakuComposer) {
-            TextField("说点什么", text: $danmakuDraft)
-                .accessibilityIdentifier("hg.danmaku.send.field")
-            Button("取消", role: .cancel) {}
-            Button("发送") { sendDanmaku() }
-        } message: {
-            Text("发在现在放到的位置，最多 100 字")
+        .fullScreenCover(isPresented: $danmakuComposer) {
+            HGDanmakuComposer(text: $danmakuDraft, danmakuOn: $danmakuOn) { sendDanmaku() }
+                .presentationBackground(.clear)
         }
         .sheet(isPresented: $showEpisodes) {
             HGEpisodeSheet(session: session) { showEpisodes = false }
@@ -1121,6 +1120,9 @@ struct HGPlayerScreen: View {
     /// 左下信息：剧名（加粗）+ 集数 / 播放量（次要色），DouDuo 信息区同款字号与阴影
     private func info(_ ep: HGEpisode) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if danmakuEntryOn, session.series.source == .hongguo, session.external == nil {
+                HGDanmakuEntryButton { openDanmakuComposer() }.padding(.bottom, 2)
+            }
             Text(session.series.series_title).font(.subheadline.weight(.semibold)).lineLimit(1)
             HStack(spacing: 8) {
                 Text(session.external != nil ? (session.episodes.count > 1 ? "\(session.episodeName) · 共 \(session.episodes.count) 集" : "我的片源") : feed == nil ? "第 \(ep.number) 集 · 共 \(session.episodes.count) 集" : "推荐 · 第 \(ep.number) 集")
