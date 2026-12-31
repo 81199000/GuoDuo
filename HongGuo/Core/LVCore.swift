@@ -127,7 +127,7 @@ final class LVCore: @unchecked Sendable {
 
     /// 发弹幕：请求体、请求头、签名都用核心自己那一套。登录态由调用方带进来，核心只拿它发给红果。
     /// device 是登录时那台设备的身份，带了就用它发，跟登录态对得上；没有就用核心自己的设备。
-    /// 返回红果给这条弹幕的可见状态（1 所有人可见 / 2 仅自己可见），没回就是 nil
+    /// 返回提交那一刻的可见状态（1 所有人可见 / 2 暂时仅自己可见，过后会转公开），没回就是 nil
     func sendDanmaku(series: String, vid: String, text: String, offsetMs: Int, cookie: String,
                      device: (id: String, iid: String, cdid: String)?) async throws -> (id: String, status: Int?) {
         var params: [String: Any] = ["id": series, "vid": vid, "text": text, "offsetMs": offsetMs, "cookie": cookie]

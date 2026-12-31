@@ -1579,7 +1579,8 @@ struct HGPlayerScreen: View {
                 HGTrace.log("发弹幕 已提交 状态=\(r.status.map { String($0) } ?? "-")")
                 switch r.status {
                 case 1: flash("弹幕已发出")
-                case 2: flash("已发出，但红果把这条设成了「仅自己可见」，别人看不到", seconds: 4, solid: true)
+                // 刚发出时红果回 2 是初始状态，过后会转成公开，不能当成「别人看不到」
+                case 2: flash("弹幕已发出，红果处理后别人就能看到", seconds: 3)
                 default: flash("弹幕已提交", seconds: 2)
                 }
             } catch {
