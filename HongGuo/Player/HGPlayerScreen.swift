@@ -1196,7 +1196,11 @@ struct HGPlayerScreen: View {
                           icon: "gauge.with.dots.needle.33percent", isOn: session.rate != 1, closes: false) { openMoreSub(.rate) },
             HGNavMoreItem(id: "hg.more.danmaku", title: danmakuOn ? "弹幕" : "弹幕关",
                           icon: danmakuOn ? "captions.bubble.fill" : "captions.bubble", isOn: danmakuOn, closes: false) { openMoreSub(.danmaku) },
-            HGNavMoreItem(id: "hg.more.danmakuSend", title: "发弹幕", icon: "text.bubble") { openDanmakuComposer() },
+            // 只管剧名上面那个「弹」显不显示，跟设置 → 弹幕里是同一个开关
+            HGNavMoreItem(id: "hg.more.danmakuEntry", title: "开关发弹幕", icon: danmakuEntryOn ? "text.bubble.fill" : "text.bubble", isOn: danmakuEntryOn) {
+                danmakuEntryOn.toggle()
+                flash(danmakuEntryOn ? "发弹幕按钮：开" : "发弹幕按钮：关")
+            },
             HGNavMoreItem(id: "hg.more.sleep", title: sleepTimer.title, icon: "timer", isOn: sleepTimer.active, closes: false) { openMoreSub(.sleep) },
             HGNavMoreItem(id: "hg.more.minimal", title: minimal ? "退出极简" : "极简模式", icon: "rectangle", isOn: minimal) {
                 withAnimation(.easeOut(duration: 0.2)) { minimal.toggle() }
@@ -1204,8 +1208,9 @@ struct HGPlayerScreen: View {
             },
             HGNavMoreItem(id: "hg.more.tapGuard", title: "防误触", icon: "hand.raised.slash", isOn: tapGuard) { toggleTapGuard() },
         ]
+        if session.external != nil || session.series.source != .hongguo { m.removeAll { $0.id == "hg.more.danmakuEntry" } }
         if session.external != nil {
-            m.removeAll { $0.id == "hg.more.quality" || $0.id == "hg.more.danmaku" || $0.id == "hg.more.danmakuSend" }
+            m.removeAll { $0.id == "hg.more.quality" || $0.id == "hg.more.danmaku" }
             if let g = session.subtitles, !g.options.isEmpty {
                 m.append(HGNavMoreItem(id: "hg.more.subtitle", title: "字幕", icon: "captions.bubble", isOn: session.subtitle != nil, closes: false) { openMoreSub(.subtitle) })
             }
