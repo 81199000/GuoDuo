@@ -347,11 +347,21 @@ enum HGAPI {
         #else
         let skipLV = false
         #endif
+        var verifying = false
         if !skipLV {
             do { return try await LVCore.shared.source(vid) }
-            catch { HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)") }
+            catch {
+                HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)")
+                // 取源接口的「内容审核中」错误码（红果 App 自己的定义）
+                verifying = error.localizedDescription.range(of: #"业务错误码 (101137|101002)\b"#, options: .regularExpression) != nil
+            }
         }
-        return try await jsSource(vid)
+        do { return try await jsSource(vid) }
+        catch {
+            // 备用线路也没有：原始错误码用户看不懂，换成能看懂的话
+            if verifying, !(error is CancellationError) { throw HGError.message("这一集还在审核中，暂时放不了，过一会儿再点重试") }
+            throw error
+        }
     }
 
     /// 只走 JS 核心取源（直连片源）：绿果核心本地流放不出来时换线路用
