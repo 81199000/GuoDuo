@@ -242,7 +242,7 @@ struct HGPlayerScreen: View {
                     .frame(width: layout.videoSize.width, height: layout.videoSize.height)
                     .clipped()
                 if layout.resident && !layout.sideBySide && showsComments {
-                    // 桌面姿态点了「更多 → 评论」：评论直接铺在触控板上，双指左滑 / 关闭键收起
+                    // 桌面姿态点了触控板上的「评论」：评论直接铺在触控板上，双指左滑 / 关闭键收起
                     HGCommentPanel(series: session.series, episode: session.episode, total: session.episodeStat?.comments,
                                    onClose: { showComments = false },
                                    fillsPane: true, trailingInset: layout.trailingInset)
@@ -1164,28 +1164,9 @@ struct HGPlayerScreen: View {
         return e
     }
 
-    /// 「更多」第一行：点赞 / 评论 / 收藏
-    private var socialMoreItems: [HGNavMoreItem] {
-        if session.external != nil { return [] }
-        let fav = library.isFavorite(session.series.id)
-        var m: [HGNavMoreItem] = []
-        if session.series.source == .hongguo {
-            let liked = library.isLiked(session.episode.vid)
-            m.append(HGNavMoreItem(id: "hg.more.like", title: liked ? "已点赞" : "点赞", icon: liked ? "heart.fill" : "heart",
-                                   isOn: liked, closes: false) { toggleLike() })
-            let locked = session.episode.number > HGCommentPolicy.publicEpisodes
-            m.append(HGNavMoreItem(id: "hg.more.comments", title: "评论", icon: "ellipsis.bubble") {
-                if locked { flash("第 \(HGCommentPolicy.publicEpisodes) 集以后的评论，目前不支持观看") } else { showComments = true }
-            })
-        }
-        m.append(HGNavMoreItem(id: "hg.more.favorite", title: fav ? "已收藏" : "收藏", icon: fav ? "star.fill" : "star",
-                               isOn: fav, closes: false) { library.toggleFavorite(session.series) })
-        return m
-    }
-
+    /// 点赞 / 评论 / 收藏在底部那排（触控板有自己的一排），这里不重复放
     private var navMoreItems: [HGNavMoreItem] {
-        var m: [HGNavMoreItem] = socialMoreItems
-        m += playerQuickEntries.map { e in
+        var m: [HGNavMoreItem] = playerQuickEntries.map { e in
             // 投到电视：要选电视时在气泡里接着选，关不关由动作自己决定
             HGNavMoreItem(id: "hg.more.\(e.id)", title: e.title, icon: e.icon, isOn: e.id == "episodes" ? nil : e.selected,
                           closes: e.id != "tv", action: e.action)
@@ -1197,9 +1178,9 @@ struct HGPlayerScreen: View {
             HGNavMoreItem(id: "hg.more.danmaku", title: danmakuOn ? "弹幕" : "弹幕关",
                           icon: danmakuOn ? "captions.bubble.fill" : "captions.bubble", isOn: danmakuOn, closes: false) { openMoreSub(.danmaku) },
             // 只管剧名上面那个「弹」显不显示，跟设置 → 弹幕里是同一个开关
-            HGNavMoreItem(id: "hg.more.danmakuEntry", title: "开关发弹幕", icon: danmakuEntryOn ? "text.bubble.fill" : "text.bubble", isOn: danmakuEntryOn) {
+            HGNavMoreItem(id: "hg.more.danmakuEntry", title: "弹幕按钮", icon: danmakuEntryOn ? "text.bubble.fill" : "text.bubble", isOn: danmakuEntryOn) {
                 danmakuEntryOn.toggle()
-                flash(danmakuEntryOn ? "发弹幕按钮：开" : "发弹幕按钮：关")
+                flash(danmakuEntryOn ? "弹幕按钮：开" : "弹幕按钮：关")
             },
             HGNavMoreItem(id: "hg.more.sleep", title: sleepTimer.title, icon: "timer", isOn: sleepTimer.active, closes: false) { openMoreSub(.sleep) },
             HGNavMoreItem(id: "hg.more.minimal", title: minimal ? "退出极简" : "极简模式", icon: "rectangle", isOn: minimal) {
