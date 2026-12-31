@@ -125,6 +125,16 @@ final class LVCore: @unchecked Sendable {
         return HGSource(vid: vid, variants: variants, width: r["width"] as? Int, height: r["height"] as? Int)
     }
 
+    /// 发弹幕：请求体、请求头、签名都用核心自己那一套。登录态由调用方带进来，核心只拿它发给红果。
+    /// 返回红果给这条弹幕的可见状态（1 所有人可见 / 2 仅自己可见），没回就是 nil
+    func sendDanmaku(series: String, vid: String, text: String, offsetMs: Int, cookie: String) async throws -> (id: String, status: Int?) {
+        let r = try await call("danmaku.send", ["id": series, "vid": vid, "text": text, "offsetMs": offsetMs, "cookie": cookie]) as? [String: Any]
+        let id = Self.str((r?["item"] as? [String: Any])?["id"]) ?? ""
+        let status = (r?["status"] as? Int).flatMap { $0 < 0 ? nil : $0 }
+        HGTrace.log("lvcore danmaku.send id=\(id) status=\(status.map { String($0) } ?? "-")")
+        return (id, status)
+    }
+
     // MARK: - C 桥
 
     private static func json(_ o: [String: Any]) -> String {

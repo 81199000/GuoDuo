@@ -350,8 +350,14 @@ enum HGAPI {
     static func postComment(series: String, vid: String, text: String) async throws -> PostResult {
         try core.decode(PostResult.self, try await core.call("postComment", [series, vid, text]))
     }
-    static func postDanmaku(series: String, vid: String, text: String, offsetMs: Int) async throws {
-        _ = try await core.call("postDanmaku", [series, vid, text, offsetMs])
+    /// 发弹幕交给绿果核心，跟它发出去的请求保持一致；登录态从钥匙串取，只交给核心
+    @discardableResult
+    static func postDanmaku(series: String, vid: String, text: String, offsetMs: Int) async throws -> PostResult {
+        guard let raw = HGKeychain.get("hg.account.session"),
+              let saved = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              let cookie = saved["cookie"] as? String, !cookie.isEmpty else { throw HGError.message("登录后才能发弹幕") }
+        let r = try await LVCore.shared.sendDanmaku(series: series, vid: vid, text: text, offsetMs: offsetMs, cookie: cookie)
+        return PostResult(commentId: r.id, verified: nil, status: r.status)
     }
 
     static func stats(series: String) async throws -> HGSeriesStats {

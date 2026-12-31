@@ -141,6 +141,8 @@ struct HGPlayerScreen: View {
     @State private var moreSub: MoreSub?
     /// 投到电视：绑过多台时弹选择；一台没绑过走系统投屏列表
     @State private var castPick = false
+    @State private var danmakuComposer = false
+    @State private var danmakuDraft = ""
     /// 清晰度设置（全局记住，HGQuality.current 同一个键）
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     private var quality: HGQuality {
@@ -264,6 +266,7 @@ struct HGPlayerScreen: View {
                                       if locked { flash("第 \(HGCommentPolicy.publicEpisodes) 集以后的评论，目前不支持观看") }
                                       else { showComments = true }
                                   },
+                                  onSendDanmaku: { openDanmakuComposer() },
                                   onLikeBurst: { likeBurst() },
                                   onToggleImmersive: { toggleConsoleImmersive() },
                                   onToggleFill: {
@@ -376,6 +379,14 @@ struct HGPlayerScreen: View {
         }
         .confirmationDialog("投到哪台电视", isPresented: $castPick, titleVisibility: .visible) {
             ForEach(DTVFinder.connected()) { tv in Button(tv.name) { cast(to: tv) } }
+        }
+        .alert("发弹幕", isPresented: $danmakuComposer) {
+            TextField("说点什么", text: $danmakuDraft)
+                .accessibilityIdentifier("hg.danmaku.send.field")
+            Button("取消", role: .cancel) {}
+            Button("发送") { sendDanmaku() }
+        } message: {
+            Text("发在现在放到的位置，最多 100 字")
         }
         .sheet(isPresented: $showEpisodes) {
             HGEpisodeSheet(session: session) { showEpisodes = false }
@@ -1182,6 +1193,7 @@ struct HGPlayerScreen: View {
                           icon: "gauge.with.dots.needle.33percent", isOn: session.rate != 1, closes: false) { openMoreSub(.rate) },
             HGNavMoreItem(id: "hg.more.danmaku", title: danmakuOn ? "弹幕" : "弹幕关",
                           icon: danmakuOn ? "captions.bubble.fill" : "captions.bubble", isOn: danmakuOn, closes: false) { openMoreSub(.danmaku) },
+            HGNavMoreItem(id: "hg.more.danmakuSend", title: "发弹幕", icon: "text.bubble") { openDanmakuComposer() },
             HGNavMoreItem(id: "hg.more.sleep", title: sleepTimer.title, icon: "timer", isOn: sleepTimer.active, closes: false) { openMoreSub(.sleep) },
             HGNavMoreItem(id: "hg.more.minimal", title: minimal ? "退出极简" : "极简模式", icon: "rectangle", isOn: minimal) {
                 withAnimation(.easeOut(duration: 0.2)) { minimal.toggle() }
@@ -1190,7 +1202,7 @@ struct HGPlayerScreen: View {
             HGNavMoreItem(id: "hg.more.tapGuard", title: "防误触", icon: "hand.raised.slash", isOn: tapGuard) { toggleTapGuard() },
         ]
         if session.external != nil {
-            m.removeAll { $0.id == "hg.more.quality" || $0.id == "hg.more.danmaku" }
+            m.removeAll { $0.id == "hg.more.quality" || $0.id == "hg.more.danmaku" || $0.id == "hg.more.danmakuSend" }
             if let g = session.subtitles, !g.options.isEmpty {
                 m.append(HGNavMoreItem(id: "hg.more.subtitle", title: "字幕", icon: "captions.bubble", isOn: session.subtitle != nil, closes: false) { openMoreSub(.subtitle) })
             }
@@ -1536,6 +1548,43 @@ struct HGPlayerScreen: View {
             catch {
                 HGTrace.log("cast 失败 \(error.localizedDescription)")
                 cast.note = nil; flash("投屏失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// 发弹幕要登录红果账号；没登录先说清去哪登
+    private func openDanmakuComposer() {
+        guard session.series.source == .hongguo, session.external == nil else { flash("这个来源不支持发弹幕"); return }
+        if library.accountID != nil { danmakuComposer = true; return }
+        Task {
+            if (try? await HGAPI.accountStatus())?.signedIn == true { danmakuComposer = true }
+            else { flash("登录红果账号后才能发弹幕（我的 → 登录）", seconds: 3, solid: true) }
+        }
+    }
+
+    /// 发到这一集现在放到的位置；发出去后自己屏上马上出一次。别人看不看得到由红果定，照它回的状态如实说
+    private func sendDanmaku() {
+        let text = danmakuDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard text.count <= 100 else { flash("弹幕最多 100 字", seconds: 2.5, solid: true); return }
+        let s = session, sid = s.series.series_id, vid = s.episode.vid, at = s.position
+        Task {
+            do {
+                let r = try await HGAPI.postDanmaku(series: sid, vid: vid, text: text, offsetMs: Int(at * 1000))
+                danmakuDraft = ""
+                if s.episode.vid == vid {
+                    let mine = DYDanmaku(id: "mine-\(Int(Date().timeIntervalSince1970 * 1000))", text: text, offset: s.position + 0.3)
+                    s.danmaku = DYDanmaku.merged(s.danmaku, [mine])
+                }
+                HGTrace.log("发弹幕 已提交 状态=\(r.status.map { String($0) } ?? "-")")
+                switch r.status {
+                case 1: flash("弹幕已发出")
+                case 2: flash("已发出，但红果把这条设成了「仅自己可见」，别人看不到", seconds: 4, solid: true)
+                default: flash("弹幕已提交", seconds: 2)
+                }
+            } catch {
+                HGTrace.log("发弹幕失败: \(error.localizedDescription)")
+                flash(error.localizedDescription, seconds: 3, solid: true)
             }
         }
     }
