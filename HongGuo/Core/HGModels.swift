@@ -112,9 +112,33 @@ struct HGReview: Codable, Hashable, Identifiable {
     let avatar: String?
     let content: String
     let created_at: Double?
-    let likes: Int?
-    var id: String { "\(author)|\(created_at ?? 0)|\(content.prefix(24))" }
+    var likes: Int?
+    /// 下面几项只有绿果核心给，有编号才能点赞、回复
+    var cid: String? = nil
+    var uid: String? = nil
+    var liked: Bool? = nil
+    var replies: Int? = nil
+    var images: [HGReviewImage]? = nil
+    var replyTo: String? = nil
+    var id: String { cid ?? "\(author)|\(created_at ?? 0)|\(content.prefix(24))" }
 }
+
+struct HGReviewImage: Codable, Hashable { let url: String; let width: Double; let height: Double }
+
+extension HGReview {
+    init(core x: [String: Any]) {
+        func s(_ k: String) -> String? { (x[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        func n(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? 0 }
+        let pics = (x["images"] as? [[String: Any]] ?? []).compactMap { i in
+            (i["url"] as? String).flatMap { $0.isEmpty ? nil : HGReviewImage(url: $0, width: n(i["width"]), height: n(i["height"])) }
+        }
+        self.init(author: s("user") ?? "", avatar: s("avatar"), content: s("text") ?? "", created_at: n(x["created"]) * 1000,
+                  likes: Int(n(x["likes"])), cid: s("id"), uid: s("userId"), liked: x["liked"] as? Bool ?? false,
+                  replies: Int(n(x["replyCount"])), images: pics, replyTo: s("replyTo"))
+    }
+}
+
+struct HGCommentPage { var items: [HGReview]; var total: Int?; var cursor: String; var hasMore: Bool }
 
 struct HGComments: Codable {
     let total: Int?
@@ -373,6 +397,57 @@ enum HGAPI {
         var params: [String: Any] = ["kind": kind, "on": on, "commentId": cid, "id": series, "vid": vid, "text": d.text]
         params.merge(extra) { $1 }
         try await LVCore.shared.danmakuAct(params, cookie: login.cookie, device: login.device)
+    }
+
+    static var hasLogin: Bool { (try? danmakuLogin()) != nil }
+
+    /// 评论都走绿果核心；登录了就带上账号和登录时那台设备
+    private static func commentCall(_ action: String, _ base: [String: Any], needsLogin: Bool = true) async throws -> [String: Any] {
+        var p = base
+        do {
+            let login = try danmakuLogin()
+            p["cookie"] = login.cookie
+            if let d = login.device { p["deviceId"] = d.id; p["installId"] = d.iid; p["cdid"] = d.cdid }
+        } catch { if needsLogin { throw error } }
+        do {
+            let r = try await LVCore.shared.call(action, p) as? [String: Any] ?? [:]
+            if needsLogin { HGTrace.log("lvcore \(action) 成功") }
+            return r
+        } catch {
+            HGTrace.log("lvcore \(action) 失败：\(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    private static func commentPage(_ r: [String: Any]) -> HGCommentPage {
+        let cursor = r["cursor"] as? String ?? ""
+        return HGCommentPage(items: (r["items"] as? [[String: Any]] ?? []).map(HGReview.init(core:)),
+                             total: (r["total"] as? NSNumber)?.intValue, cursor: cursor,
+                             hasMore: r["has_more"] as? Bool == true && !cursor.isEmpty)
+    }
+
+    static func commentList(series: String, vid: String, cursor: String = "") async throws -> HGCommentPage {
+        commentPage(try await commentCall("comments", ["id": series, "vid": vid, "cursor": cursor], needsLogin: false))
+    }
+
+    static func commentReplies(series: String, vid: String, comment: String, cursor: String = "") async throws -> HGCommentPage {
+        commentPage(try await commentCall("comments.replies", ["seriesId": series, "vid": vid, "commentId": comment, "cursor": cursor], needsLogin: false))
+    }
+
+    static func likeComment(_ id: String, liked: Bool, isReply: Bool) async throws {
+        _ = try await commentCall("comments.like", ["commentId": id, "id": id, "liked": liked, "isReply": isReply])
+    }
+
+    /// comment 有值 = 回复这条评论；reply 是楼里被回复的那一条
+    static func sendComment(series: String, vid: String, text: String, jpeg: Data?, comment: String? = nil, reply: HGReview? = nil) async throws -> HGReview {
+        var p: [String: Any] = ["id": series, "seriesId": series, "vid": vid, "text": text]
+        if let jpeg {
+            p["images"] = [try await commentCall("comments.upload", ["data": jpeg.base64EncodedString(), "name": "comment.jpg", "mime": "image/jpeg"])]
+        }
+        guard let comment else { return HGReview(core: try await commentCall("comments.send", p)) }
+        p["commentId"] = comment
+        if let reply { p["replyId"] = reply.cid ?? ""; p["userId"] = reply.uid ?? "" }
+        return HGReview(core: try await commentCall("comments.reply", p))
     }
 
     private static func danmakuLogin() throws -> (cookie: String, device: (id: String, iid: String, cdid: String)?) {

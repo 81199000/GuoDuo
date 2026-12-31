@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// 弹幕里的 [捂脸] 这类表情记号 → 表情图（对照表和图片同安卓版）
@@ -26,6 +27,27 @@ enum HGEmoji {
               let i = UIImage(contentsOfFile: url.path) else { return nil }
         cache[n] = i
         return i
+    }
+
+    private static var inline: [String: Image] = [:]
+
+    /// 正文用：表情记号换成跟字一样高的图
+    static func text(_ s: String, side: CGFloat) -> Text {
+        let ns = s as NSString
+        var out = Text(verbatim: ""), cursor = 0
+        for m in token?.matches(in: s, range: NSRange(location: 0, length: ns.length)) ?? [] {
+            let name = ns.substring(with: m.range(at: 1)), key = "\(name)|\(side)"
+            if inline[key] == nil, let img = image(named: name) {
+                inline[key] = Image(uiImage: UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+                    img.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+                })
+            }
+            guard let pic = inline[key] else { continue }
+            out = out + Text(verbatim: ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor)))
+                + Text(pic).baselineOffset(-side * 0.2)
+            cursor = m.range.location + m.range.length
+        }
+        return out + Text(verbatim: ns.substring(from: cursor))
     }
 
     /// attributed 的反过程：图还原成 [捂脸] 记号

@@ -31,7 +31,6 @@ struct HGDanmakuComposer: View {
     @State private var showEmoji = false
 
     private static let limit = 100
-    private static let quick = ["捂脸", "笑哭", "偷笑", "送花", "鼓掌", "爱慕", "爽"]
 
     private var count: Int { text.trimmingCharacters(in: .whitespacesAndNewlines).count }
     private var canSend: Bool { count > 0 && count <= Self.limit }
@@ -49,8 +48,8 @@ struct HGDanmakuComposer: View {
                 .accessibilityHidden(true)
             VStack(spacing: 12) {
                 inputRow
-                quickRow
-                if showEmoji { emojiPanel }
+                HGEmojiQuickRow(input: input)
+                if showEmoji { HGEmojiPanel(input: input) }
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
             .background {
@@ -115,17 +114,36 @@ struct HGDanmakuComposer: View {
         .buttonStyle(.plain)
     }
 
-    private var quickRow: some View {
+    private func toggleEmoji() {
+        if showEmoji { input.focus() } else { showEmoji = true; input.blur() }
+    }
+
+    private func send() {
+        guard canSend else { return }
+        dismiss()
+        onSend()
+    }
+}
+
+/// 一排快捷表情
+struct HGEmojiQuickRow: View {
+    let input: HGEmojiInput
+    private static let quick = ["捂脸", "笑哭", "偷笑", "送花", "鼓掌", "爱慕", "爽"]
+    var body: some View {
         HStack(spacing: 0) {
-            ForEach(Self.quick, id: \.self) { name in emoji(name, side: 30).frame(maxWidth: .infinity) }
+            ForEach(Self.quick, id: \.self) { HGEmojiKey(name: $0, side: 30, input: input).frame(maxWidth: .infinity) }
         }
         .buttonStyle(.plain)
     }
+}
 
-    private var emojiPanel: some View {
+/// 全部表情，右下角退格
+struct HGEmojiPanel: View {
+    let input: HGEmojiInput
+    var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 10) {
-                ForEach(HGEmoji.names, id: \.self) { emoji($0, side: 32) }
+                ForEach(HGEmoji.names, id: \.self) { HGEmojiKey(name: $0, side: 32, input: input) }
             }
             .padding(.bottom, 44)
         }
@@ -142,8 +160,13 @@ struct HGDanmakuComposer: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("hg.danmaku.composer.panel")
     }
+}
 
-    @ViewBuilder private func emoji(_ name: String, side: CGFloat) -> some View {
+private struct HGEmojiKey: View {
+    let name: String
+    let side: CGFloat
+    let input: HGEmojiInput
+    var body: some View {
         if let img = HGEmoji.image(named: name) {
             Button { input.insert("[\(name)]") } label: {
                 Image(uiImage: img).resizable().scaledToFit().frame(width: side, height: side)
@@ -151,16 +174,6 @@ struct HGDanmakuComposer: View {
             }
             .accessibilityLabel(name)
         }
-    }
-
-    private func toggleEmoji() {
-        if showEmoji { input.focus() } else { showEmoji = true; input.blur() }
-    }
-
-    private func send() {
-        guard canSend else { return }
-        dismiss()
-        onSend()
     }
 }
 
@@ -192,9 +205,11 @@ struct HGDanmakuComposer: View {
 }
 
 /// 能显示表情图的输入框；对外的文字里表情仍是 [捂脸] 这种记号
-private struct HGEmojiTextView: UIViewRepresentable {
+struct HGEmojiTextView: UIViewRepresentable {
     @Binding var text: String
     let input: HGEmojiInput
+    var label = "弹幕内容"
+    var autoFocus = true
     let onSend: () -> Void
 
     static let font = UIFont.systemFont(ofSize: 16)
@@ -204,6 +219,7 @@ private struct HGEmojiTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITextView {
         let v = AutoFocusTextView()
+        v.done = !autoFocus
         v.backgroundColor = .clear
         v.textContainerInset = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
         v.textContainer.lineFragmentPadding = 0
@@ -215,7 +231,7 @@ private struct HGEmojiTextView: UIViewRepresentable {
         v.typingAttributes = Self.attributes
         v.delegate = context.coordinator
         v.accessibilityIdentifier = "hg.danmaku.send.field"
-        v.accessibilityLabel = "弹幕内容"
+        v.accessibilityLabel = label
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         input.view = v
         return v
@@ -249,7 +265,7 @@ private struct HGEmojiTextView: UIViewRepresentable {
 
     /// 一进窗口就弹键盘，只弹一次
     private final class AutoFocusTextView: UITextView {
-        private var done = false
+        var done = false
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil, !done else { return }
