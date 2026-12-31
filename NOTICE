@@ -38,6 +38,8 @@ Vendor/lvguo/ (static library built from source):
       (shared with GuoDuo TV)
     0002-danmaku-send-host-cookie-status.patch (danmaku.send accepts the host's
       login cookie and returns the visibility status)
+    0003-danmaku-send-login-device.patch (danmaku.send can use the device the host
+      logged in with)
   Build script: scripts/build_lvcore.sh
 
 core/lv-single.cjs:

@@ -356,7 +356,10 @@ enum HGAPI {
         guard let raw = HGKeychain.get("hg.account.session"),
               let saved = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
               let cookie = saved["cookie"] as? String, !cookie.isEmpty else { throw HGError.message("登录后才能发弹幕") }
-        let r = try await LVCore.shared.sendDanmaku(series: series, vid: vid, text: text, offsetMs: offsetMs, cookie: cookie)
+        var device: (id: String, iid: String, cdid: String)?
+        if let id = saved["deviceId"] as? String, let iid = saved["installId"] as? String, let cdid = saved["cdid"] as? String,
+           !id.isEmpty, !iid.isEmpty, !cdid.isEmpty { device = (id, iid, cdid) }
+        let r = try await LVCore.shared.sendDanmaku(series: series, vid: vid, text: text, offsetMs: offsetMs, cookie: cookie, device: device)
         return PostResult(commentId: r.id, verified: nil, status: r.status)
     }
 
