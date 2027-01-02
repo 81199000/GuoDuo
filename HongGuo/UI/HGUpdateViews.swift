@@ -19,7 +19,7 @@ struct HGUpdateSheet: View {
                     } else {
                         HGMarkdownView(markdown: update.notes)
                     }
-                    Text("用一键签的，打开电脑上的一键签就会自动装上新版；用全能签的，在软件源里更新。也可以点下面按钮去 GitHub 下载安装包，自己签名安装。")
+                    Text(Self.howTo)
                         .font(.footnote).foregroundStyle(HGTheme.textTertiary)
                         .padding(.top, 4)
                 }
@@ -33,6 +33,12 @@ struct HGUpdateSheet: View {
         }
         .accessibilityIdentifier("hg.update.sheet")
     }
+
+    #if targetEnvironment(macCatalyst)
+    private static let howTo = "点下面按钮去 GitHub 下载 Mac 安装包，解压后把「果多」拖进「应用程序」，选择替换。登录和观看记录会保留。"
+    #else
+    private static let howTo = "用一键签的，打开电脑上的一键签就会自动装上新版；用全能签的，在软件源里更新。也可以点下面按钮去 GitHub 下载安装包，自己签名安装。"
+    #endif
 
     private var header: some View {
         HStack(spacing: 10) {

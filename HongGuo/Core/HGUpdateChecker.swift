@@ -3,6 +3,7 @@
 // 版本号：读仓库里的软件源 docs/source/guoduo-github.json 的 apps[0].version。
 // 更新说明：读仓库里的 docs/releases/vX.Y.Z.md，读不到退回软件源里的 versionDescription。
 // 更新方式：一键签 / 全能签从软件源装新版；弹窗按钮打开这一版的 GitHub 发行页。
+// Mac 版单独发版：版本号和说明读固定发行页 mac 里的 latest.json，不跟手机版的版本号走。
 import Foundation
 import UIKit
 
@@ -11,7 +12,11 @@ struct HGUpdate: Equatable, Identifiable {
     let tag: String            // v1.0.0
     var notes: String          // Markdown 更新说明，可能为空
     var id: String { tag }
+    #if targetEnvironment(macCatalyst)
+    var pageURL: URL { HGUpdateChecker.releasesURL }
+    #else
     var pageURL: URL { URL(string: "https://github.com/\(HGUpdateChecker.repo)/releases/tag/\(tag)") ?? HGUpdateChecker.releasesURL }
+    #endif
 }
 
 enum HGUpdateChecker {
@@ -23,7 +28,13 @@ enum HGUpdateChecker {
     static let dismissedKey = "hg.update.dismissed.v1"
 
     static var repoURL: URL { URL(string: "https://github.com/\(repo)")! }
+    #if targetEnvironment(macCatalyst)
+    static var releasesURL: URL { URL(string: "https://github.com/\(repo)/releases/tag/mac")! }
+    private static let manifest = "https://github.com/\(repo)/releases/download/mac/latest.json"
+    #else
     static var releasesURL: URL { URL(string: "https://github.com/\(repo)/releases")! }
+    private static let manifest = "\(rawBase)/source/guoduo-github.json"
+    #endif
     static var upstreamURL: URL { URL(string: "https://github.com/\(upstreamRepo)")! }
 
     static var currentVersion: String {
@@ -80,7 +91,7 @@ enum HGUpdateChecker {
             """)
         }
         #endif
-        guard let url = URL(string: "\(rawBase)/source/guoduo-github.json") else { throw Failure.network }
+        guard let url = URL(string: manifest) else { throw Failure.network }
         let data: Data
         do {
             let (d, resp) = try await session.data(for: request(url))
@@ -92,7 +103,11 @@ enum HGUpdateChecker {
               let ver = app["version"] as? String, ver.first?.isNumber == true else { throw Failure.noRelease }
         let tag = "v" + ver
         let fallback = app["versionDescription"] as? String ?? ""
+        #if targetEnvironment(macCatalyst)
+        return HGUpdate(version: ver, tag: tag, notes: fallback)
+        #else
         return HGUpdate(version: ver, tag: tag, notes: await notes(for: tag, fallback: fallback))
+        #endif
     }
 
     /// 更新说明：仓库里的 docs/releases/<tag>.md → 软件源里的纯文本说明

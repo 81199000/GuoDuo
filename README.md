@@ -2,9 +2,9 @@
 
 <h1 align="center">果多</h1>
 
-<p align="center">红果短剧第三方客户端，原生 SwiftUI，适配 iPhone、iPhone Duo 折叠屏和 iPad。<br>开源免费，非官方。</p>
+<p align="center">红果短剧第三方客户端，原生 SwiftUI，适配 iPhone、iPhone Duo 折叠屏、iPad 和 Mac。<br>开源免费，非官方。</p>
 
-<p align="center"><a href="#下载安装"><b>下载安装</b></a> · <a href="https://github.com/81199000/GuoDuo-Android"><b>安卓版</b></a> · <a href="https://github.com/81199000/GuoDuo-TV"><b>电视版</b></a> · <a href="#常见问题"><b>常见问题</b></a></p>
+<p align="center"><a href="#下载安装"><b>下载安装</b></a> · <a href="https://github.com/81199000/GuoDuo/releases/tag/mac"><b>Mac 版</b></a> · <a href="https://github.com/81199000/GuoDuo-Android"><b>安卓版</b></a> · <a href="https://github.com/81199000/GuoDuo-TV"><b>电视版</b></a> · <a href="#常见问题"><b>常见问题</b></a></p>
 
 <p align="center"><a href="https://github.com/81199000/GuoDuo/releases"><img src="https://img.shields.io/github/v/release/81199000/GuoDuo?label=%E7%89%88%E6%9C%AC" alt="最新版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-GPL--3.0-blue" alt="许可 GPL-3.0"></a></p>
 
@@ -79,7 +79,9 @@
 
 ## 下载安装
 
-支持 iOS / iPadOS **18.4 及以上**。果多没有上架 App Store，安装包是**未签名 IPA**，需要签名后安装。有两种方式：
+**Mac 版**（Apple 芯片，macOS 15.4 及以上）：到 [Mac 版下载页](https://github.com/81199000/GuoDuo/releases/tag/mac) 下载 zip，解压后把「果多」拖进「应用程序」就能用，不用签名。
+
+**iPhone / iPad** 支持 iOS / iPadOS **18.4 及以上**。果多没有上架 App Store，安装包是**未签名 IPA**，需要签名后安装。有两种方式：
 
 | | 方式一：一键签（推荐） | 方式二：全能签 + 软件源 |
 | --- | --- | --- |
@@ -169,7 +171,7 @@
 | [一键签](https://github.com/81199000/OneDuo) | 把 App 免费装到 iPhone / iPad，到期自动续签 | Windows / Mac |
 | [抖多](https://github.com/81199000/DouDuo) | 第三方抖音客户端 | iPhone / iPad |
 | [抖多 TV](https://github.com/81199000/DouDuo-TV) | 用遥控器刷抖音 | 安卓电视 / 盒子 |
-| **果多**（本项目） | 红果短剧第三方客户端 | iPhone / iPad |
+| **果多**（本项目） | 红果短剧第三方客户端 | iPhone / iPad / Mac |
 | [果多安卓版](https://github.com/81199000/GuoDuo-Android) | 红果短剧第三方客户端 | 安卓手机 / 折叠屏 / 平板 |
 | [果多 TV](https://github.com/81199000/GuoDuo-TV) | 用遥控器看红果短剧 | 安卓电视 / 盒子 / 投影仪 |
 | [音多](https://github.com/81199000/YinDuo) | 多平台音乐聚合播放器 | iPhone / Mac |
