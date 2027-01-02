@@ -831,7 +831,6 @@ struct HGPlayerScreen: View {
         let wide = isLandscapeWindow
         // 返回键放到右侧菜单栏最上面：推荐页、完整播放页，外屏 / 展开、横竖屏一律这样
         let backOnRail = true
-        _ = wide
         // 极简：菜单栏不变；标题平时隐藏（暂停 / 按住返回键时显示），进度条画成返回键外圈
         let paused = pausedByUser
         let showInfo = !minimal || peek || paused
@@ -844,12 +843,15 @@ struct HGPlayerScreen: View {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     if !backOnRail { backButton }
+                    if wide, UIDevice.current.userInterfaceIdiom == .phone { landscapeBackButton }
                     Spacer()
                     if let notice = session.danmakuNotice, danmakuOn {
                         Text(notice).font(.caption2).foregroundStyle(DDMedia.onMediaSecondary).ddMediaLabelShadow()
                     }
                 }
-                .padding(.horizontal, DDMedia.chromeSidePadding).padding(.top, safeTop)
+                .padding(.horizontal, DDMedia.chromeSidePadding)
+                .padding(.leading, wide ? HGNavPlacement.windowInsets.left : 0)
+                .padding(.top, wide ? max(safeTop, 12) : safeTop)
                 Spacer()
             }
             // DouDuo TikTok 概念版：剧名 + 底部一排撑到胶囊左边（只给胶囊让位：胶囊外沿 + 8 缝），
@@ -1021,6 +1023,21 @@ struct HGPlayerScreen: View {
     }
 
     private func goBack() { if let feed { feed.back() } else { dismiss() } }
+
+    /// 横屏左上角：一下转回竖屏（原来要点「更多 → 竖屏」两下）
+    private var landscapeBackButton: some View {
+        Button { setOrientation(landscape: false) } label: {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+                .ddMediaGlassCircle()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("转回竖屏")
+        .accessibilityIdentifier("hg.player.portrait")
+    }
 
     /// 极简返回键：DouDuo 极简入口同款——外圈是视频进度（环 50pt、线宽 3.2、底轨 22%，12 点顺时针，拖进度变粗）；
     /// 单击返回，按住显示标题、松手消失
@@ -1256,6 +1273,19 @@ struct HGPlayerScreen: View {
                               tint: fav ? DDMedia.warning : .white, id: "hg.rail.favorite", name: "收藏") { library.toggleFavorite(session.series) } }
             if session.external == nil || session.episodes.count > 1 { DYTikTokBarButton(icon: "square.stack.fill", text: "第\(session.episode.number)集",
                               tint: .white, id: "hg.rail.episodes", name: "选集") { openAllEpisodes() } }
+            // 竖屏：底排最右放一个「转横屏」，不用再进「更多」
+            if UIDevice.current.userInterfaceIdiom == .phone, !isLandscapeWindow {
+                Button { setOrientation(landscape: true) } label: {
+                    Image(systemName: "rotate.right")
+                        .font(.system(size: DYTikTokBar.glyph, weight: .regular))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: DYTikTokBar.rowHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("转横屏")
+                .accessibilityIdentifier("hg.player.landscape")
+            }
         }
         .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
         .accessibilityElement(children: .contain)
@@ -2013,15 +2043,20 @@ final class HGPlayerLayerView: UIView {
             guard players == 0 else { return }
             followsSensor = false
             allowLandscape = false
+            // 手动锁过横屏：系统不会自己转回来，离开播放页要主动请求竖屏
+            let wasManual = manualMask != nil
             manualMask = nil
-            refresh(forcePortrait: true)
+            refresh(forcePortrait: wasManual)
         }
     }
     static func refresh(forcePortrait: Bool = false) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        // 直板机首页也支持横屏了：离开播放页不再强制转回竖屏
-        _ = forcePortrait
+        // 直板机首页也支持横屏：只有手动锁过横屏的才转回竖屏，跟着重力感应转的不动
+        guard forcePortrait else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { err in
+            HGTrace.log("rotate 竖屏 被拒：\(err.localizedDescription)")
+        }
     }
 }
 
