@@ -94,7 +94,7 @@ struct HGPlayerScreen: View {
     private func setDanmakuLines(_ v: Int) { if danmakuStyle == .top { danmakuTopLines = v } else { danmakuBubbleLines = v } }
     /// 左下角剧名 + 那一排按钮实际多高：竖屏气泡弹幕贴着它的顶边往上堆
     @State private var bottomStackHeight: CGFloat = 0
-    @AppStorage("hg.fillWidth") private var fillWidth = true
+    @AppStorage(HGFillPref.key) private var fillWidth = HGFillPref.standard
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     /// 环境光：本剧封面做的静止模糊图
     @State private var coverArt: UIImage?
@@ -196,6 +196,10 @@ struct HGPlayerScreen: View {
     #if targetEnvironment(macCatalyst)
     /// 每个播放页自己的键盘登记号：推荐页换片时旧页离开不会把新页的登记拿掉
     @State private var macKeyID = UUID().uuidString
+    @State private var macAudio = HGMacAudio.shared
+    @State private var macPointer = HGMacPointer.shared
+    @State private var macQuietUntil = Date.distantPast
+    @State private var macResume = false
     #endif
 
     private static let rates = HGLibrary.rates
@@ -207,7 +211,9 @@ struct HGPlayerScreen: View {
         _session = State(initialValue: HGPlaybackSession.session(for: request))
         _page = State(initialValue: request.index)
         // 电影默认完整画面，不裁两边；和短剧的「铺满」分开记
+        #if !targetEnvironment(macCatalyst)
         if request.external != nil { _fillWidth = AppStorage(wrappedValue: false, "hg.fillWidth.external") }
+        #endif
         feed = nil
     }
 
@@ -421,6 +427,17 @@ struct HGPlayerScreen: View {
         #if targetEnvironment(macCatalyst)
         .onAppear { HGMacKeys.push(macKeyID) { macKey($0) } }
         .onDisappear { HGMacKeys.pop(macKeyID) }
+        .onChange(of: ObjectIdentifier(session.player), initial: true) { _, _ in macAudio.apply(to: session.player) }
+        .onChange(of: macAudio.muted) { _, _ in macAudio.apply(to: session.player) }
+        .onChange(of: macAudio.volume) { _, _ in macAudio.apply(to: session.player) }
+        .onChange(of: macPointer.moved) { _, _ in macWake() }
+        .onChange(of: macPointer.inside) { _, on in if !on { scheduleClean(wantsAutoClean, after: 0.6) } }
+        .onDisappear { macPointer.onChrome = false }
+        .onChange(of: HGRootRouter.shared.settings) { _, open in
+            if open { macResume = session.isPlaying; if macResume { session.suspend() } }
+            else if macResume { macResume = false; session.resumeIfSuspended() }
+        }
+        .onChange(of: HGMacNav.shared.leave) { _, _ in if feed == nil { dismiss() } }
         #endif
         .onDisappear {
             // 推剧详情进来时根视图也会 disappear：那不是离开播放页，播放器 / 转屏状态都留着
@@ -460,6 +477,12 @@ struct HGPlayerScreen: View {
     }
 
     #if targetEnvironment(macCatalyst)
+    /// 鼠标动了：菜单出来；停 2.5 秒再藏（停在菜单上不藏）
+    private func macWake() {
+        guard Date() > macQuietUntil, feed == nil || HGRootRouter.shared.currentTab == .feed else { return }
+        if clean { withAnimation(.easeOut(duration: 0.15)) { clean = false } }
+        scheduleClean(wantsAutoClean, after: 2.5)
+    }
     private func macKey(_ k: HGMacKey) -> Bool {
         switch k {
         case .toggle: session.togglePlay()
@@ -469,10 +492,34 @@ struct HGPlayerScreen: View {
             if let feed { feed.previous() } else if session.index > 0 { session.previous() } else { flash("已经是第一集") }
         case .next:
             if let feed { feed.next() } else if session.hasNext { session.next() } else { flash("已经是最后一集") }
+        case .fullscreen: HGMacWindow.toggleFullScreen()
+        case .fitWindow: flash(HGMacFit.toggle(session.videoAspect))
+        case .immersive: runTwoFinger(HGTwoFingerChoice.immersive.rawValue)
+        case .mute: macAudio.muted.toggle(); flash(macAudio.muted ? "静音" : "已取消静音")
+        case .volumeUp, .volumeDown:
+            macAudio.set(((macAudio.muted ? 0 : macAudio.volume) * 10).rounded() / 10 + (k == .volumeUp ? 0.1 : -0.1))
+            flash("音量 \(Int((macAudio.volume * 100).rounded()))%")
+        case .like: if session.series.source == .hongguo { toggleLike() }
+        case .comments: macComments()
+        case .episodes: openAllEpisodes()
+        case .danmaku: danmakuOn.toggle(); flash(danmakuOn ? "弹幕：开" : "弹幕：关")
+        case .more:
+            if clean { withAnimation(.easeOut(duration: 0.2)) { clean = false } }
+            if navMoreOpen { closeMore() } else { navMoreOpen = true }
         case .close:
-            if showComments { showComments = false } else if let feed { feed.back() } else { dismiss() }
+            if navMoreOpen { closeMore() }
+            else if showComments { showComments = false }
+            else if HGMacWindow.isFullScreen { HGMacWindow.toggleFullScreen() }
+            else if let feed { feed.back() } else { dismiss() }
         }
         return true
+    }
+
+    private func macComments() {
+        guard session.series.source == .hongguo else { return }
+        if session.episode.number > HGCommentPolicy.publicEpisodes {
+            flash("第 \(HGCommentPolicy.publicEpisodes) 集以后的评论，目前不支持观看")
+        } else { withAnimation(.snappy) { showComments.toggle() } }
     }
     #endif
 
@@ -483,14 +530,22 @@ struct HGPlayerScreen: View {
     /// 该开始数 5 秒了：沉浸式开着、菜单还在、正在播、没开着面板 / 没在拖进度
     private var wantsAutoClean: Bool {
         immersiveOn && !clean && session.isPlaying && !pausedByUser && !seeking
-            && !navMoreOpen && !showComments && !showEpisodes && !detailShown && !castPickerShown && !castPick
+            && !navMoreOpen && !showComments && !showEpisodes && !detailShown && !castPickerShown && !castPick && !pointerOnChrome
     }
 
-    private func scheduleClean(_ want: Bool) {
+    private var pointerOnChrome: Bool {
+        #if targetEnvironment(macCatalyst)
+        macPointer.onChrome
+        #else
+        false
+        #endif
+    }
+
+    private func scheduleClean(_ want: Bool, after delay: Double = HGImmersive.delay) {
         cleanTask?.cancel(); cleanTask = nil
         guard want else { return }
         cleanTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(HGImmersive.delay))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, wantsAutoClean else { return }
             withAnimation(.easeOut(duration: 0.3)) { clean = true }
         }
@@ -767,17 +822,24 @@ struct HGPlayerScreen: View {
                     // 捏合只切铺满 / 完整画面，画面不跟着手指放大（DouDuo 同款）
                     onPinchChanged: { _ in },
                     onPinchEnded: { s in
+                        #if targetEnvironment(macCatalyst)
+                        // Mac 没有铺满：捏合调的是窗口宽度
+                        guard s > 1.12 || s < 0.9 else { return }
+                        flash(HGMacFit.pinch(spread: s > 1, session.videoAspect))
+                        #else
                         let want: Bool? = s > 1.12 ? true : (s < 0.9 ? false : nil)
                         guard let want, want != fillWidth else { return }
                         withAnimation(.easeOut(duration: 0.25)) { fillWidth = want }
                         userScale = 1
                         flash(want ? "铺满全屏" : "完整画面")
+                        #endif
                     },
                     onPinchCancelled: { pinchScale = 1 },
                     onTwoFingerSwipeLeft: { openAllEpisodes() },
                     onTwoFingerSwipeRight: { HGGestureHint.markUsed(); goBack() },
                     onTwoFingerSwipeUp: { runTwoFinger(twoUp) },
-                    onTwoFingerSwipeDown: { runTwoFinger(twoDown) })
+                    onTwoFingerSwipeDown: { runTwoFinger(twoDown) },
+                    onSecondaryClick: { runTwoFinger(HGTwoFingerChoice.more.rawValue) })
                     .modifier(HGSurfaceA11y(session: session, current: page == i, number: ep.number))
                 if heartBurst { Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(HGTheme.accent).transition(.scale.combined(with: .opacity)).allowsHitTesting(false) }
                 if tapGuard {
@@ -884,7 +946,7 @@ struct HGPlayerScreen: View {
             // 离底 max(安全区 − 12, 12)；没有底部进度条，进度画在胶囊玻璃边上
             VStack(alignment: .leading, spacing: DYTikTokBar.gapAboveBar) {
                 if showInfo { info(ep).transition(.opacity).accessibilityIdentifier("hg.player.info") }
-                tikTokBar
+                tikTokBar.hgMacKeepsChrome()
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomStackHeight = $0 }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1179,14 +1241,28 @@ struct HGPlayerScreen: View {
     // MARK: 下胶囊（DouDuo 概念模式）
 
     /// 胶囊 5 格跟首页同一根：首页 / 推荐 / 搜索 / 我的 / 更多
+    private func navHere(_ t: HGRootTab) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        // 从首页 / 搜索 / 我的点进来播放：点亮来的那一页
+        feed != nil ? t == .feed : t == HGRootRouter.shared.currentTab
+        #else
+        feed != nil && t == .feed
+        #endif
+    }
+
     private var navEntries: [HGNavEntry] {
-        HGRootTab.navOrder.map { t in
-            HGNavEntry(id: "tab.\(t)", title: t.navTitle, icon: t.navIcon, selected: feed != nil && t == .feed) {
+        var list = HGRootTab.navOrder.map { t in
+            HGNavEntry(id: "tab.\(t)", title: t.navTitle, icon: t.navIcon, selected: navHere(t)) {
                 if feed != nil && t == .feed { return }
                 HGRootRouter.shared.go(t)
                 if feed == nil { dismiss() }
             }
         }
+        #if targetEnvironment(macCatalyst)
+        // 放最上面：下面几格跟普通页的胶囊位置一样，切页时图标不跳
+        list.insert(HGNavEntry(id: HGNavCapsule.volumeID, title: macAudio.muted ? "取消静音" : "静音", icon: macAudio.icon, label: "音量") { macAudio.muted.toggle() }, at: 0)
+        #endif
+        return list
     }
 
     private var playerQuickEntries: [HGNavEntry] {
@@ -1195,10 +1271,14 @@ struct HGPlayerScreen: View {
             HGNavEntry(id: "immersive", title: "沉浸式",
                        icon: immersiveOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                        selected: immersiveOn) { toggleImmersive() },
-            HGNavEntry(id: "fill", title: fillWidth ? "完整画面" : "铺满全屏",
-                       icon: fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
-                       selected: fillWidth) { fillWidth.toggle(); userScale = 1; flash(fillWidth ? "铺满：开" : "完整画面") },
         ]
+        #if targetEnvironment(macCatalyst)
+        e.append(HGNavEntry(id: "fitWindow", title: "贴合画面", icon: "aspectratio") { flash(HGMacFit.toggle(session.videoAspect)) })
+        #else
+        e.append(HGNavEntry(id: "fill", title: fillWidth ? "完整画面" : "铺满全屏",
+                       icon: fillWidth ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward",
+                       selected: fillWidth) { fillWidth.toggle(); userScale = 1; flash(fillWidth ? "铺满：开" : "完整画面") })
+        #endif
         e.append(HGNavEntry(id: "tv", title: cast.active ? "停止投屏" : "投到电视", icon: "tv", selected: cast.active) {
             if cast.active { closeMore(); stopCast() } else { castToTV() }
         })
@@ -1248,9 +1328,11 @@ struct HGPlayerScreen: View {
                 flash(padClock ? "沉浸式时右上角显示时间和进度" : "已关闭时间和进度")
             })
         }
+        #if !targetEnvironment(macCatalyst)
         if session.pip.supported {
             m.append(HGNavMoreItem(id: "hg.more.pip", title: "画中画", icon: "pip.enter") { session.pip.start() })
         }
+        #endif
         if UIDevice.current.userInterfaceIdiom == .phone {
             let wide = isLandscapeWindow
             m.append(HGNavMoreItem(id: "hg.more.rotate", title: wide ? "竖屏" : "横屏", icon: "rotate.right") { setOrientation(landscape: !wide) })
@@ -1325,7 +1407,11 @@ struct HGPlayerScreen: View {
             // 沉浸着先把菜单放出来，再弹「更多」
             if clean { cleanTask?.cancel(); cleanTask = nil; withAnimation(.easeOut(duration: 0.2)) { clean = false } }
             withAnimation(.spring(response: 0.34, dampingFraction: 0.55)) { navMoreOpen.toggle() }
-        case .immersive: navMoreOpen = false; toggleConsoleImmersive()
+        case .immersive:
+            #if targetEnvironment(macCatalyst)
+            macQuietUntil = Date().addingTimeInterval(0.8)   // 手指离开触控板时指针会抖一下，别马上又把菜单叫出来
+            #endif
+            navMoreOpen = false; toggleConsoleImmersive()
         case .episodes: openAllEpisodes()
         case .none: break
         }

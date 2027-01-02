@@ -179,6 +179,7 @@
 		DA8BA39780C68652CD1C1670 /* comment_emoji_2.webp in Resources */ = {isa = PBXBuildFile; fileRef = 51219A368A65B7784DC96094 /* comment_emoji_2.webp */; };
 		DBE59A06E39EC505075D074E /* DTVInstallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A6B28C11E0442304CA6DDE /* DTVInstallView.swift */; };
 		DCF13E9AB7B7A185875FFEBC /* HGMineSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA47B9473DF2D45CB2A814B9 /* HGMineSettingsTests.swift */; };
+		DD3383C60164BC507DB827F9 /* HGMacInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6012179505E95C866A143DF6 /* HGMacInput.swift */; };
 		DD440166302E3D5853EF7C4F /* HGCommentsAllEpisodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B3FBAE46973F4C5C666FD88 /* HGCommentsAllEpisodesTests.swift */; };
 		DD47001F0DF14EB50FF74A7C /* DYDanmakuSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A4CE402C763F5D26998ABC /* DYDanmakuSupport.swift */; };
 		DDD8AA786D3726FF3AB2E973 /* HGWatchCare.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A17747AEA467D055724A24 /* HGWatchCare.swift */; };
@@ -189,6 +190,7 @@
 		E3520D3845EC6C9887EA6849 /* FCDeviceNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = D67A812790283AFC4024BD49 /* FCDeviceNames.swift */; };
 		E47899B4BDDC29D228EE4842 /* HGLandscapeShot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F40B9A2DB5105D3C008257E /* HGLandscapeShot.swift */; };
 		E5A48F1D3FE84346281730A6 /* HGHomeHeaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57829FD8C11E9A930153B36 /* HGHomeHeaderTests.swift */; };
+		E6F083B6BB42AB813F7E6DCC /* HGMacChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535FEE3E61CCD15099DF0A63 /* HGMacChrome.swift */; };
 		ECD4904CCAD3301E0616FA5D /* HGHomeShots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D9D94B0754D0A9004D09455 /* HGHomeShots.swift */; };
 		F00214B3534977C9B8DC9E13 /* HGCommentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498FE765497BA0E9ABFD98F6 /* HGCommentPanel.swift */; };
 		F00B1298A5AB2875E048B7E4 /* HGOfflineManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4FDE4293C5445052393B8F /* HGOfflineManager.swift */; };
@@ -284,6 +286,7 @@
 		51219A368A65B7784DC96094 /* comment_emoji_2.webp */ = {isa = PBXFileReference; path = comment_emoji_2.webp; sourceTree = "<group>"; };
 		52A4CE402C763F5D26998ABC /* DYDanmakuSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDanmakuSupport.swift; sourceTree = "<group>"; };
 		534276D1E4D29884E37DA3FD /* HGOfflinePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGOfflinePicker.swift; sourceTree = "<group>"; };
+		535FEE3E61CCD15099DF0A63 /* HGMacChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGMacChrome.swift; sourceTree = "<group>"; };
 		536D20075F82248682811BB9 /* hgcore.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = hgcore.js; sourceTree = "<group>"; };
 		54D70B6F78FE55923CC0992D /* HGOffline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGOffline.swift; sourceTree = "<group>"; };
 		579DADF463167BB3C75AE3E8 /* comment_emoji_23.webp */ = {isa = PBXFileReference; path = comment_emoji_23.webp; sourceTree = "<group>"; };
@@ -297,6 +300,7 @@
 		5D9D94B0754D0A9004D09455 /* HGHomeShots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGHomeShots.swift; sourceTree = "<group>"; };
 		5F40B9A2DB5105D3C008257E /* HGLandscapeShot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGLandscapeShot.swift; sourceTree = "<group>"; };
 		5FB53A890B4ADA3296BD5C79 /* comment_emoji_6.webp */ = {isa = PBXFileReference; path = comment_emoji_6.webp; sourceTree = "<group>"; };
+		6012179505E95C866A143DF6 /* HGMacInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGMacInput.swift; sourceTree = "<group>"; };
 		609E80C9D6B93455E1199D05 /* HGUpdateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGUpdateViews.swift; sourceTree = "<group>"; };
 		60E079683201F11611AB8979 /* HGDiscoverBoardsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGDiscoverBoardsTests.swift; sourceTree = "<group>"; };
 		62529E8AB58E5AA9B1A35977 /* HGWallTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HGWallTests.swift; sourceTree = "<group>"; };
@@ -665,6 +669,8 @@
 			isa = PBXGroup;
 			children = (
 				90E94B5A2A0C1BD55D763924 /* HGMac.swift */,
+				535FEE3E61CCD15099DF0A63 /* HGMacChrome.swift */,
+				6012179505E95C866A143DF6 /* HGMacInput.swift */,
 			);
 			path = Mac;
 			sourceTree = "<group>";
@@ -1028,6 +1034,8 @@
 				BAC747AB7AF77014EE49FD13 /* HGLibrary.swift in Sources */,
 				28212762E6B7E7F8C4E4248E /* HGLiveSource.swift in Sources */,
 				2594D98303F8E33E03094538 /* HGMac.swift in Sources */,
+				E6F083B6BB42AB813F7E6DCC /* HGMacChrome.swift in Sources */,
+				DD3383C60164BC507DB827F9 /* HGMacInput.swift in Sources */,
 				5775BD7AB5FD261DA6D52D5F /* HGMediaCache.swift in Sources */,
 				CC31E78C419C9013DC80ECC8 /* HGMineView.swift in Sources */,
 				67BA49D1C11F6D3651BC89FE /* HGModels.swift in Sources */,

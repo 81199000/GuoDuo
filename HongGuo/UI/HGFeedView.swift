@@ -336,7 +336,7 @@ struct HGFeedView: View {
     /// 下一部的播放器：提前建好、打开本地文件、停在第一帧（只备 1 个，不抢解码）
     @State private var warm: HGPlaybackSession?
     @State private var warmID: String?
-    @AppStorage("hg.fillWidth") private var fillWidth = true
+    @AppStorage(HGFillPref.key) private var fillWidth = HGFillPref.standard
     /// 清晰度改了：预备好的下一部按旧档位开的，作废重备
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     @State private var full: HGPlayerRequest?
@@ -387,6 +387,14 @@ struct HGFeedView: View {
                     .scrollTargetBehavior(.paging)
                     .hgMacNoTopEdgeEffect()
                     .scrollPosition(id: $current)
+                    #if targetEnvironment(macCatalyst)
+                    .onChange(of: HGMacNav.shared.refresh) { _, _ in
+                        guard front else { return }
+                        session?.stop(); session = nil; sessionID = nil
+                        warm?.stop(); warm = nil; warmID = nil
+                        model.reshuffle(); current = model.items.first?.id
+                    }
+                    #endif
 
                     .scrollIndicators(.hidden)
                     .refreshable {

@@ -649,6 +649,7 @@ struct HGPoster: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .contentShape(Rectangle())
+            .hgMacCard(series, radius: 5)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(series.series_title)
             .accessibilityIdentifier("hg.home.poster")

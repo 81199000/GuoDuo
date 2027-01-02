@@ -25,6 +25,7 @@ struct HGDetailView: View {
             switched = next
         }
         .id(shown.series_id)
+        .hgMacBack()
     }
 }
 

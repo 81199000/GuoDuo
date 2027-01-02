@@ -8,18 +8,33 @@ import UIKit
 @MainActor enum HGNavMetrics {
     /// iPad 按窗口短边放大：mini 1.2，13 寸 1.45；分屏变窄（短边不到 600）和手机都是 1
     static var scale: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        // Mac 离屏幕远、用鼠标点：默认窗口 1.45，窗口越高越大，最多 1.7；
+        // 窄窗口（竖版剧）最多 1.35，再窄就按宽度缩：「更多」+ 胶囊总宽约 260 × 倍数 + 66
+        let w = HGMacNav.shared.window
+        return w.width < 520 ? min(1.35, max(1, (w.width - 66) / 260)) : min(1.7, max(1.35, 1.45 + (w.height - 768) / 500 * 0.25))
+        #else
         guard UIDevice.current.userInterfaceIdiom == .pad else { return 1 }
         let size = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size
             ?? UIScreen.main.bounds.size
         let short = min(size.width, size.height)
         return short < 600 ? 1 : min(1.45, max(1.2, 1.2 + (short - 744) / 288 * 0.25))
+        #endif
     }
     /// 放大后取整：落在半个像素上图标边缘会发虚
     static func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() }
     static var width: CGFloat { (25 * scale).rounded() * 2 }
-    static let edge: CGFloat = 6
+    #if targetEnvironment(macCatalyst)
+    static var itemHeight: CGFloat { snap(40) }
+    /// 第一格 / 最后一格的圆心正好落在胶囊两头圆弧的圆心上
+    static var padding: CGFloat { (width - itemHeight) / 2 }
+    /// 点亮 / 悬停的圆：上下左右离胶囊边一样远
+    static var disc: CGFloat { itemHeight - 2 }
+    #else
     static var itemHeight: CGFloat { snap(36) }
     static var padding: CGFloat { snap(4) }
+    #endif
+    static let edge: CGFloat = 6
     static var moreTile: CGFloat { snap(70) }
     static let bubbleTail: CGFloat = 12
     static var bubbleTailBottom: CGFloat { snap(34) }
@@ -302,6 +317,8 @@ struct HGNavEntry {
     let title: String
     let icon: String
     var selected = false
+    /// Mac 胶囊上显示的字；不填就用 title
+    var label: String? = nil
     let action: () -> Void
 }
 
@@ -340,6 +357,11 @@ struct HGNavCapsule: View {
     /// 播放页：进度画在胶囊玻璃边上（DouDuo 概念模式）
     var progress: (() -> Double)? = nil
     var seeking = false
+    /// Mac 播放页：音量那一格的 id，鼠标移上去弹滑条
+    static let volumeID = "volume"
+    @State private var volumeShown = false
+    @State private var volumeHide: Task<Void, Never>?
+    @State private var hovered: Int?
     @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
     @AppStorage(DYNavTint.customKey) private var navTintCustom = DYNavTint.defaultCustom
     @GestureState private var touch: Touch?
@@ -367,9 +389,37 @@ struct HGNavCapsule: View {
                             removal: .scale(scale: 0.3, anchor: onLeft ? .bottomLeading : .bottomTrailing).combined(with: .opacity)))
                 }
             }
+            #if targetEnvironment(macCatalyst)
+            .overlay(alignment: onLeft ? .topLeading : .topTrailing) {
+                if volumeShown, !moreOpen, let i = entries.firstIndex(where: { $0.id == Self.volumeID }) {
+                    HGMacVolumeBar()
+                        .fixedSize()
+                        .onHover { hoverVolume($0) }
+                        .offset(x: onLeft ? HGNavMetrics.width + 6 : -(HGNavMetrics.width + 6),
+                                y: HGNavMetrics.padding + HGNavMetrics.itemHeight * (CGFloat(i) + 0.5) - 22)
+                        .transition(.opacity)
+                }
+            }
+            .hgMacKeepsChrome()
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["HG_DEMO_VOLUME"] == "1" { volumeShown = true } }
+            .task { if let n = Int(ProcessInfo.processInfo.environment["HG_DEMO_HOVER"] ?? "") { hovered = n } }
+            #endif
+            #endif
             .sensoryFeedback(trigger: moreOpen) { _, open in open ? .impact(weight: .medium, intensity: 0.8) : .impact(weight: .light, intensity: 0.5) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("hg.navCapsule")
+    }
+
+    /// 从图标挪到滑条中间有条缝：离开后等一下再收
+    private func hoverVolume(_ on: Bool) {
+        volumeHide?.cancel()
+        if on { withAnimation(.easeOut(duration: 0.12)) { volumeShown = true }; return }
+        volumeHide = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.15)) { volumeShown = false }
+        }
     }
 
     private func set(_ open: Bool) {
@@ -410,6 +460,46 @@ struct HGNavCapsule: View {
         min(n - 1, max(0, Int((y - HGNavMetrics.padding) / HGNavMetrics.itemHeight)))
     }
 
+    #if targetEnvironment(macCatalyst)
+    /// 金色图标，当前所在的页点亮成金底黑图标；鼠标指过去图标下面才出中文，格子大小不变
+    private func cell(_ e: HGNavEntry, index i: Int) -> some View {
+        let here = e.selected && e.id != "more"
+        let hot = hovered == i
+        let dark = here || navGlyph == .black
+        return Button(action: e.action) {
+            VStack(spacing: 1) {
+                Image(systemName: e.icon)
+                    .font(.system(size: HGNavMetrics.snap(hot ? 15 : 19), weight: .semibold, design: .rounded))
+                    .foregroundStyle(dark ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(HGShelfFont.gold))
+                    .frame(height: HGNavMetrics.snap(hot ? 18 : 24))
+                if hot {
+                    Text(e.label ?? e.title)
+                        .font(.system(size: HGNavMetrics.snap(9), weight: .semibold))
+                        .foregroundStyle(dark ? Color.black.opacity(0.88) : Color.white.opacity(0.95))
+                        .lineLimit(1).fixedSize()
+                        .transition(.opacity)
+                }
+            }
+            .shadow(color: .black.opacity(glyphShadow && !here ? 0.5 : 0), radius: 1.5, y: 0.5)
+            .opacity(touch?.current == i ? 0 : 1)
+            .frame(width: HGNavMetrics.disc, height: HGNavMetrics.disc)
+            .background {
+                Circle().fill(here ? AnyShapeStyle(HGShelfFont.gold) : AnyShapeStyle((dark ? Color.black : Color.white).opacity(hot ? 0.14 : 0)))
+            }
+            .frame(width: HGNavMetrics.width, height: HGNavMetrics.itemHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.12), value: hot)
+        .onHover { on in
+            if on { hovered = i } else if hovered == i { hovered = nil }
+            if e.id == Self.volumeID { hoverVolume(on) }
+        }
+        .accessibilityLabel(e.title)
+        .accessibilityAddTraits(here ? .isSelected : [])
+        .accessibilityIdentifier("hg.nav.\(e.id)")
+    }
+    #else
     @ViewBuilder private func cell(_ e: HGNavEntry, index i: Int) -> some View {
         // 大屏上图标放大后，细线加半透明会显得灰、不清楚：加粗一档、提亮
         let big = HGNavMetrics.scale > 1
@@ -426,6 +516,7 @@ struct HGNavCapsule: View {
         .accessibilityLabel(e.title)
         .accessibilityIdentifier("hg.nav.\(e.id)")
     }
+    #endif
 
     /// 放大镜：指下那格的图标放大在玻璃圆里，旁边一块文字
     @ViewBuilder private func lens(_ list: [HGNavEntry]) -> some View {
@@ -531,7 +622,14 @@ struct HGNavCapsule: View {
 
     private func tile(_ item: HGNavMoreItem) -> some View {
         let on = item.isOn == true
+        #if targetEnvironment(macCatalyst)
+        let glyph = on ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(HGShelfFont.gold)
+        let disc = on ? AnyShapeStyle(HGShelfFont.gold) : AnyShapeStyle(Color.white.opacity(0.1))
+        #else
         let accent = HGTheme.accent
+        let glyph = AnyShapeStyle(on ? accent : .white)
+        let disc = AnyShapeStyle(on ? accent.opacity(0.22) : Color.white.opacity(0.1))
+        #endif
         return Button {
             if item.closes { set(false) }
             item.action()
@@ -539,9 +637,9 @@ struct HGNavCapsule: View {
             VStack(spacing: 6) {
                 Image(systemName: item.icon)
                     .font(.system(size: HGNavMetrics.snap(20), weight: .medium, design: .rounded))
-                    .foregroundStyle(on ? accent : .white)
+                    .foregroundStyle(glyph)
                     .frame(width: HGNavMetrics.snap(46), height: HGNavMetrics.snap(46))
-                    .background(Circle().fill(on ? accent.opacity(0.22) : Color.white.opacity(0.1)))
+                    .background(Circle().fill(disc))
                 Text(item.title)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white.opacity(on ? 1 : 0.85))

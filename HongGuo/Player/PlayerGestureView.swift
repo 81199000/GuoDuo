@@ -47,6 +47,8 @@ struct PlayerGestureView: UIViewRepresentable {
     /// 双指上滑 / 下滑（DouDuo 同款：默认下滑沉浸、上滑更多菜单）
     var onTwoFingerSwipeUp: (() -> Void)? = nil
     var onTwoFingerSwipeDown: (() -> Void)? = nil
+    /// Mac 右键：更多
+    var onSecondaryClick: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -104,6 +106,21 @@ struct PlayerGestureView: UIViewRepresentable {
         v.addGestureRecognizer(long)
         v.addGestureRecognizer(pan)
         v.addGestureRecognizer(edge)
+        #if targetEnvironment(macCatalyst)
+        c.mac.onSeekBegan = { [weak c] in c?.parent.onSeekBegan() }
+        c.mac.onSeekChanged = { [weak c] in c?.parent.onSeekChanged($0, $1) }
+        c.mac.onSeekEnded = { [weak c] in c?.parent.onSeekEnded() }
+        c.mac.onMenu = { [weak c] in c?.parent.onSecondaryClick() }
+        c.mac.onCommand = { [weak c] d in
+            switch d {
+            case .left: c?.parent.onTwoFingerSwipeLeft?()
+            case .right: c?.parent.onTwoFingerSwipeRight?()
+            case .up: c?.parent.onTwoFingerSwipeUp?()
+            case .down: c?.parent.onTwoFingerSwipeDown?()
+            }
+        }
+        c.mac.attach(to: v)
+        #endif
         return v
     }
 
@@ -140,6 +157,9 @@ struct PlayerGestureView: UIViewRepresentable {
         weak var long: UILongPressGestureRecognizer?
         weak var pinch: UIPinchGestureRecognizer?
         weak var twoFinger: UIPanGestureRecognizer?
+        #if targetEnvironment(macCatalyst)
+        let mac = HGMacSwipe()
+        #endif
         private var twoFingerFired = false
         private var twoFingerSpan: CGFloat = 0
         private func span(_ g: UIGestureRecognizer, in v: UIView) -> CGFloat {

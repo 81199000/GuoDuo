@@ -479,6 +479,7 @@ struct HGBigCard: View {
         .background(HGTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: HGTheme.radius + 2, style: .continuous))
         .contentShape(Rectangle())
+        .hgMacCard(series, radius: HGTheme.radius + 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("hg.card")
     }
@@ -799,6 +800,7 @@ struct HGSearchView: View {
     @State private var playing: HGPlayerRequest?
     @FocusState private var focused: Bool
     @State private var linked: HGSeries?
+    @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
 
     var body: some View {
         GeometryReader { geo in
@@ -859,6 +861,9 @@ struct HGSearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.visible, for: .navigationBar)
         .onAppear { if submitted.isEmpty && !isTab { focused = true } }
+        #if targetEnvironment(macCatalyst)
+        .onChange(of: HGMacNav.shared.focusSearch, initial: true) { _, n in if n > 0 && isTab { focused = true } }
+        #endif
         .navigationDestination(item: $linked) { HGDetailView(series: $0) }
         .task(id: query) {
             // 联想：停手 0.25 秒再请求；只有红果有联想
@@ -943,35 +948,47 @@ struct HGSearchView: View {
         if rec.isEmpty {
             ProgressView().tint(HGTheme.textSecondary).frame(maxWidth: .infinity).padding(.top, 30)
         }
+        #if targetEnvironment(macCatalyst)
+        // 宽窗口排多列，每列至少 280；右下（或左下）给菜单胶囊让位
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 24, alignment: .leading)], alignment: .leading, spacing: 14) {
+            ForEach(rec) { s in recRow(s).contextMenu { HGMacCardItems(series: s) } }
+        }
+        .padding(capsuleLeft ? .trailing : .leading, 16)
+        .padding(capsuleLeft ? .leading : .trailing, HGNavPlacement.reserve(left: capsuleLeft))
+        #else
         LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(rec) { s in
-                HStack(spacing: 14) {
-                    NavigationLink(value: s) {
-                        HStack(spacing: 14) {
-                            HGCachedImage(url: s.coverURL) { Rectangle().fill(HGTheme.surfaceHigh) }
-                                .frame(width: 66, height: 88)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(s.series_title).font(.body.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(2)
-                                if let h = s.heat ?? s.tags?.prefix(2).joined(separator: " · ") {
-                                    Text(h).font(.caption).foregroundStyle(HGTheme.textTertiary).lineLimit(1)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Button { Task { await play(s) } } label: {
-                        Image(systemName: "play.circle").font(.system(size: 34, weight: .light)).foregroundStyle(HGTheme.textPrimary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("hg.search.play")
-                }
-                .accessibilityIdentifier("hg.search.rec")
-            }
+            ForEach(rec) { s in recRow(s) }
         }
         .padding(.horizontal, 16)
+        #endif
+    }
+
+    /// 为你推荐一行：左封面 / 中剧名 / 右播放
+    private func recRow(_ s: HGSeries) -> some View {
+        HStack(spacing: 14) {
+            NavigationLink(value: s) {
+                HStack(spacing: 14) {
+                    HGCachedImage(url: s.coverURL) { Rectangle().fill(HGTheme.surfaceHigh) }
+                        .frame(width: 66, height: 88)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(s.series_title).font(.body.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(2)
+                        if let h = s.heat ?? s.tags?.prefix(2).joined(separator: " · ") {
+                            Text(h).font(.caption).foregroundStyle(HGTheme.textTertiary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button { Task { await play(s) } } label: {
+                Image(systemName: "play.circle").font(.system(size: 34, weight: .light)).foregroundStyle(HGTheme.textPrimary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("hg.search.play")
+        }
+        .accessibilityIdentifier("hg.search.rec")
     }
 
     private func play(_ s: HGSeries) async {

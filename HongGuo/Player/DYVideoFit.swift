@@ -110,3 +110,14 @@ enum DYVideoFit {
         return halfFolded ? !landscapeWindow : landscapeWindow
     }
 }
+
+/// 「铺满」存在哪、默认值。Mac 靠调窗口贴合画面，永远完整显示，不裁切
+enum HGFillPref {
+    #if targetEnvironment(macCatalyst)
+    static let key = "hg.fillWidth.mac"
+    static let standard = false
+    #else
+    static let key = "hg.fillWidth"
+    static let standard = true
+    #endif
+}

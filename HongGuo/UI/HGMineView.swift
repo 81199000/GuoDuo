@@ -52,9 +52,9 @@ struct HGMineView: View {
         .sheet(isPresented: $showLogin, onDismiss: { Task { await refreshAccount() } }) {
             HGLoginSheet { showLogin = false }.presentationDetents([.large])
         }
-        .sheet(isPresented: $showSettings) { NavigationStack { HGMineSettings(signedIn: signedIn, onLogout: {
+        .hgSettingsCover(isPresented: $showSettings) { NavigationStack { HGMineSettings(signedIn: signedIn, onLogout: {
             Task { await logout() }
-        }) }.presentationDetents([.large]) }
+        }) } }
         .hgPresentsPlayer($resume)
         .navigationDestination(item: $openDetail) { HGDetailView(series: $0) }
     }
@@ -760,13 +760,13 @@ struct HGSeriesListScreen: View {
                     ForEach(library.history, id: \.series.id) { p in
                         NavigationLink(value: p.series) { HGSeriesCard(series: p.series, subtitle: "看到第 \(p.episodeIndex + 1) 集") }
                             .buttonStyle(.plain)
-                            .contextMenu { Button("删除记录", systemImage: "trash", role: .destructive) { library.removeHistory(p.series.id) } }
+                            .contextMenu { HGMacCardItems(series: p.series); Button("删除记录", systemImage: "trash", role: .destructive) { library.removeHistory(p.series.id) } }
                     }
                 case .favorites:
                     ForEach(library.favorites) { s in
                         NavigationLink(value: s) { HGSeriesCard(series: s, subtitle: { let parts = [(watched[s.id] ?? library.progress(for: s.id).map { $0.episodeIndex + 1 }).map { "看到第 \($0) 集" }, s.episode_count.map { "共 \($0) 集" }].compactMap { $0 }; return parts.isEmpty ? nil : parts.joined(separator: " · ") }()) }
                             .buttonStyle(.plain)
-                            .contextMenu { Button("取消收藏", systemImage: "heart.slash", role: .destructive) { library.toggleFavorite(s) } }
+                            .contextMenu { HGMacCardItems(series: s, favorite: false); Button("取消收藏", systemImage: "heart.slash", role: .destructive) { library.toggleFavorite(s) } }
                     }
                 }
             }
@@ -788,7 +788,7 @@ struct HGBrandFooter: View {
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .accessibilityHidden(true)
             Text("果多").font(.headline).foregroundStyle(HGTheme.textPrimary)
-            Text("原生 SwiftUI 的红果短剧客户端，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。开源免费，非官方。")
+            Text(HGMacText.brand)
                 .font(.caption).foregroundStyle(HGTheme.textSecondary)
                 .multilineTextAlignment(.center)
             Button { openURL(HGUpdateChecker.repoURL) } label: {
@@ -841,6 +841,7 @@ struct HGSeriesGridScreen: View {
                     NavigationLink(value: s) { HGSeriesCard(series: s, subtitle: s.episode_count.map { "共 \($0) 集" }) }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            HGMacCardItems(series: s, favorite: !library.isFavorite(s.id))
                             if library.isFavorite(s.id) {
                                 Button("取消本机收藏", systemImage: "heart.slash", role: .destructive) { library.toggleFavorite(s) }
                             }
@@ -867,6 +868,7 @@ extension HGCloudHistoryRow {
 struct HGMineSettings: View {
     let signedIn: Bool
     let onLogout: () -> Void
+    @Environment(\.dismiss) private var dismiss
     @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.shelf.rawValue
     @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
     @AppStorage("hg.discover.topCard") private var showTopCard = true
@@ -914,7 +916,7 @@ struct HGMineSettings: View {
             Section {
                 NavigationLink { HGPlaybackSettingsPage() } label: {
                     HGSettingRow(icon: "play.rectangle.fill", tint: HGTheme.settingOrange, title: "播放与沉浸",
-                                 subtitle: "清晰度、倍速、环境光、听书、进度圈") { EmptyView() }
+                                 subtitle: HGMacText.playbackNote) { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.settings.group.playback")
                 NavigationLink { HGDanmakuSettingsPage() } label: {
@@ -923,8 +925,8 @@ struct HGMineSettings: View {
                 }
                 .accessibilityIdentifier("hg.settings.group.danmaku")
                 NavigationLink { HGMenuSettingsPage() } label: {
-                    HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: "菜单与手势",
-                                 subtitle: "胶囊颜色和位置、双指滑动、手势说明") { EmptyView() }
+                    HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: HGMacText.menuTitle,
+                                 subtitle: HGMacText.menuNote) { EmptyView() }
                 }
                 .accessibilityIdentifier("hg.settings.group.menu")
             } header: { Text("播放") }
@@ -984,7 +986,20 @@ struct HGMineSettings: View {
                 .listRowBackground(HGTheme.groupedRow)
             }
         }
-        .modifier(HGSettingsPage(title: "设置", large: true))
+        .modifier(HGSettingsPage(title: "设置", large: HGMacText.largeTitle))
+        #if targetEnvironment(macCatalyst)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                // 默认会染成主题红，挨着红绿灯像关闭按钮：压成深灰底、金箭头
+                Button { dismiss() } label: {
+                    Label { Text("返回") } icon: { Image(systemName: "chevron.backward").foregroundStyle(HGShelfFont.gold) }
+                }
+                    .tint(Color(white: 0.24))
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .accessibilityIdentifier("hg.settings.back")
+            }
+        }
+        #endif
         // 等页面弹出动画走完再扫，且用低优先级，别和滑动、动画抢 CPU / 磁盘
         .task(priority: .utility) {
             try? await Task.sleep(for: .milliseconds(700))
@@ -1013,6 +1028,10 @@ private struct HGSettingsPage: ViewModifier {
             .tint(HGTheme.textSecondary)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(large ? .large : .inline)
+            #if targetEnvironment(macCatalyst)
+            // 占满窗口时系统标题跟着窗口标题栏一起藏了，自己放一个
+            .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.headline).foregroundStyle(HGTheme.textPrimary) } }
+            #endif
     }
 }
 
@@ -1020,7 +1039,9 @@ private struct HGSettingsPage: ViewModifier {
 private struct HGPlaybackSettingsPage: View {
     @Bindable private var library = HGLibrary.shared
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
-    @AppStorage("hg.fillWidth") private var fillWidth = true
+#if !targetEnvironment(macCatalyst)
+    @AppStorage(HGFillPref.key) private var fillWidth = HGFillPref.standard
+#endif
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @AppStorage("hg.bgPlay.v2") private var bgPlay = false
     @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
@@ -1047,10 +1068,12 @@ private struct HGPlaybackSettingsPage: View {
                     .labelsHidden()
                     .accessibilityIdentifier("hg.settings.rate")
                 }
-                HGSettingRow(icon: "arrow.up.left.and.arrow.down.right", tint: HGTheme.settingOrange, title: "铺满全屏", subtitle: "竖版剧放大到屏幕宽度，关了是完整画面") {
+#if !targetEnvironment(macCatalyst)
+                HGSettingRow(icon: "arrow.up.left.and.arrow.down.right", tint: HGTheme.settingOrange, title: HGMacText.fillTitle, subtitle: HGMacText.fillNote) {
                     Toggle("铺满全屏", isOn: $fillWidth).labelsHidden().tint(HGTheme.toggleOn)
                         .accessibilityIdentifier("hg.settings.fill")
                 }
+#endif
                 HGSettingRow(icon: "sun.max.fill", tint: HGTheme.settingOrange, title: "环境光") {
                     Picker("环境光", selection: $ambientLevel) {
                         ForEach(DYVideoAmbient.levels, id: \.self) { Text(DYVideoAmbient.title($0)).tag($0) }
@@ -1058,11 +1081,11 @@ private struct HGPlaybackSettingsPage: View {
                     .labelsHidden()
                     .accessibilityIdentifier("hg.settings.ambient")
                 }
-                HGSettingRow(icon: "headphones", tint: HGTheme.settingOrange, title: "听书模式", subtitle: "退出 App 后继续播放声音") {
+                HGSettingRow(icon: "headphones", tint: HGTheme.settingOrange, title: "听书模式", subtitle: HGMacText.bgNote) {
                     Toggle("听书模式", isOn: $bgPlay).labelsHidden().tint(HGTheme.toggleOn)
                 }
-                HGSettingRow(icon: "bell.badge.fill", tint: HGTheme.settingOrange, title: "锁屏播放卡片",
-                             subtitle: "关闭后灵动岛、锁屏、通知中心不再显示正在播放，耳机按键也不控制播放") {
+                HGSettingRow(icon: "bell.badge.fill", tint: HGTheme.settingOrange, title: HGMacText.cardTitle,
+                             subtitle: HGMacText.cardNote) {
                     Toggle("锁屏播放卡片", isOn: $nowPlayingCard).labelsHidden().tint(HGTheme.toggleOn)
                         .accessibilityIdentifier("hg.settings.nowPlayingCard")
                 }
@@ -1080,6 +1103,7 @@ private struct HGPlaybackSettingsPage: View {
                         .accessibilityIdentifier("hg.settings.autoImmersive")
                 }
                 .onChange(of: autoImmersive) { _, _ in HGImmersive.shared.override = nil }
+#if !targetEnvironment(macCatalyst)
                 HGSettingRow(icon: "circle.dashed", tint: HGTheme.settingOrange, title: "灵动岛进度圈",
                              subtitle: "沉浸式播放时，进度绕着灵动岛 / 前摄画一圈") {
                     Toggle("灵动岛进度圈", isOn: $cameraRing).labelsHidden().tint(HGTheme.toggleOn)
@@ -1100,6 +1124,7 @@ private struct HGPlaybackSettingsPage: View {
                     }
                     .accessibilityIdentifier("hg.settings.ringTint")
                 }
+#endif
             } header: { Text("沉浸式") }
             .listRowBackground(HGTheme.groupedRow)
         }
@@ -1166,6 +1191,9 @@ private struct HGMenuSettingsPage: View {
     @AppStorage(HGNavPlacement.insetKey) private var navExtraInset = 0.0
     @AppStorage(HGTwoFingerChoice.upKey) private var twoUp = HGTwoFingerChoice.upDefault.rawValue
     @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
+#if targetEnvironment(macCatalyst)
+    @AppStorage(HGMacHorizontal.key) private var macHorizontal = HGMacHorizontal.seek.rawValue
+#endif
     @State private var gestureGuide = false
 
     var body: some View {
@@ -1185,6 +1213,7 @@ private struct HGMenuSettingsPage: View {
                     .pickerStyle(.segmented).frame(width: 120)
                     .accessibilityIdentifier("hg.settings.capsuleSide")
                 }
+#if !targetEnvironment(macCatalyst)
                 // 展开 / 直板机竖屏时右侧状态胶囊会压住下胶囊：往里收一点
                 HGSettingRow(icon: "arrow.left.to.line", tint: HGTheme.settingOrange, title: "下胶囊离边") {
                     HStack(spacing: 8) {
@@ -1193,20 +1222,34 @@ private struct HGMenuSettingsPage: View {
                     }
                     .accessibilityIdentifier("hg.settings.navInset")
                 }
+#endif
             } header: { Text("菜单胶囊") } footer: {
-                Text("菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。")
+                Text(HGMacText.capsuleFooter)
             }
             .listRowBackground(HGTheme.groupedRow)
 
             Section {
-                HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: "双指上滑") {
+#if targetEnvironment(macCatalyst)
+                NavigationLink { HGMacKeysPage() } label: {
+                    HGSettingRow(icon: "keyboard", tint: HGTheme.settingOrange, title: "快捷键", subtitle: "每个动作用哪个键，都可以自己改") { EmptyView() }
+                }
+                .accessibilityIdentifier("hg.settings.macKeys")
+                HGSettingRow(icon: "arrow.left.arrow.right", tint: HGTheme.settingOrange, title: "双指左右滑") {
+                    Picker("双指左右滑", selection: $macHorizontal) {
+                        ForEach(HGMacHorizontal.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden().fixedSize()
+                    .accessibilityIdentifier("hg.settings.macHorizontal")
+                }
+#endif
+                HGSettingRow(icon: "hand.draw.fill", tint: HGTheme.settingOrange, title: HGMacText.twoUp) {
                     Picker("双指上滑", selection: $twoUp) {
                         ForEach(HGTwoFingerChoice.allCases) { Text($0.title).tag($0.rawValue) }
                     }
                     .labelsHidden().fixedSize()
                     .accessibilityIdentifier("hg.settings.twoUp")
                 }
-                HGSettingRow(icon: "hand.draw", tint: HGTheme.settingOrange, title: "双指下滑") {
+                HGSettingRow(icon: "hand.draw", tint: HGTheme.settingOrange, title: HGMacText.twoDown) {
                     Picker("双指下滑", selection: $twoDown) {
                         ForEach(HGTwoFingerChoice.allCases) { Text($0.title).tag($0.rawValue) }
                     }
@@ -1214,19 +1257,19 @@ private struct HGMenuSettingsPage: View {
                     .accessibilityIdentifier("hg.settings.twoDown")
                 }
                 Button { gestureGuide = true } label: {
-                    HGSettingRow(icon: "questionmark.circle", tint: HGTheme.settingOrange, title: "手势说明") {
+                    HGSettingRow(icon: "questionmark.circle", tint: HGTheme.settingOrange, title: HGGestureGuide.title) {
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(HGTheme.textSecondary)
                     }
                     .contentShape(Rectangle())   // 整行可点，不只是文字和箭头
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("hg.settings.gestureGuide")
-            } header: { Text("手势") } footer: {
-                Text("上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回。")
+            } header: { Text(HGMacText.gestureHeader) } footer: {
+                Text(HGMacText.gestureFooter)
             }
             .listRowBackground(HGTheme.groupedRow)
         }
-        .modifier(HGSettingsPage(title: "菜单与手势", large: false))
+        .modifier(HGSettingsPage(title: HGMacText.menuTitle, large: false))
         .overlay {
             if gestureGuide {
                 HGGestureGuideCard(items: HGGestureGuide.items(up: HGTwoFingerChoice(rawValue: twoUp) ?? .more,
@@ -1237,6 +1280,64 @@ private struct HGMenuSettingsPage: View {
         }
     }
 }
+
+#if targetEnvironment(macCatalyst)
+/// 设置 → 菜单与操作 → 快捷键：点一行，再按新键
+private struct HGMacKeysPage: View {
+    @State private var recording: HGMacKey?
+    @State private var note = ""
+    @State private var version = 0   // 改完重画
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(HGMacKey.allCases, id: \.self) { k in
+                    Button { record(recording == k ? nil : k) } label: {
+                        HStack {
+                            Text(k.title).foregroundStyle(HGTheme.textPrimary)
+                            Spacer()
+                            Text(recording == k ? "按新键…" : k.label)
+                                .font(.subheadline.weight(.semibold).monospaced())
+                                .foregroundStyle(recording == k ? HGTheme.accent : HGTheme.textPrimary)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(HGTheme.textSecondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("hg.settings.macKey.\(k.rawValue)")
+                }
+                .id(version)
+            } footer: {
+                Text(note.isEmpty ? "点一行，再按想用的键。支持字母、数字、符号、方向键和空格；键已被占用时两个动作互换。" : note)
+            }
+            .listRowBackground(HGTheme.groupedRow)
+            Section {
+                Button("恢复默认") { record(nil); HGMacKey.resetAll(); note = "已恢复默认"; version += 1 }
+                    .foregroundStyle(HGTheme.textPrimary)
+                    .accessibilityIdentifier("hg.settings.macKeys.reset")
+            }
+            .listRowBackground(HGTheme.groupedRow)
+        }
+        .modifier(HGSettingsPage(title: "快捷键", large: false))
+        .background {
+            if let k = recording {
+                HGMacKeyRecorder(allowsEscape: k == .close) { input in
+                    if let input {
+                        let other = HGMacKey.assign(input, to: k)
+                        note = "「\(k.title)」改为 \(k.label)" + (other.map { "，「\($0.title)」换成 \($0.label)" } ?? "")
+                        version += 1
+                    }
+                    record(nil)
+                }
+                .id(k).frame(width: 1, height: 1)
+            }
+        }
+        .onDisappear { record(nil) }
+    }
+    private func record(_ k: HGMacKey?) { recording = k; HGMacKeys.recording = k != nil }
+}
+#endif
 
 /// 设置 → 电视与壁纸
 private struct HGTVSettingsPage: View {

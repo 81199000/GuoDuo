@@ -313,7 +313,12 @@ struct HGRootView: View {
             // 统一通知：新通知打开 App 弹一次（屏幕上有更新提示 / 播放器时先不弹）
             .modifier(ODNoticeHost(accent: HGTheme.accent))
             .fullScreenCover(item: $router.player) { HGPlayerScreen(request: $0) }
-            .onChange(of: tab) { _, t in router.currentTab = t; HGTrace.log("ui 切到 \(t.rawValue)") }
+            .onChange(of: tab) { _, t in
+                router.currentTab = t; HGTrace.log("ui 切到 \(t.rawValue)")
+            }
+            #if targetEnvironment(macCatalyst)
+            .onChange(of: geo.size, initial: true) { _, s in HGMacNav.shared.window = s }
+            #endif
             .onChange(of: router.tabRequest) { _, t in
                 if let t { tab = t; router.tabRequest = nil }
             }
@@ -356,7 +361,7 @@ struct HGRootView: View {
                         .transition(.opacity)
                 }
             }
-            .sheet(isPresented: $router.settings) {
+            .hgSettingsCover(isPresented: $router.settings) {
                 NavigationStack {
                     HGMineSettings(signedIn: settingsSignedIn, onLogout: {
                         Task {
@@ -366,7 +371,6 @@ struct HGRootView: View {
                         }
                     })
                 }
-                .presentationDetents([.large])
                 .task { settingsSignedIn = (try? await HGAPI.accountStatus())?.signedIn == true }
             }
             .overlay {

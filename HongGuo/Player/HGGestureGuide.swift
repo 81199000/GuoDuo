@@ -3,10 +3,11 @@ import SwiftUI
 /// 播放页手势说明（DouDuo DYGestureGuide 同款卡片）：第一次进播放页弹一次，点「知道了」或空白处关掉。
 /// 双指上 / 下滑的文案跟着设置里选的动作走；设置页「手势说明」可以再看一次。
 enum HGGestureGuide {
-    static let shownKey = "hg.gestureGuide.v2"
     #if targetEnvironment(macCatalyst)
+    static let shownKey = "hg.gestureGuide.mac.v4"
     static let title = "操作说明"
     #else
+    static let shownKey = "hg.gestureGuide.v2"
     static let title = "手势说明"
     #endif
 
@@ -20,11 +21,13 @@ enum HGGestureGuide {
     static func items(up: HGTwoFingerChoice, down: HGTwoFingerChoice) -> [Item] {
         #if targetEnvironment(macCatalyst)
         return [
-            Item(id: "swipe", symbol: "arrow.up.arrow.down", title: "↑ / ↓ 或上下滚动", detail: "切换上一集 / 下一集"),
-            Item(id: "seek", symbol: "arrow.left.arrow.right", title: "← / →", detail: "后退 / 前进 10 秒，按住画面左右拖也行"),
-            Item(id: "tap", symbol: "space", title: "空格或单击画面", detail: UserDefaults.standard.bool(forKey: HGTapGuard.key) ? "空格暂停继续 · 单击出暂停键" : "暂停 / 继续"),
-            Item(id: "like", symbol: "cursorarrow.click.2", title: "双击 · 按住", detail: "点赞 · 按住 2 倍速"),
-            Item(id: "side", symbol: "escape", title: "Esc", detail: "返回"),
+            Item(id: "swipe", symbol: "arrow.up.arrow.down", title: "双指上下滑 / 滚轮 / ↑ ↓", detail: "切换上一集 / 下一集"),
+            Item(id: "seek", symbol: "arrow.left.arrow.right", title: "双指左右滑", detail: HGMacHorizontal.current.title),
+            Item(id: "tap", symbol: "cursorarrow.click.2", title: "单击 · 双击 · 按住", detail: UserDefaults.standard.bool(forKey: HGTapGuard.key) ? "出暂停键 · 点赞 · 按住 2 倍速" : "暂停继续 · 点赞 · 按住 2 倍速"),
+            Item(id: "hover", symbol: "cursorarrow.motionlines", title: "移动鼠标 · 右键", detail: "显示菜单 · 打开更多"),
+            Item(id: "pinch", symbol: "arrow.up.left.and.arrow.down.right", title: "双指捏合", detail: "捏拢让窗口贴合画面，张开恢复原来宽度"),
+            Item(id: "option", symbol: "option", title: "按住 ⌥ 再双指滑", detail: "左滑选集 · 右滑返回" + (up == .none ? "" : " · 上滑\(up.title)") + (down == .none ? "" : " · 下滑\(down.title)")),
+            Item(id: "keys", symbol: "keyboard", title: "\(HGMacKey.immersive.label) 沉浸 · \(HGMacKey.episodes.label) 选集 · \(HGMacKey.close.label) 返回", detail: "设置 → 菜单与操作 → 快捷键里可以改"),
         ]
         #else
         var list: [Item] = [

@@ -106,6 +106,7 @@ struct HGSeriesCard: View {
                             .foregroundStyle(HGTheme.textPrimary).padding(6)
                     }
                 }
+                .hgMacHover(radius: HGTheme.radius)
             Text(series.series_title).font(.subheadline.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(2)
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(HGTheme.textSecondary).lineLimit(1) }
         }
